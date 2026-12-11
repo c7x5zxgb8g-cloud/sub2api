@@ -571,6 +571,9 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if !reflect.DeepEqual(before.OpenAICodexTicketModels, after.OpenAICodexTicketModels) {
 		changed = append(changed, "openai_codex_ticket_models")
 	}
+	if before.AntigravityProtocolSpec != after.AntigravityProtocolSpec {
+		changed = append(changed, "antigravity_protocol_spec")
+	}
 	if before.OpenAICodexUserAgent != after.OpenAICodexUserAgent {
 		changed = append(changed, "openai_codex_user_agent")
 	}
