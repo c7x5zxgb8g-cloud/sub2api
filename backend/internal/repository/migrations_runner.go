@@ -68,6 +68,10 @@ const usageLogsAPIKeyCostIndexMigration = "249_add_usage_logs_api_key_cost_index
 const usageLogsAPIKeyCostIndex = "idx_usage_logs_api_key_created_cost"
 const usageLogsPlatformIndexMigration = "344_usage_log_platform_index_notx.sql"
 const usageLogsPlatformIndex = "idx_usage_logs_platform_created"
+const accountsPlatformLifecycleIndexMigration = "902_idx_accounts_platform_lifecycle_notx.sql"
+const accountsPlatformLifecycleIndex = "idx_accounts_platform_lifecycle"
+const accountsOAuthRefreshDueIndexMigration = "905_idx_accounts_oauth_refresh_notx.sql"
+const accountsOAuthRefreshDueIndex = "idx_accounts_oauth_refresh_due"
 
 type migrationChecksumCompatibilityRule struct {
 	fileChecksum       string
@@ -141,6 +145,13 @@ var renamedMigrations = map[string]renamedMigration{
 	"044b_add_group_mcp_xml_inject.sql":                     {previousName: "044_add_group_mcp_xml_inject.sql", fileChecksum: "8969af294cc9fc76d4e8295d81b4d580a2bae76cb0f29ffc6d52cb37960f45ee", checksum: "944e8ed8950dc9c2cf95ee62bcf342ea2e15a771895b43da87efec85db921c31", equivalent: true},                      // 0170d19fa
 	"033_ops_monitoring_vnext.sql":                          {previousName: "030_ops_monitoring_vnext.sql", fileChecksum: "d268069183ad83d28de52ff05c357fa04ad473252d0d63f49f7e4486d57c70fb", checksum: "accf363544d187aecad4f1c68fe34118f86d1a931465e66490c530d3f3f1106d", equivalent: true},                          // 13ae0ce7b
 	"024_add_gemini_tier_id.sql":                            {previousName: "017_add_gemini_tier_id.sql", fileChecksum: "bcf6e0023649eb6d693a78744eb9b8016704f713488c23f27d4caeb3e6a6d4d0", checksum: "f05d07557ab8a33379ab3b374cde6bb7f0df363824914de59a613a875f1ca097", equivalent: false},                           // 48764e15a
+	"900_proxy_pool_isolation_and_asn.sql":                  {previousName: "253_proxy_pool_isolation_and_asn.sql", fileChecksum: "fe774f34a14f00968ea7d2ffb99d1242a0ed828b077a3ba8b21a224a48b88251", checksum: "e89f03c2e28f8944123422554d3456e9628b54bce34d86fb1a735f3f551d1a3b", equivalent: true},
+	"901_account_fsm_and_health.sql":                        {previousName: "254_account_fsm_and_health.sql", fileChecksum: "c54b9de108fc121c044dbb43a43ca87f2a85466e5f4675792368bdf983f7381c", checksum: "f2d17d8f3abeb42fbf94f1080dcbca5672c3fb48f7c501e55c9636ce62de63e0", equivalent: true},
+	"902_idx_accounts_platform_lifecycle_notx.sql":          {previousName: "255_idx_accounts_platform_lifecycle_notx.sql", fileChecksum: "8e331613de1821228979220cd5c03f1eb16e467d44006005801b563f5396197b", checksum: "ef3b425b6b6cff25fa44c7475df5e0624113af50968320deccd48c0e44a087a9", equivalent: true},
+	"903_account_quota_and_cooldowns.sql":                   {previousName: "256_account_quota_and_cooldowns.sql", fileChecksum: "9ec288d86be5f4d6049d86255658b9079fe57a43785f5575a699016efb770779", checksum: "939af96d7fa58fe7a75ef17ce410c1eefe5f7d2c9865cdff680e6dc0e1903a20", equivalent: true},
+	"904_accounts_oauth_expires_at.sql":                     {previousName: "257_accounts_oauth_expires_at.sql", fileChecksum: "aad265b8c3d028455b8a6d19d2c7bd9be2d62ce4f97b4d65225c1fdcdfc70532", checksum: "51aa725e1ffc0cde242e8770db42498f911cd127056c8424f57126ff1a162fbc", equivalent: true},
+	"905_idx_accounts_oauth_refresh_notx.sql":               {previousName: "258_idx_accounts_oauth_refresh_notx.sql", fileChecksum: "c185173209c9bd31bd80ff9b7881008479cb5e61c1da342d74e7185b287ad9de", checksum: "3d2baeec853f36b85083ceb4e87af904dfa8b6fc5f40ce75aabcf88fa5500e6a", equivalent: true},
+	"906_credential_envelope_encryption.sql":                {previousName: "259_credential_envelope_encryption.sql", fileChecksum: "bd1876ab0b181c82447e536ca4487d789c0a6b97032c0c53b0205ba4f3fb384e", checksum: "f353bc241c1248d1f119b8571ac0e78d0b07252b942e03b2790b7b57ae4eafbe", equivalent: true},
 }
 
 func (r renamedMigration) checkHistory(name, recordedChecksum string) error {
@@ -489,6 +500,10 @@ func prepareNonTransactionalMigration(ctx context.Context, db migrationConnectio
 		return dropInvalidIndexIfPresent(ctx, db, usageLogsPlatformIndex)
 	case usageLogsAPIKeyCostIndexMigration:
 		return dropInvalidIndexIfPresent(ctx, db, usageLogsAPIKeyCostIndex)
+	case accountsPlatformLifecycleIndexMigration:
+		return dropInvalidIndexIfPresent(ctx, db, accountsPlatformLifecycleIndex)
+	case accountsOAuthRefreshDueIndexMigration:
+		return dropInvalidIndexIfPresent(ctx, db, accountsOAuthRefreshDueIndex)
 	default:
 		return nil
 	}
