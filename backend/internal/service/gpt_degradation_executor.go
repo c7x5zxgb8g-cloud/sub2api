@@ -178,7 +178,7 @@ func (e *OpenAICodexDegradationProbeExecutor) ExecuteReasoningProbe(
 		applyCodexFingerprintHeaders(httpReq.Header, fpIDs)
 	}
 	enforceCodexIdentityHeadersWithUA(httpReq.Header, account.GetOpenAIUserAgent())
-	account.ApplyHeaderOverrides(httpReq.Context(), httpReq.Header)
+	account.ApplyHeaderOverrides(httpReq.Header)
 
 	var tlsProfile *tlsfingerprint.Profile
 	if e.tlsFPProfileService != nil {

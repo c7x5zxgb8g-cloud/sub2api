@@ -90,8 +90,13 @@ func TestAccountGroupMigration_MigrateAtomic_FullFlowAndSchedulerSync(t *testing
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectCommit()
 
-	// Post-commit local scheduler snapshot sync reads the migrated account via GetByID.
-	mock.ExpectQuery(`(?s)SELECT .* FROM "accounts" WHERE "accounts"\."id" = \$1`).
+	// Post-commit local scheduler snapshot sync reads the migrated account via GetByID
+	// inside ranxi's advisory-locked publication transaction.
+	mock.ExpectBegin()
+	mock.ExpectExec(regexp.QuoteMeta(`SELECT pg_advisory_xact_lock($1)`)).
+		WithArgs(int64(uint64(42) ^ uint64(0x5780000000000000))).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`(?s)SELECT .* FROM "accounts" WHERE "accounts"\."id" IN \(\$1\)`).
 		WithArgs(int64(42)).
 		WillReturnRows(addAccountRowWithExtra(sqlmock.NewRows(accountRowColumns()), 42, `{}`, `{"gpt_degradation":{"state":"degraded"}}`, nil))
 	mock.ExpectQuery(`(?s)SELECT .* FROM "account_groups"`).
@@ -101,6 +106,7 @@ func TestAccountGroupMigration_MigrateAtomic_FullFlowAndSchedulerSync(t *testing
 	mock.ExpectQuery(`(?s)SELECT .* FROM "groups"`).
 		WithArgs(int64(99)).
 		WillReturnRows(sqlmock.NewRows(dbgroup.Columns))
+	mock.ExpectCommit()
 
 	originGroupIDs, err := repo.MigrateAccountGroupsAtomic(ctx, 42, []int64{10, 11, 10, 0}, []int64{99, 99, -1}, extraPatch)
 	require.NoError(t, err)
