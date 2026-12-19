@@ -271,6 +271,16 @@ func runMainServer() {
 			log.Printf("Prompt Audit started in degraded state: %v", err)
 		}
 	}
+	if app.AntigravityQuotaSync != nil {
+		app.AntigravityQuotaSync.Start(context.Background())
+		go func() {
+			enrollCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if _, err := app.AntigravityQuotaSync.EnrollAllAccounts(enrollCtx); err != nil {
+				log.Printf("Antigravity quota sync initial enrollment warning: %v", err)
+			}
+		}()
+	}
 
 	trafficCtx, stopTrafficControl := context.WithCancel(context.Background())
 	defer stopTrafficControl()

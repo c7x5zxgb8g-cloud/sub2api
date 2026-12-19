@@ -29,12 +29,13 @@ import (
 )
 
 type Application struct {
-	Lifecycle     *server.Lifecycle
-	Server        *http.Server
-	PromptAudit   *securityaudit.PromptService
-	PluginManager *service.PluginManager
-	AccountFSM    *service.AccountFSMService
-	Cleanup       func()
+	Lifecycle            *server.Lifecycle
+	Server               *http.Server
+	PromptAudit          *securityaudit.PromptService
+	PluginManager        *service.PluginManager
+	AccountFSM           *service.AccountFSMService
+	AntigravityQuotaSync *service.AntigravityQuotaSyncService
+	Cleanup              func()
 }
 
 func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
@@ -66,7 +67,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 		provideCleanup,
 
 		// Application struct
-		wire.Struct(new(Application), "Server", "PromptAudit", "PluginManager", "Lifecycle", "AccountFSM", "Cleanup"),
+		wire.Struct(new(Application), "Server", "PromptAudit", "PluginManager", "Lifecycle", "AccountFSM", "AntigravityQuotaSync", "Cleanup"),
 	)
 	return nil, nil
 }
@@ -154,6 +155,7 @@ func provideCleanup(
 	pluginManager *service.PluginManager,
 	cyberModeration *service.ContentModerationService,
 	modelCooldownCache *repository.ModelCooldownCacheRepo,
+	antigravityQuotaSync *service.AntigravityQuotaSyncService,
 ) func() {
 	if openAIGateway != nil {
 		openAIGateway.StartBPSWarmPool()
@@ -515,6 +517,12 @@ func provideCleanup(
 			{"ModelCooldownCacheRepo", func() error {
 				if modelCooldownCache != nil {
 					return modelCooldownCache.Close()
+				}
+				return nil
+			}},
+			{"AntigravityQuotaSyncService", func() error {
+				if antigravityQuotaSync != nil {
+					antigravityQuotaSync.Stop()
 				}
 				return nil
 			}},

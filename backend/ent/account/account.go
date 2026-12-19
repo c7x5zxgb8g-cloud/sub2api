@@ -92,6 +92,8 @@ const (
 	FieldWarmupUntil = "warmup_until"
 	// FieldQuarantineReason holds the string denoting the quarantine_reason field in the database.
 	FieldQuarantineReason = "quarantine_reason"
+	// FieldOauthExpiresAt holds the string denoting the oauth_expires_at field in the database.
+	FieldOauthExpiresAt = "oauth_expires_at"
 	// EdgeGroups holds the string denoting the groups edge name in mutations.
 	EdgeGroups = "groups"
 	// EdgeProxy holds the string denoting the proxy edge name in mutations.
@@ -183,6 +185,7 @@ var Columns = []string{
 	FieldStateChangedAt,
 	FieldWarmupUntil,
 	FieldQuarantineReason,
+	FieldOauthExpiresAt,
 }
 
 var (
@@ -467,6 +470,11 @@ func ByWarmupUntil(opts ...sql.OrderTermOption) OrderOption {
 // ByQuarantineReason orders the results by the quarantine_reason field.
 func ByQuarantineReason(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldQuarantineReason, opts...).ToFunc()
+}
+
+// ByOauthExpiresAt orders the results by the oauth_expires_at field.
+func ByOauthExpiresAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldOauthExpiresAt, opts...).ToFunc()
 }
 
 // ByGroupsCount orders the results by groups count.

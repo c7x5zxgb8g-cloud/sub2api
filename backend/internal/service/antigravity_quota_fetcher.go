@@ -143,6 +143,72 @@ func (f *AntigravityQuotaFetcher) FetchQuota(ctx context.Context, account *Accou
 	}, nil
 }
 
+// FetchQuotaWindows fetches Antigravity per-bucket 5h and weekly quota windows
+// for background sync, reusing PR-2 DoWithTLS transport and skipping
+// quarantined/dead accounts with zero HTTP calls.
+func (f *AntigravityQuotaFetcher) FetchQuotaWindows(ctx context.Context, account *Account, proxyURL string) ([]AccountQuotaWindow, *QuotaResult, error) {
+	if account == nil || isAntigravityQuotaFetchBlockedByLifecycle(account) {
+		now := time.Now()
+		return nil, &QuotaResult{
+			UsageInfo: &UsageInfo{
+				UpdatedAt: &now,
+			},
+		}, nil
+	}
+	accessToken := account.GetCredential("access_token")
+	projectID := account.GetCredential("project_id")
+
+	client, err := newAntigravityUpstreamClient(f.httpUpstream, f.tlsFPProfileService, f.cfg, account, proxyURL, "quota_fetcher")
+	if err != nil {
+		return nil, nil, fmt.Errorf("create antigravity client failed: %w", err)
+	}
+
+	baseURL := resolveAntigravityForwardBaseURL(account)
+	if baseURL == "" {
+		return nil, nil, errors.New("no antigravity base url configured")
+	}
+
+	modelsResp, modelsRaw, err := client.FetchAvailableModelsFromURL(ctx, baseURL, accessToken, projectID, resolveModelsListReadLimit(f.cfg))
+	if err != nil {
+		var forbiddenErr *antigravity.ForbiddenError
+		if errors.As(err, &forbiddenErr) {
+			now := time.Now()
+			fbType := classifyForbiddenType(forbiddenErr.Body)
+			return nil, &QuotaResult{
+				UsageInfo: &UsageInfo{
+					UpdatedAt:       &now,
+					IsForbidden:     true,
+					ForbiddenReason: forbiddenErr.Body,
+					ForbiddenType:   fbType,
+					ValidationURL:   extractValidationURL(forbiddenErr.Body),
+					NeedsVerify:     fbType == forbiddenTypeValidation,
+					IsBanned:        fbType == forbiddenTypeViolation,
+					ErrorCode:       errorCodeForbidden,
+				},
+			}, nil
+		}
+		return nil, nil, err
+	}
+
+	var summary *antigravity.QuotaSummaryResponse
+	if s, summaryErr := client.RetrieveUserQuotaSummaryFromURL(ctx, baseURL, accessToken, projectID); summaryErr != nil {
+		slog.Warn("failed to fetch antigravity quota summary during sync", "account_id", account.ID, "error", summaryErr)
+	} else {
+		summary = s
+	}
+
+	now := time.Now().UTC()
+	windows := ExtractAntigravityQuotaWindows(account.ID, modelsResp, summary, now)
+	usageInfo := f.buildUsageInfoWithContext(ctx, modelsResp, "", "", nil)
+	if summary != nil {
+		usageInfo.AntigravityQuotaGroups = buildAntigravityQuotaGroups(summary)
+	}
+	return windows, &QuotaResult{
+		UsageInfo: usageInfo,
+		Raw:       modelsRaw,
+	}, nil
+}
+
 // fetchSubscriptionTier 获取账号订阅等级，失败返回空字符串。
 // 同时返回 LoadCodeAssistResponse，以便提取 AI Credits 余额。
 func (f *AntigravityQuotaFetcher) fetchSubscriptionTier(ctx context.Context, client *antigravity.Client, accessToken string) (raw, normalized string, loadResp *antigravity.LoadCodeAssistResponse) {
@@ -201,13 +267,21 @@ func (f *AntigravityQuotaFetcher) buildUsageInfoWithContext(ctx context.Context,
 			continue
 		}
 
-		// remainingFraction 是剩余比例 (0.0-1.0)，转换为使用率百分比
-		utilization := (1.0 - modelInfo.QuotaInfo.RemainingFraction) * 100
-		resetTime := antigravityQuotaResetTime(modelInfo.QuotaInfo)
-
-		info.AntigravityQuota[modelName] = &AntigravityModelQuota{
-			Utilization: utilization,
-			ResetTime:   resetTime,
+		// remainingFraction 是剩余比例 (0.0-1.0)，通过 ResolveProto3RemainingFraction
+		// 区分 Proto3 省略的真耗尽 (rf==nil && resetTime!="") 与未知额度 (rf==nil && resetTime=="")。
+		if fraction, known := antigravity.ResolveProto3RemainingFraction(
+			modelInfo.QuotaInfo.RemainingFraction,
+			modelInfo.QuotaInfo.ResetTime,
+		); known {
+			utilization := (1.0 - fraction) * 100
+			resetTime := modelInfo.QuotaInfo.ResetTime
+			if fraction >= 1 {
+				resetTime = ""
+			}
+			info.AntigravityQuota[modelName] = &AntigravityModelQuota{
+				Utilization: utilization,
+				ResetTime:   resetTime,
+			}
 		}
 
 		// 填充模型详细能力信息
@@ -237,7 +311,14 @@ func (f *AntigravityQuotaFetcher) buildUsageInfoWithContext(ctx context.Context,
 	priorityModels := resolveAntigravityFiveHourPriorityModels(antigravity.ResolveProtocolSpec(ctx))
 	for _, modelName := range priorityModels {
 		if modelInfo, ok := modelsResp.Models[modelName]; ok && modelInfo.QuotaInfo != nil {
-			utilization := (1.0 - modelInfo.QuotaInfo.RemainingFraction) * 100
+			fraction, known := antigravity.ResolveProto3RemainingFraction(
+				modelInfo.QuotaInfo.RemainingFraction,
+				modelInfo.QuotaInfo.ResetTime,
+			)
+			if !known {
+				continue
+			}
+			utilization := (1.0 - fraction) * 100
 			progress := &UsageProgress{
 				Utilization: utilization,
 			}
@@ -270,7 +351,10 @@ func (f *AntigravityQuotaFetcher) buildUsageInfoWithContext(ctx context.Context,
 // moving timestamp is not an active reset deadline. Check the raw fraction rather than
 // the truncated integer utilization percentage so usage below 1% still retains its real deadline.
 func antigravityQuotaResetTime(quota *antigravity.ModelQuotaInfo) string {
-	if quota.RemainingFraction >= 1 {
+	if quota == nil {
+		return ""
+	}
+	if fraction, known := antigravity.ResolveProto3RemainingFraction(quota.RemainingFraction, quota.ResetTime); known && fraction >= 1 {
 		return ""
 	}
 	return quota.ResetTime
@@ -306,6 +390,60 @@ func resolveAntigravityFiveHourPriorityModels(spec *antigravity.ProtocolSpec) []
 		priority = append(priority, trimmed)
 	}
 	return priority
+}
+
+// buildAntigravityQuotaGroups turns a quota summary into display groups, each with its
+// windows ordered 5h then weekly. Returns nil when there is nothing to show.
+func buildAntigravityQuotaGroups(summary *antigravity.QuotaSummaryResponse) []*AntigravityQuotaGroup {
+	if summary == nil {
+		return nil
+	}
+	windowOrder := map[string]int{"5h": 0, "weekly": 1}
+	var groups []*AntigravityQuotaGroup
+	for _, group := range summary.Groups {
+		if len(group.Buckets) == 0 {
+			continue
+		}
+		out := &AntigravityQuotaGroup{Name: group.DisplayName, Description: group.Description}
+		for _, bucket := range group.Buckets {
+			if out.Key == "" {
+				if i := strings.LastIndex(bucket.BucketID, "-"); i > 0 {
+					out.Key = bucket.BucketID[:i]
+				}
+			}
+			fraction, known := antigravity.ResolveProto3RemainingFraction(bucket.RemainingFraction, bucket.ResetTime)
+			if !known {
+				continue
+			}
+			used := (1.0 - fraction) * 100
+			if used < 0 {
+				used = 0
+			}
+			window := &AntigravityQuotaWindow{Window: bucket.Window, Utilization: used}
+			if bucket.ResetTime != "" {
+				if resetAt, err := time.Parse(time.RFC3339, bucket.ResetTime); err == nil {
+					window.ResetsAt = &resetAt
+				}
+			}
+			out.Windows = append(out.Windows, window)
+		}
+		if len(out.Windows) == 0 {
+			continue
+		}
+		sort.SliceStable(out.Windows, func(i, j int) bool {
+			oi, iok := windowOrder[out.Windows[i].Window]
+			oj, jok := windowOrder[out.Windows[j].Window]
+			if !iok {
+				oi = len(windowOrder)
+			}
+			if !jok {
+				oj = len(windowOrder)
+			}
+			return oi < oj
+		})
+		groups = append(groups, out)
+	}
+	return groups
 }
 
 // GetProxyURL 获取账户的代理 URL
@@ -380,49 +518,4 @@ func extractValidationURL(body string) string {
 		return m
 	}
 	return ""
-}
-
-func buildAntigravityQuotaGroups(summary *antigravity.QuotaSummaryResponse) []*AntigravityQuotaGroup {
-	if summary == nil {
-		return nil
-	}
-	windowOrder := map[string]int{"5h": 0, "weekly": 1}
-	var groups []*AntigravityQuotaGroup
-	for _, group := range summary.Groups {
-		if len(group.Buckets) == 0 {
-			continue
-		}
-		out := &AntigravityQuotaGroup{Name: group.DisplayName, Description: group.Description}
-		for _, bucket := range group.Buckets {
-			if out.Key == "" {
-				if i := strings.LastIndex(bucket.BucketID, "-"); i > 0 {
-					out.Key = bucket.BucketID[:i]
-				}
-			}
-			used := (1.0 - bucket.RemainingFraction) * 100
-			if used < 0 {
-				used = 0
-			}
-			window := &AntigravityQuotaWindow{Window: bucket.Window, Utilization: used}
-			if bucket.ResetTime != "" {
-				if resetAt, err := time.Parse(time.RFC3339, bucket.ResetTime); err == nil {
-					window.ResetsAt = &resetAt
-				}
-			}
-			out.Windows = append(out.Windows, window)
-		}
-		sort.SliceStable(out.Windows, func(i, j int) bool {
-			oi, iok := windowOrder[out.Windows[i].Window]
-			oj, jok := windowOrder[out.Windows[j].Window]
-			if !iok {
-				oi = len(windowOrder)
-			}
-			if !jok {
-				oj = len(windowOrder)
-			}
-			return oi < oj
-		})
-		groups = append(groups, out)
-	}
-	return groups
 }

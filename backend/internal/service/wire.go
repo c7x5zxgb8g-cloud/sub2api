@@ -194,6 +194,9 @@ func ProvideTokenRefreshService(
 	refreshAPI *OAuthRefreshAPI,
 	runtimeBlocker AccountRuntimeBlocker,
 	antigravityPrivacyService *AntigravityPrivacyService,
+	accountFSM *AccountFSMService,
+	invalidGrantCounter InvalidGrantCounter,
+	oauthRefreshDueRepo OAuthRefreshDueRepository,
 ) *TokenRefreshService {
 	svc := NewTokenRefreshService(accountRepo, oauthService, openaiOAuthService, geminiOAuthService, antigravityOAuthService, cacheInvalidator, schedulerCache, cfg, tempUnschedCache, grokOAuthService)
 	// 注入 OpenAI / Antigravity privacy 依赖
@@ -204,6 +207,9 @@ func ProvideTokenRefreshService(
 	// 调用侧显式注入后台刷新策略，避免策略漂移
 	svc.SetRefreshPolicy(DefaultBackgroundRefreshPolicy())
 	svc.SetAccountRuntimeBlocker(runtimeBlocker)
+	svc.SetAccountFSMService(accountFSM)
+	svc.SetInvalidGrantCounter(invalidGrantCounter)
+	svc.SetOAuthRefreshDueRepository(oauthRefreshDueRepo)
 	startBackgroundService(cfg, svc)
 	return svc
 }
@@ -425,12 +431,14 @@ func ProvideAntigravityTokenProvider(
 	antigravityOAuthService *AntigravityOAuthService,
 	refreshAPI *OAuthRefreshAPI,
 	tempUnschedCache TempUnschedCache,
+	forceRefreshCooldownStore ForceRefreshCooldownStore,
 ) *AntigravityTokenProvider {
 	p := NewAntigravityTokenProvider(accountRepo, tokenCache, antigravityOAuthService)
 	executor := NewAntigravityTokenRefresher(antigravityOAuthService)
 	p.SetRefreshAPI(refreshAPI, executor)
 	p.SetRefreshPolicy(AntigravityProviderRefreshPolicy())
 	p.SetTempUnschedCache(tempUnschedCache)
+	p.SetForceRefreshCooldownStore(forceRefreshCooldownStore)
 	return p
 }
 
@@ -1179,6 +1187,7 @@ var ProviderSet = wire.NewSet(
 	ProvideUsageCleanupService,
 	ProvideDeferredService,
 	NewAntigravityQuotaFetcher,
+	NewAntigravityQuotaSyncService,
 	NewGrokQuotaFetcher,
 	NewUserAttributeService,
 	NewUsageCache,
@@ -1546,6 +1555,9 @@ func ProvideGatewayService(
 	balanceNotifyService *BalanceNotifyService,
 	userPlatformQuotaRepo UserPlatformQuotaRepository,
 	modelCooldownCache ModelCooldownCache,
+	quotaWindowStore QuotaWindowStore,
+	bucketRPMCache BucketRPMCache,
+	antigravityImageConcurrency AntigravityImageConcurrencyCache,
 ) *GatewayService {
 	svc := NewGatewayService(
 		accountRepo,
@@ -1578,10 +1590,13 @@ func ProvideGatewayService(
 		userPlatformQuotaRepo,
 	)
 	svc.SetModelCooldownCache(modelCooldownCache)
+	svc.SetQuotaWindowStore(quotaWindowStore)
+	svc.SetBucketRPMCache(bucketRPMCache)
+	svc.SetAntigravityImageConcurrencyCache(antigravityImageConcurrency)
 	return svc
 }
 
-// ProvideAntigravityGatewayService wires optional PR-3/PR-4 dependencies
+// ProvideAntigravityGatewayService wires optional PR-3/PR-4/PR-5 dependencies
 // into AntigravityGatewayService while keeping NewAntigravityGatewayService compatible with existing unit tests.
 func ProvideAntigravityGatewayService(
 	accountRepo AccountRepository,
@@ -1597,6 +1612,7 @@ func ProvideAntigravityGatewayService(
 	modelCooldownCache ModelCooldownCache,
 	thoughtSignatureCache ThoughtSignatureCache,
 	accountFSM *AccountFSMService,
+	quotaSyncService *AntigravityQuotaSyncService,
 ) *AntigravityGatewayService {
 	svc := NewAntigravityGatewayService(
 		accountRepo,
@@ -1613,6 +1629,7 @@ func ProvideAntigravityGatewayService(
 	svc.SetModelCooldownCache(modelCooldownCache)
 	svc.SetThoughtSignatureCache(thoughtSignatureCache)
 	svc.SetAccountFSMService(accountFSM)
+	svc.SetQuotaSyncService(quotaSyncService)
 	return svc
 }
 

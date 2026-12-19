@@ -117,6 +117,7 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 		nil, // pluginManager
 		nil, // cyberModeration
 		nil, // modelCooldownCache
+		nil, // antigravityQuotaSync
 	)
 
 	require.NotPanics(t, func() {
