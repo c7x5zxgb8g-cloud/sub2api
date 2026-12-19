@@ -1621,7 +1621,14 @@ func ProvideGPTDegradationService(
 	if settingService != nil {
 		cfgProvider = settingService.GetGPTDegradationConfig
 	}
-	return NewGPTDegradationService(accountRepo, migrationRepo, groupRepo, probeExecutor, cfgProvider)
+	return NewGPTDegradationService(
+		accountRepo,
+		migrationRepo,
+		groupRepo,
+		probeExecutor,
+		cfgProvider,
+		WithGPTDegradationDubiasVerifier(NewDubiasFingerprintVerifier()),
+	)
 }
 
 // ProvideAntigravityGatewayService wires optional PR-3/PR-4/PR-5 dependencies
