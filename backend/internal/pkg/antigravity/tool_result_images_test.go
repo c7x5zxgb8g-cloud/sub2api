@@ -101,9 +101,8 @@ func TestToolResultMediaPlacement(t *testing.T) {
 			wire, err := TransformClaudeToGeminiWithOptions(req, "offline-project", model, TransformOptions{})
 			require.NoError(t, err)
 			parts := gjson.GetBytes(wire, "request.contents.1.parts").Array()
-			// gemini-2.5-flash is retired and remapped to gemini-3-flash (multimodal);
-			// gemini-2.5-flash-image is exempt from retirement and remains non-multimodal.
-			nested := model == "gemini-3-flash" || model == "gemini-4-argon" || model == "gemini-2.5-flash"
+			// Default ranxi compatibility keeps gemini-2.5-flash unmapped (non-multimodal nested).
+			nested := model == "gemini-3-flash" || model == "gemini-4-argon"
 			var media []gjson.Result
 			if nested {
 				require.Len(t, parts, 1)

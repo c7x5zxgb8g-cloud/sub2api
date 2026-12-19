@@ -115,6 +115,9 @@ func (s *GeminiMessagesCompatService) doGeminiUpstream(
 	}
 	req = prepareStrictEgressRequest(req, s.cfg, platform, accountType, caller)
 	profile := resolveStrictEgressTLSProfile(s.tlsFPProfileService, account)
+	if profile == nil && !IsStrictProxyRequired(req.Context()) {
+		return s.httpUpstream.Do(req, proxyURL, accountID, concurrency)
+	}
 	return s.httpUpstream.DoWithTLS(req, proxyURL, accountID, concurrency, profile)
 }
 

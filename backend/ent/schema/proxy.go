@@ -51,9 +51,9 @@ func (Proxy) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 		field.String("password").
+			MaxLen(100).
 			Optional().
-			Nillable().
-			SchemaType(map[string]string{dialect.Postgres: "text"}),
+			Nillable(),
 		field.String("status").
 			MaxLen(20).
 			Default("active"),

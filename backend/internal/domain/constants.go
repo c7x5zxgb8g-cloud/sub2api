@@ -163,13 +163,13 @@ var DefaultAntigravityModelMapping = map[string]string{
 	// Claude Haiku → Sonnet（无 Haiku 支持）
 	"claude-haiku-4-5":          "claude-sonnet-4-6",
 	"claude-haiku-4-5-20251001": "claude-sonnet-4-6",
-	// Gemini 2.5 退役模型迁移（图片生成模型保持豁免，与 ProtocolSpec 默认值对齐）
-	"gemini-2.5-flash":               "gemini-3-flash",
+	// Gemini 2.5 白名单（保留 ranxi 原有默认自映射）
+	"gemini-2.5-flash":               "gemini-2.5-flash",
 	"gemini-2.5-flash-image":         "gemini-2.5-flash-image",
 	"gemini-2.5-flash-image-preview": "gemini-2.5-flash-image",
-	"gemini-2.5-flash-lite":          "gemini-3-flash",
-	"gemini-2.5-flash-thinking":      "gemini-3-flash",
-	"gemini-2.5-pro":                 AntigravityGemini31ProAgentModel,
+	"gemini-2.5-flash-lite":          "gemini-2.5-flash-lite",
+	"gemini-2.5-flash-thinking":      "gemini-2.5-flash-thinking",
+	"gemini-2.5-pro":                 "gemini-2.5-pro",
 	// Gemini 3 白名单
 	"gemini-3-flash":    "gemini-3-flash",
 	"gemini-3-pro-high": "gemini-3-pro-high",

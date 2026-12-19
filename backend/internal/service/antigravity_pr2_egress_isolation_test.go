@@ -98,6 +98,10 @@ func (r *pr2ProxyRepoStub) EnsureProxyCapacity(_ context.Context, proxyID int64,
 	return r.ensureCapErr
 }
 
+func (r *pr2ProxyRepoStub) CountAccountsByProxyID(_ context.Context, _ int64) (int64, error) {
+	return 0, nil
+}
+
 func (r *pr2ProxyRepoStub) ClaimStandbyCleanProxy(ctx context.Context, regionHint string, accountID int64) (*Proxy, error) {
 	if r.claimStandbyFunc != nil {
 		return r.claimStandbyFunc(ctx, regionHint, accountID)
@@ -289,11 +293,10 @@ func TestAntigravityOAuthService_RoutesViaDoWithTLSAndStrictProxy(t *testing.T) 
 		require.Equal(t, int64(0), call.accountID)
 		require.True(t, call.strictProxy, "expected WithStrictProxyRequired for %s", call.url)
 		require.Equal(t, PlatformAntigravity, call.platform)
-		require.NotNil(t, call.profile)
-		require.Contains(t, call.profile.Name, "Antigravity")
+		require.Nil(t, call.profile, "TLS fingerprint is opt-in by default")
 	}
 
-	// Account-scoped refresh must pass account.ID and account's pinned TLS profile.
+	// Account-scoped refresh must pass account.ID and account's pinned TLS profile when opted in.
 	upstream.calls = nil
 	acc := &Account{
 		ID:          888,
@@ -302,7 +305,10 @@ func TestAntigravityOAuthService_RoutesViaDoWithTLSAndStrictProxy(t *testing.T) 
 		ProxyID:     &proxyID,
 		Concurrency: 5,
 		Credentials: map[string]any{"refresh_token": "rt-existing"},
-		Extra:       map[string]any{AccountExtraTLSFPProfileIDKey: int64(7)},
+		Extra: map[string]any{
+			"enable_tls_fingerprint":        true,
+			AccountExtraTLSFPProfileIDKey: int64(7),
+		},
 	}
 	refreshed, err := oauthSvc.RefreshAccountToken(context.Background(), acc)
 	require.NoError(t, err)
@@ -369,8 +375,13 @@ func TestAntigravityQuotaFetcherAndPrivacyService_RouteViaDoWithTLS(t *testing.T
 		},
 	}
 
-	// QuotaFetcher
-	fetcher := NewAntigravityQuotaFetcher(nil, &config.Config{}, upstream, nil)
+	strictCfg := &config.Config{}
+	strictCfg.Gateway.StrictProxyPlatforms = []string{PlatformAntigravity}
+	tlsSvc := &TLSFingerprintProfileService{}
+	account.Extra = map[string]any{"enable_tls_fingerprint": true}
+
+	// QuotaFetcher (strict proxy + TLS fingerprint explicitly opted in)
+	fetcher := NewAntigravityQuotaFetcher(nil, strictCfg, upstream, tlsSvc)
 	res, err := fetcher.FetchQuota(context.Background(), account, "http://10.0.0.3:8080")
 	require.NoError(t, err)
 	require.NotNil(t, res)
@@ -387,13 +398,13 @@ func TestAntigravityQuotaFetcherAndPrivacyService_RouteViaDoWithTLS(t *testing.T
 	}
 
 	// QuotaFetcher with nil httpUpstream must fail closed (never standalone http.Client).
-	nilFetcher := NewAntigravityQuotaFetcher(nil, &config.Config{}, nil, nil)
+	nilFetcher := NewAntigravityQuotaFetcher(nil, strictCfg, nil, nil)
 	_, err = nilFetcher.FetchQuota(context.Background(), account, "http://10.0.0.3:8080")
 	require.ErrorIs(t, err, antigravity.ErrClientNotConfigured)
 
-	// PrivacyService
+	// PrivacyService (strict proxy + TLS fingerprint explicitly opted in)
 	upstream.calls = nil
-	privacySvc := NewAntigravityPrivacyService(upstream, nil, &config.Config{})
+	privacySvc := NewAntigravityPrivacyService(upstream, tlsSvc, strictCfg)
 	mode := privacySvc.SetPrivacy(context.Background(), account, "at-quota", "proj-quota", "http://10.0.0.3:8080")
 	require.Equal(t, AntigravityPrivacySet, mode)
 	require.Len(t, upstream.calls, 2)
@@ -428,7 +439,11 @@ func TestAntigravityGatewayAndCredits_DoWithTLSNonNilProfile(t *testing.T) {
 		},
 	}
 
-	svc := NewAntigravityGatewayService(nil, nil, nil, &AntigravityTokenProvider{}, nil, upstream, &SettingService{cfg: &config.Config{}}, nil)
+	strictCfg := &config.Config{}
+	strictCfg.Gateway.StrictProxyPlatforms = []string{PlatformAntigravity}
+	tlsSvc := &TLSFingerprintProfileService{}
+	svc := NewAntigravityGatewayService(nil, nil, nil, &AntigravityTokenProvider{}, nil, upstream, &SettingService{cfg: strictCfg}, nil)
+	svc.SetTLSFingerprintProfileService(tlsSvc)
 	proxyID := int64(11)
 	account := &Account{
 		ID:          404,
@@ -443,6 +458,7 @@ func TestAntigravityGatewayAndCredits_DoWithTLSNonNilProfile(t *testing.T) {
 			"project_id":   "proj-404",
 			"expires_at":   time.Now().Add(time.Hour).Format(time.RFC3339),
 		},
+		Extra: map[string]any{"enable_tls_fingerprint": true},
 	}
 
 	// 1. ForwardGemini (via antigravityRetryLoop)
@@ -496,6 +512,7 @@ func TestAntigravityGatewayAndCredits_DoWithTLSNonNilProfile(t *testing.T) {
 			"base_url": "https://upstream.example.com",
 			"api_key":  "sk-upstream",
 		},
+		Extra: map[string]any{"enable_tls_fingerprint": true},
 	}
 	upstream.handler = func(_ *http.Request) (*http.Response, error) {
 		return &http.Response{
@@ -548,7 +565,7 @@ func TestGeminiMessagesCompatService_DoWithTLSAndStrictProxy(t *testing.T) {
 		},
 	}
 
-	// Gemini OAuth -> Forward must use DoWithTLS with non-nil Profile + WithStrictProxyRequired.
+	// Gemini OAuth is no longer strict proxy (ranxi compatibility); uses Do when TLS/strict disabled.
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
 	msgBody := []byte(`{"model":"gemini-2.5-flash","max_tokens":16,"messages":[{"role":"user","content":"hello"}]}`)
@@ -556,13 +573,13 @@ func TestGeminiMessagesCompatService_DoWithTLSAndStrictProxy(t *testing.T) {
 	_, err := svc.Forward(context.Background(), c, oauthAcc, msgBody)
 	require.NoError(t, err)
 	require.Len(t, upstream.calls, 1)
-	require.True(t, upstream.calls[0].viaTLS)
-	require.True(t, upstream.calls[0].strictProxy)
+	require.False(t, upstream.calls[0].viaTLS)
+	require.False(t, upstream.calls[0].strictProxy)
 	require.Equal(t, PlatformGemini, upstream.calls[0].platform)
 	require.Equal(t, "gemini_messages", upstream.calls[0].caller)
-	require.NotNil(t, upstream.calls[0].profile)
+	require.Nil(t, upstream.calls[0].profile)
 
-	// Gemini OAuth -> ForwardNative must use DoWithTLS with non-nil Profile + WithStrictProxyRequired.
+	// Gemini OAuth -> ForwardNative keeps standard non-strict Do path.
 	upstream.calls = nil
 	recNative := httptest.NewRecorder()
 	cNative, _ := gin.CreateTestContext(recNative)
@@ -571,12 +588,12 @@ func TestGeminiMessagesCompatService_DoWithTLSAndStrictProxy(t *testing.T) {
 	_, err = svc.ForwardNative(context.Background(), cNative, oauthAcc, "gemini-2.5-flash", "generateContent", false, nativeBody)
 	require.NoError(t, err)
 	require.Len(t, upstream.calls, 1)
-	require.True(t, upstream.calls[0].viaTLS)
-	require.True(t, upstream.calls[0].strictProxy)
+	require.False(t, upstream.calls[0].viaTLS)
+	require.False(t, upstream.calls[0].strictProxy)
 	require.Equal(t, "gemini_native", upstream.calls[0].caller)
-	require.NotNil(t, upstream.calls[0].profile)
+	require.Nil(t, upstream.calls[0].profile)
 
-	// Gemini APIKey -> ForwardNative calls DoWithTLS with strictProxy == false (non-strict account type).
+	// Gemini APIKey -> ForwardNative uses Do with strictProxy == false.
 	upstream.calls = nil
 	upstream.handler = func(_ *http.Request) (*http.Response, error) {
 		return &http.Response{
@@ -598,7 +615,7 @@ func TestGeminiMessagesCompatService_DoWithTLSAndStrictProxy(t *testing.T) {
 	_, err = svc.ForwardNative(context.Background(), cKey, apiKeyAcc, "gemini-2.5-flash", "generateContent", false, nativeBody)
 	require.NoError(t, err)
 	require.Len(t, upstream.calls, 1)
-	require.True(t, upstream.calls[0].viaTLS)
+	require.False(t, upstream.calls[0].viaTLS)
 	require.False(t, upstream.calls[0].strictProxy)
 }
 
@@ -616,7 +633,10 @@ func TestAdminAndAccountService_StrictProxyCapacityAndEviction(t *testing.T) {
 		ensureCapErr: ErrProxyAccountCapacityExceeded,
 	}
 	evictor := &pr2EvictorStub{}
+	strictCfg := &config.Config{}
+	strictCfg.Gateway.StrictProxyPlatforms = []string{PlatformAntigravity}
 	adminSvc := &adminServiceImpl{
+		cfg:                   strictCfg,
 		accountRepo:           repo,
 		proxyRepo:             proxyRepo,
 		upstreamClientEvictor: evictor,
@@ -683,12 +703,24 @@ func TestAdminAndAccountService_StrictProxyCapacityAndEviction(t *testing.T) {
 	proxyRepo.ensureCapCalls = nil
 	proxyRepo.ensureCapErr = ErrProxyAccountCapacityExceeded
 	accSvc := NewAccountService(repo, nil, nil)
+	accSvc.SetConfig(strictCfg)
 	accSvc.SetProxyIsolationRepository(proxyRepo)
 	accSvc.SetUpstreamClientEvictor(evictor)
 
+	// Gemini OAuth is no longer strict proxy, so capacity check is skipped.
 	_, err = accSvc.Create(ctx, CreateAccountRequest{
-		Name:     "gem-oauth-fail",
+		Name:     "gem-oauth-ok",
 		Platform: PlatformGemini,
+		Type:     AccountTypeOAuth,
+		ProxyID:  &proxyID,
+	})
+	require.NoError(t, err)
+	require.Empty(t, proxyRepo.ensureCapCalls)
+
+	// Antigravity with strict proxy opted-in enforces capacity check.
+	_, err = accSvc.Create(ctx, CreateAccountRequest{
+		Name:     "ag-oauth-fail",
+		Platform: PlatformAntigravity,
 		Type:     AccountTypeOAuth,
 		ProxyID:  &proxyID,
 	})

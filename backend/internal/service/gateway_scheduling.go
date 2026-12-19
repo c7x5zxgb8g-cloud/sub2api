@@ -465,8 +465,11 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 				}
 			}
 
-			// 2. Top-64 候选采样后批量获取负载信息（限制单次 Redis 读命令数）
-			routingSampled := capTopSchedulingCandidates(routingCandidates, maxSchedulingLoadBatchCandidates, s.nextTopCandidateOffset())
+			// 2. 纯 Antigravity 候选池使用 Top-64 采样以限制单次 Redis 读命令数；其他/混合池保持 ranxi 全量评估
+			routingSampled := routingCandidates
+			if allAntigravityAccounts(routingCandidates) {
+				routingSampled = capTopSchedulingCandidates(routingCandidates, maxSchedulingLoadBatchCandidates, s.nextTopCandidateOffset())
+			}
 			routingLoads := make([]AccountWithConcurrency, 0, len(routingSampled))
 			for _, acc := range routingSampled {
 				routingLoads = append(routingLoads, AccountWithConcurrency{
@@ -789,7 +792,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 		for len(available) > 0 {
 			var selectedIdx int
 			var selected *accountWithLoad
-			if hasAntigravityAvailable && (platform == PlatformAntigravity || len(quotaEvals) > 0 || minPriorityPoolHasAntigravity(available)) {
+			if hasAntigravityAvailable && minPriorityPoolIsAllAntigravity(available) {
 				selectedIdx, selected = selectByEDFAndWeightedP2C(available, quotaEvals)
 			} else {
 				selectedIdx, selected = selectByLegacyTieredOrder(available, cfg.PreferSoonestReset, preferOAuth)
@@ -1578,9 +1581,6 @@ func effectiveSchedulingConcurrency(acc *Account) int {
 	if acc.Concurrency > 0 {
 		return acc.Concurrency
 	}
-	if acc.Platform == PlatformAntigravity {
-		return defaultAntigravityTextConcurrency
-	}
 	return acc.EffectiveConcurrency()
 }
 
@@ -1789,7 +1789,13 @@ func (s *GatewayService) sampleAndFilterCandidatesByQuotaWindow(
 	}
 	offset := s.nextTopCandidateOffset()
 	if s == nil || s.quotaWindowStore == nil {
-		return capTopSchedulingCandidates(candidates, maxSchedulingLoadBatchCandidates, offset), nil
+		if allAntigravityAccounts(candidates) {
+			return capTopSchedulingCandidates(candidates, maxSchedulingLoadBatchCandidates, offset), nil
+		}
+		return candidates, nil
+	}
+	if !allAntigravityAccounts(candidates) {
+		return candidates, nil
 	}
 
 	remaining := candidates
@@ -1940,7 +1946,24 @@ func isOlderLastUsed(a, b *time.Time) bool {
 	}
 }
 
-func minPriorityPoolHasAntigravity(available []accountWithLoad) bool {
+func allAntigravityAccounts(candidates []*Account) bool {
+	if len(candidates) == 0 {
+		return false
+	}
+	hasAny := false
+	for _, acc := range candidates {
+		if acc == nil {
+			continue
+		}
+		hasAny = true
+		if acc.Platform != PlatformAntigravity {
+			return false
+		}
+	}
+	return hasAny
+}
+
+func minPriorityPoolIsAllAntigravity(available []accountWithLoad) bool {
 	if len(available) == 0 {
 		return false
 	}
@@ -1950,12 +1973,16 @@ func minPriorityPoolHasAntigravity(available []accountWithLoad) bool {
 			minPriority = available[i].account.Priority
 		}
 	}
+	hasAny := false
 	for _, item := range available {
-		if item.account.Priority == minPriority && item.account.Platform == PlatformAntigravity {
-			return true
+		if item.account.Priority == minPriority {
+			hasAny = true
+			if item.account.Platform != PlatformAntigravity {
+				return false
+			}
 		}
 	}
-	return false
+	return hasAny
 }
 
 type indexedAccountCandidate struct {
@@ -2966,7 +2993,7 @@ func (s *GatewayService) selectAccountForModelWithPlatform(ctx context.Context, 
 
 		// 提前预取窗口费用+RPM 计数，确保 routing 段内的调度检查调用能命中缓存
 		ctx = s.withWindowCostPrefetch(ctx, accounts)
-		ctx = s.withRPMPrefetch(ctx, accounts)
+		ctx = s.withRPMPrefetchForModel(ctx, accounts, requestedModel)
 		ctx = s.withAntigravityModelCooldownPrefetch(ctx, accounts, requestedModel)
 
 		routingSet := make(map[int64]struct{}, len(routingAccountIDs))
@@ -3238,7 +3265,7 @@ func (s *GatewayService) selectAccountWithMixedScheduling(ctx context.Context, g
 
 		// 提前预取窗口费用+RPM 计数，确保 routing 段内的调度检查调用能命中缓存
 		ctx = s.withWindowCostPrefetch(ctx, accounts)
-		ctx = s.withRPMPrefetch(ctx, accounts)
+		ctx = s.withRPMPrefetchForModel(ctx, accounts, requestedModel)
 		ctx = s.withAntigravityModelCooldownPrefetch(ctx, accounts, requestedModel)
 
 		routingSet := make(map[int64]struct{}, len(routingAccountIDs))

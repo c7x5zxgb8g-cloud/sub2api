@@ -371,6 +371,12 @@ POST	/api/v1/admin/openai/accounts/:id/refresh	write	admin	none	true	true	-
 POST	/api/v1/admin/openai/accounts/:id/reset-quota	write	admin	none	true	true	-
 POST	/api/v1/admin/openai/create-from-codex-pat	write	admin	none	true	true	-
 POST	/api/v1/admin/openai/create-from-oauth	write	admin	none	true	true	-
+GET	/api/v1/admin/openai/degradation/accounts	read	admin	none	false	true	-
+POST	/api/v1/admin/openai/degradation/accounts/:id/degrade	write	admin	none	false	true	-
+POST	/api/v1/admin/openai/degradation/accounts/:id/restore	write	admin	none	false	true	-
+POST	/api/v1/admin/openai/degradation/check	write	admin	none	false	true	-
+GET	/api/v1/admin/openai/degradation/config	read	admin	none	false	true	-
+PUT	/api/v1/admin/openai/degradation/config	write	admin	none	false	true	-
 POST	/api/v1/admin/openai/exchange-code	write	admin	none	true	true	-
 POST	/api/v1/admin/openai/generate-auth-url	write	admin	none	true	true	-
 POST	/api/v1/admin/openai/refresh-token	write	admin	none	true	true	-

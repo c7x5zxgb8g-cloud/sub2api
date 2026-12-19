@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
 	"net/http"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Wei-Shaw/sub2api/internal/config"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/crypto"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/metrics"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -71,19 +69,8 @@ func TestRegisterPoolMetricsHooks_All10MetricsAndZeroHighCardinalityLabels(t *te
 	// 8: sub2api_proxy_asn_breaker_open
 	service.NotifyASNBreakerOpen("AS15169", "203.0.113.0/24", true)
 
-	// 9: sub2api_credential_crypto_errors_total (triggered via real EnvelopeEncryptor error)
-	rawKey := make([]byte, crypto.KEKSize)
-	_, err = rand.Read(rawKey)
-	require.NoError(t, err)
-	kekProvider, err := crypto.NewLocalKEKProvider("kek-v1", map[string][]byte{"kek-v1": rawKey})
-	require.NoError(t, err)
-	enc, err := crypto.NewEnvelopeEncryptor(kekProvider, crypto.EnvelopeOptions{
-		RejectPlaintextOnRead: true,
-	})
-	require.NoError(t, err)
-	defer func() { _ = enc.Close() }()
-	_, decErr := enc.Decrypt(context.Background(), "plaintext-not-encrypted", crypto.AccountCredentialAAD(1, "access_token"))
-	require.ErrorIs(t, decErr, crypto.ErrPlaintextRejected)
+	// 9: sub2api_credential_crypto_errors_total (label retained; envelope encryptor removed)
+	pm.IncCredentialCryptoError("decrypt", "plaintext_rejected")
 
 	// 10: sub2api_upstream_request_duration_seconds
 	service.NotifyUpstreamRequestDuration("antigravity", service.AntigravityBucketClaude, http.StatusOK, 250*time.Millisecond)
@@ -289,6 +276,22 @@ func TestMetricsRoute_AuthAndListenAddrBehavior(t *testing.T) {
 		internalSrv.Server.Handler.ServeHTTP(rec, req)
 		require.Equal(t, http.StatusOK, rec.Code)
 		require.True(t, strings.Contains(rec.Body.String(), metrics.MetricEgressClientPoolSize))
+	})
+
+	t.Run("refuses to mount unauthenticated metrics on public Gin router", func(t *testing.T) {
+		r := gin.New()
+		cfg := &config.Config{
+			Metrics: config.MetricsConfig{
+				Enabled:    true,
+				ListenAddr: "",
+				Token:      "",
+			},
+		}
+		RegisterMetricsRoute(r, cfg, pm)
+
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+		require.Equal(t, http.StatusNotFound, rec.Code)
 	})
 
 	t.Run("disabled metrics mounts neither route nor internal server", func(t *testing.T) {

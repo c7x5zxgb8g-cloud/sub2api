@@ -109,28 +109,26 @@ func TestProxyFallbackStrictPlatformRules(t *testing.T) {
 
 	t.Run("strict platform and account classification", func(t *testing.T) {
 		require.True(t, IsStrictProxyPlatform(PlatformAntigravity))
-		require.True(t, IsStrictProxyPlatform(PlatformGemini))
+		require.False(t, IsStrictProxyPlatform(PlatformGemini))
 		require.True(t, IsStrictProxyPlatform(" ANTIGRAVITY "))
 		require.False(t, IsStrictProxyPlatform(PlatformAnthropic))
 		require.False(t, IsStrictProxyPlatform(PlatformOpenAI))
 
 		require.True(t, IsStrictProxyAccount(PlatformAntigravity, AccountTypeOAuth))
 		require.True(t, IsStrictProxyAccount(PlatformAntigravity, AccountTypeAPIKey))
-		require.True(t, IsStrictProxyAccount(PlatformGemini, AccountTypeOAuth))
-		require.True(t, IsStrictProxyAccount(PlatformGemini, ""))
+		require.False(t, IsStrictProxyAccount(PlatformGemini, AccountTypeOAuth))
+		require.False(t, IsStrictProxyAccount(PlatformGemini, ""))
 		require.False(t, IsStrictProxyAccount(PlatformGemini, AccountTypeAPIKey))
 		require.False(t, IsStrictProxyAccount(PlatformGemini, AccountTypeServiceAccount))
 		require.False(t, IsStrictProxyAccount(PlatformOpenAI, AccountTypeOAuth))
 	})
 
 	t.Run("strict platform hard forbids direct fallback", func(t *testing.T) {
-		for _, platform := range []string{PlatformAntigravity, PlatformGemini} {
-			start := mkProxy(1, FallbackModeDirect, nil, di(-1), now)
-			target, change, err := ResolveProxyFallbackTargetForPlatform(start, map[int64]Proxy{1: start}, now, platform, map[int64]int64{})
-			require.ErrorIs(t, err, ErrProxyDirectFallbackForbidden)
-			require.False(t, change)
-			require.Nil(t, target)
-		}
+		start := mkProxy(1, FallbackModeDirect, nil, di(-1), now)
+		target, change, err := ResolveProxyFallbackTargetForPlatform(start, map[int64]Proxy{1: start}, now, PlatformAntigravity, map[int64]int64{})
+		require.ErrorIs(t, err, ErrProxyDirectFallbackForbidden)
+		require.False(t, change)
+		require.Nil(t, target)
 	})
 
 	t.Run("strict platform hard forbids direct fallback at chain tail", func(t *testing.T) {
@@ -160,7 +158,7 @@ func TestProxyFallbackStrictPlatformRules(t *testing.T) {
 		start := mkProxy(1, FallbackModeProxy, i64(2), di(-1), now)
 		counts := map[int64]int64{2: 2, 3: 0}
 
-		target, change, err := ResolveProxyFallbackTargetForPlatform(start, map[int64]Proxy{1: start, 2: sharedBackup, 3: cleanStandby}, now, PlatformGemini, counts)
+		target, change, err := ResolveProxyFallbackTargetForPlatform(start, map[int64]Proxy{1: start, 2: sharedBackup, 3: cleanStandby}, now, PlatformAntigravity, counts)
 		require.NoError(t, err)
 		require.True(t, change)
 		require.NotNil(t, target)

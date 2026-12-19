@@ -38,7 +38,10 @@ func TestAccountOAuthExpiresAtMigration257(t *testing.T) {
 	normalized := strings.Join(strings.Fields(sqlText), " ")
 	require.NotContains(t, strings.ToUpper(normalized), "CONCURRENTLY")
 	require.Contains(t, normalized, "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS oauth_expires_at TIMESTAMPTZ")
-	require.Contains(t, normalized, "SET oauth_expires_at = to_timestamp((credentials->>'expires_at')::double precision)")
+	require.Contains(t, normalized, "to_timestamp((credentials->>'expires_at')::double precision)")
+	require.Contains(t, normalized, "to_timestamp((credentials->>'expires_at')::double precision / 1000.0)")
+	require.Contains(t, normalized, "^[0-9]{9,11}(\\.[0-9]+)?$")
+	require.Contains(t, normalized, "^[0-9]{12,14}$")
 	require.Contains(t, normalized, "WHERE type = 'oauth' AND oauth_expires_at IS NULL")
 }
 
@@ -130,8 +133,8 @@ func TestAccountRepository_ListOAuthRefreshCandidatePageDue_SQLFilter(t *testing
 	require.Contains(t, normalized, "status = 'active'")
 	require.Contains(t, normalized, "type = 'oauth'")
 	require.Contains(t, normalized, "platform = $1")
-	require.Contains(t, normalized, "oauth_expires_at IS NOT NULL")
-	require.Contains(t, normalized, "oauth_expires_at <= $2")
+	require.Contains(t, normalized, "oauth_expires_at IS NULL OR oauth_expires_at <= $2")
+	require.Contains(t, normalized, "antigravity_force_token_refresh")
 	require.Contains(t, normalized, "id > $3")
 	require.Contains(t, normalized, "credentials ? 'refresh_token'")
 	require.Contains(t, normalized, "invalid_grant_first:%")

@@ -515,27 +515,27 @@ func TestAntigravityPR3_TestConnectionWithPromptThrottleAndNoBanProbe(t *testing
 	require.Equal(t, "pong", res1.Text)
 	require.Equal(t, int32(1), upstreamCalls.Load())
 
-	// 2nd call for acc1 within 5 minutes (+1m) is throttled without hitting upstream
+	// 2nd call for acc1 within 5 minutes is allowed (no throttle, matching ranxi admin testing behavior)
 	clockMu.Lock()
 	currentTime = currentTime.Add(1 * time.Minute)
 	clockMu.Unlock()
 	_, err = svc.TestConnectionWithPrompt(context.Background(), acc1, "gemini-2.5-flash", "hi")
-	require.ErrorIs(t, err, ErrAntigravityTestConnectionThrottled)
-	require.Equal(t, int32(1), upstreamCalls.Load())
+	require.NoError(t, err)
+	require.Equal(t, int32(2), upstreamCalls.Load())
 
-	// Call at +4m59s is still throttled
+	// Call at +4m59s is also allowed
 	clockMu.Lock()
 	currentTime = currentTime.Add(3*time.Minute + 59*time.Second)
 	clockMu.Unlock()
 	_, err = svc.TestConnectionWithPrompt(context.Background(), acc1, "claude-sonnet-4-5", "hi")
-	require.ErrorIs(t, err, ErrAntigravityTestConnectionThrottled)
-	require.Equal(t, int32(1), upstreamCalls.Load())
+	require.NoError(t, err)
+	require.Equal(t, int32(3), upstreamCalls.Load())
 
 	// Different account (acc2) within same 5m window IS allowed (Claude model)
 	res2, err := svc.TestConnectionWithPrompt(context.Background(), acc2, "claude-sonnet-4-5", "hi")
 	require.NoError(t, err)
 	require.Equal(t, "pong", res2.Text)
-	require.Equal(t, int32(2), upstreamCalls.Load())
+	require.Equal(t, int32(4), upstreamCalls.Load())
 
 	// After 5m elapsed for acc1 (+1s -> total +5m0s), acc1 is allowed again
 	clockMu.Lock()
@@ -544,10 +544,10 @@ func TestAntigravityPR3_TestConnectionWithPromptThrottleAndNoBanProbe(t *testing
 	res3, err := svc.TestConnectionWithPrompt(context.Background(), acc1, "claude-sonnet-4-5", "hi")
 	require.NoError(t, err)
 	require.Equal(t, "pong", res3.Text)
-	require.Equal(t, int32(3), upstreamCalls.Load())
+	require.Equal(t, int32(5), upstreamCalls.Load())
 
-	// Concurrent burst on a fresh account ID (each request loads its own *Account for ID 303):
-	// exactly 1 hits upstream, rest throttled.
+	// Concurrent burst on a fresh account ID (no 5-min throttle, matching ranxi admin testing behavior):
+	// all workers reach upstream.
 	const workers = 8
 	var wg sync.WaitGroup
 	var okCount atomic.Int32
@@ -565,14 +565,14 @@ func TestAntigravityPR3_TestConnectionWithPromptThrottleAndNoBanProbe(t *testing
 		}()
 	}
 	wg.Wait()
-	require.Equal(t, int32(1), okCount.Load())
-	require.Equal(t, int32(workers-1), throttledCount.Load())
-	require.Equal(t, int32(4), upstreamCalls.Load())
+	require.Equal(t, int32(workers), okCount.Load())
+	require.Equal(t, int32(0), throttledCount.Load())
+	require.Equal(t, int32(5+workers), upstreamCalls.Load())
 
 	// Assert ZERO ban_probe_ fingerprint prefix in any captured request body (Gemini & Claude)
 	bodyMu.Lock()
 	defer bodyMu.Unlock()
-	require.Len(t, capturedBodies, 4)
+	require.Len(t, capturedBodies, 5+workers)
 	for i, body := range capturedBodies {
 		lower := strings.ToLower(body)
 		require.NotContains(t, lower, "ban_probe", "request body %d must not contain ban_probe prefix", i)

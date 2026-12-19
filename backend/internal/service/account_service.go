@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 )
@@ -242,8 +243,14 @@ type AccountService struct {
 	groupRepo   GroupRepository
 	// B2-③ 保存期无价门禁用：ollama_cloud 账号保存时断言可出站模型名全部可定价。
 	billingService        *BillingService
+	cfg                   *config.Config
 	proxyIsolationRepo    ProxyIsolationRepository
 	upstreamClientEvictor UpstreamClientEvictor
+}
+
+// SetConfig 注入配置（用于判断 gateway.strict_proxy_platforms 是否启用）。
+func (s *AccountService) SetConfig(cfg *config.Config) {
+	s.cfg = cfg
 }
 
 // SetProxyIsolationRepository 注入严格代理 1:1 隔离仓储。
@@ -317,7 +324,7 @@ func (s *AccountService) Create(ctx context.Context, req CreateAccountRequest) (
 	if err := validateOllamaCloudAccountModelPricingGate(s.billingService, account); err != nil {
 		return nil, err
 	}
-	if account.ProxyID != nil && *account.ProxyID > 0 && IsStrictProxyAccount(account.Platform, account.Type) && s.proxyIsolationRepo != nil {
+	if account.ProxyID != nil && *account.ProxyID > 0 && IsStrictProxyAccount(account.Platform, account.Type) && s.cfg != nil && s.cfg.IsStrictProxyPlatform(account.Platform) && s.proxyIsolationRepo != nil {
 		if err := s.proxyIsolationRepo.EnsureProxyCapacity(ctx, *account.ProxyID, 0); err != nil {
 			return nil, err
 		}
@@ -475,7 +482,7 @@ func (s *AccountService) Update(ctx context.Context, id int64, req UpdateAccount
 
 	prevProxyID := cloneAccountValuePointer(account.ProxyID)
 	if req.ProxyID != nil {
-		if *req.ProxyID > 0 && IsStrictProxyAccount(account.Platform, account.Type) && s.proxyIsolationRepo != nil {
+		if *req.ProxyID > 0 && IsStrictProxyAccount(account.Platform, account.Type) && s.cfg != nil && s.cfg.IsStrictProxyPlatform(account.Platform) && s.proxyIsolationRepo != nil {
 			if err := s.proxyIsolationRepo.EnsureProxyCapacity(ctx, *req.ProxyID, account.ID); err != nil {
 				return nil, err
 			}

@@ -13,47 +13,25 @@ import (
 
 // isStrictProxyRequiredForConfig reports whether outbound requests for the given
 // platform and account type must enforce strict proxy egress.
-// When cfg is nil or StrictProxyPlatforms was left unset (nil slice), it defaults
-// to strict for strict-proxy accounts; an explicit non-nil slice honors config.
+// Strict proxy mode is opt-in via gateway.strict_proxy_platforms (default empty)
+// so existing ranxi deployments keep standard egress semantics unless explicitly enabled.
 func isStrictProxyRequiredForConfig(cfg *config.Config, platform, accountType string) bool {
 	if !IsStrictProxyAccount(platform, accountType) {
 		return false
 	}
-	if cfg == nil || cfg.Gateway.StrictProxyPlatforms == nil {
-		return true
+	if cfg == nil || len(cfg.Gateway.StrictProxyPlatforms) == 0 {
+		return false
 	}
 	return cfg.IsStrictProxyPlatform(platform)
 }
 
-// resolveStrictEgressTLSProfile resolves the TLS fingerprint profile for
-// Antigravity and Gemini accounts, defaulting strict-proxy accounts to
-// DefaultAntigravityTLSProfile() unless explicitly disabled via
-// account.Extra["enable_tls_fingerprint"] == false.
+// resolveStrictEgressTLSProfile delegates TLS fingerprint resolution directly to
+// tlsFPProfileService without forcing a default profile when disabled.
 func resolveStrictEgressTLSProfile(tlsFPProfileService *TLSFingerprintProfileService, account *Account) *tlsfingerprint.Profile {
-	if account == nil {
-		return DefaultAntigravityTLSProfile()
-	}
-
-	if profile := tlsFPProfileService.ResolveTLSProfile(account); profile != nil {
-		return profile
-	}
-
-	platform := account.Platform
-	accountType := account.Type
-	if platform == "" {
-		platform = PlatformAntigravity
-	}
-	if !IsStrictProxyAccount(platform, accountType) {
+	if tlsFPProfileService == nil || account == nil {
 		return nil
 	}
-	if account.Extra != nil {
-		if v, ok := account.Extra["enable_tls_fingerprint"]; ok {
-			if enabled, ok := v.(bool); ok && !enabled {
-				return nil
-			}
-		}
-	}
-	return DefaultAntigravityTLSProfile()
+	return tlsFPProfileService.ResolveTLSProfile(account)
 }
 
 // prepareStrictEgressRequest attaches egress caller observability metadata and

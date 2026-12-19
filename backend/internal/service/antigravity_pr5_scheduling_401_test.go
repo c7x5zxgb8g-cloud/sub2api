@@ -690,9 +690,9 @@ func TestAntigravityPR5_BucketRPMAndImageConcurrencyAndDefaultTextConcurrency(t 
 		rpmCache.mu.Unlock()
 	})
 
-	t.Run("default text concurrency is 2 for active Antigravity with unset concurrency, capped to 1 for warmup/suspect", func(t *testing.T) {
+	t.Run("unset concurrency preserves ranxi EffectiveConcurrency while warmup/suspect cap to 1", func(t *testing.T) {
 		accActiveDefault := makePR5AntigravityAccount(401, 1, "Pro")
-		accActiveDefault.Concurrency = 0 // unset -> should default to 2
+		accActiveDefault.Concurrency = 0 // unset -> preserves EffectiveConcurrency() (1)
 		accWarmup := makePR5AntigravityAccount(402, 2, "Pro")
 		accWarmup.Concurrency = 5
 		accWarmup.LifecycleState = AccountLifecycleWarmup
@@ -700,7 +700,7 @@ func TestAntigravityPR5_BucketRPMAndImageConcurrencyAndDefaultTextConcurrency(t 
 		accSuspect.Concurrency = 5
 		accSuspect.LifecycleState = AccountLifecycleSuspect
 
-		require.Equal(t, 2, effectiveSchedulingConcurrency(&accActiveDefault))
+		require.Equal(t, 1, effectiveSchedulingConcurrency(&accActiveDefault))
 		require.Equal(t, 1, effectiveSchedulingConcurrency(&accWarmup))
 		require.Equal(t, 1, effectiveSchedulingConcurrency(&accSuspect))
 
@@ -712,7 +712,7 @@ func TestAntigravityPR5_BucketRPMAndImageConcurrencyAndDefaultTextConcurrency(t 
 		defer res.ReleaseFunc()
 
 		concCache.mu.Lock()
-		require.Equal(t, 2, concCache.acquiredMaxConc[401], "active Antigravity default text concurrency must be 2")
+		require.Equal(t, 1, concCache.acquiredMaxConc[401], "active Antigravity unset concurrency preserves ranxi EffectiveConcurrency()")
 		concCache.mu.Unlock()
 	})
 

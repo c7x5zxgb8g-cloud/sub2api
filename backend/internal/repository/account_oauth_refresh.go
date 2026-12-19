@@ -39,6 +39,13 @@ func (r *accountRepository) MergeOAuthRefreshCredentialsIfTokensUnchanged(ctx co
 		), updated AS (
 			UPDATE accounts AS a
 			SET credentials = COALESCE(a.credentials, '{}'::jsonb) || delta.credentials,
+				oauth_expires_at = CASE
+					WHEN delta.credentials ? 'expires_at' AND (delta.credentials->>'expires_at') ~ '^[0-9]{9,11}(\.[0-9]+)?$'
+						THEN to_timestamp((delta.credentials->>'expires_at')::double precision)
+					WHEN delta.credentials ? 'expires_at' AND (delta.credentials->>'expires_at') ~ '^[0-9]{12,14}$'
+						THEN to_timestamp((delta.credentials->>'expires_at')::double precision / 1000.0)
+					ELSE a.oauth_expires_at
+				END,
 				updated_at = NOW()
 			FROM delta
 			WHERE a.id = $3 AND a.deleted_at IS NULL

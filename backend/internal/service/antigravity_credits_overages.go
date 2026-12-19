@@ -184,6 +184,7 @@ func (s *AntigravityGatewayService) setCreditsExhaustedWithReason(ctx context.Co
 				logger.LegacyPrintf("service.antigravity_gateway", "set credits exhausted failed: account=%d err=%v", account.ID, err)
 			}
 		}
+		s.updateAccountModelRateLimitInCache(ctx, account, creditsExhaustedKey, resetAt)
 		logger.LegacyPrintf("service.antigravity_gateway", "credits_exhausted_marked account=%d reason=%s reset_at=%s via=model_cooldown_cache",
 			account.ID, reason, resetAt.UTC().Format(time.RFC3339))
 		return

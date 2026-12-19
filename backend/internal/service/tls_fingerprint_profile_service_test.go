@@ -15,11 +15,21 @@ func TestTLSFingerprintProfileService_AntigravityDefaultProfile(t *testing.T) {
 		localCache: make(map[int64]*model.TLSFingerprintProfile),
 	}
 
-	// Antigravity account defaults to desktop Chromium H2 profile (NOT Node.js 24.x, NOT nil).
+	// Antigravity defaults to nil (opt-in, matching ranxi); when explicitly enabled it uses desktop Chromium H2 profile.
+	agDisabledDefault := &Account{
+		ID:       501,
+		Platform: PlatformAntigravity,
+		Type:     AccountTypeOAuth,
+	}
+	require.Nil(t, svc.ResolveTLSProfile(agDisabledDefault))
+
 	agAccount := &Account{
 		ID:       501,
 		Platform: PlatformAntigravity,
 		Type:     AccountTypeOAuth,
+		Extra: map[string]any{
+			"enable_tls_fingerprint": true,
+		},
 	}
 	profile := svc.ResolveTLSProfile(agAccount)
 	require.NotNil(t, profile)
@@ -83,6 +93,7 @@ func TestTLSFingerprintProfileService_DeterministicBindingAndPinning(t *testing.
 		Platform: PlatformAntigravity,
 		Type:     AccountTypeOAuth,
 		Extra: map[string]any{
+			"enable_tls_fingerprint":               true,
 			AccountExtraTLSFingerprintProfileIDKey: int64(-1),
 		},
 	}
@@ -91,6 +102,7 @@ func TestTLSFingerprintProfileService_DeterministicBindingAndPinning(t *testing.
 		Platform: PlatformAntigravity,
 		Type:     AccountTypeOAuth,
 		Extra: map[string]any{
+			"enable_tls_fingerprint":      true,
 			AccountExtraTLSFPProfileIDKey: int64(-1),
 		},
 	}
@@ -155,6 +167,7 @@ func TestTLSFingerprintProfileService_DeterministicBindingAndPinning(t *testing.
 		Platform: PlatformAntigravity,
 		Type:     AccountTypeOAuth,
 		Extra: map[string]any{
+			"enable_tls_fingerprint":      true,
 			AccountExtraTLSFPProfileIDKey: int64(-1),
 		},
 	}

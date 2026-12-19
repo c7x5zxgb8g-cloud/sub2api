@@ -24,22 +24,23 @@ func TestDefaultProtocolSpecReturnsSafeCopy(t *testing.T) {
 	require.Equal(t, "agent", spec1.ClientIdentity.DefaultRequestType)
 	require.Equal(t, ProtocolEndpointModeAutoByTier, spec1.Endpoints.DefaultMode)
 	require.Equal(t, "gemini-3-flash", spec1.Models.WebSearchFallbackModel)
-	require.Equal(t, "gemini-3-flash", spec1.Models.FallbackModel)
+	require.Equal(t, "gemini-2.5-pro", spec1.Models.FallbackModel)
+	require.Empty(t, spec1.Models.RetiredPatterns)
 	require.True(t, spec1.ThinkingWire.SliceToolDeclarations)
 
 	// Mutate copy and ensure subsequent DefaultProtocolSpec is unaffected.
 	spec1.Endpoints.ProdURL = "https://mutated.example"
 	spec1.Endpoints.FallbackOrder[0] = "mutated"
 	spec1.Models.DefaultMapping["gemini-2.5-flash"] = "mutated"
-	spec1.Models.RetiredPatterns[0] = "mutated"
+	spec1.Models.RetiredPatterns = append(spec1.Models.RetiredPatterns, "mutated")
 	spec1.ThinkingWire.LevelWireMap["high"] = json.RawMessage(`"MUTATED"`)
 	spec1.ThinkingWire.SliceToolDeclarations = false
 
 	spec2 := DefaultProtocolSpec()
 	require.Equal(t, defaultProtocolProdURL, spec2.Endpoints.ProdURL)
 	require.Equal(t, ProtocolEndpointModeDaily, spec2.Endpoints.FallbackOrder[0])
-	require.Equal(t, "gemini-3-flash", spec2.Models.DefaultMapping["gemini-2.5-flash"])
-	require.Equal(t, "gemini-2.5-pro*", spec2.Models.RetiredPatterns[0])
+	require.Equal(t, "gemini-2.5-flash", spec2.Models.DefaultMapping["gemini-2.5-flash"])
+	require.Empty(t, spec2.Models.RetiredPatterns)
 	require.Equal(t, `"HIGH"`, string(spec2.ThinkingWire.LevelWireMap["high"]))
 	require.True(t, spec2.ThinkingWire.SliceToolDeclarations)
 }
@@ -106,18 +107,22 @@ func TestNormalizeAndParseProtocolSpecJSON(t *testing.T) {
 func TestProtocolSpecHelpers(t *testing.T) {
 	spec := DefaultProtocolSpec()
 
-	t.Run("IsRetiredModel exempts image-gen models", func(t *testing.T) {
-		require.True(t, spec.IsRetiredModel("gemini-2.5-pro"))
-		require.True(t, spec.IsRetiredModel("gemini-2.5-pro-preview-06-05"))
-		require.True(t, spec.IsRetiredModel("models/gemini-2.5-flash"))
-		require.True(t, spec.IsRetiredModel("gemini-2.5-flash-lite"))
-		require.True(t, spec.IsRetiredModel("gemini-2.5-flash-thinking"))
+	t.Run("IsRetiredModel exempts image-gen models when opt-in patterns configured", func(t *testing.T) {
+		optIn := DefaultProtocolSpec()
+		optIn.Models.RetiredPatterns = []string{"gemini-2.5-pro*", "gemini-2.5-flash*"}
+		require.True(t, optIn.IsRetiredModel("gemini-2.5-pro"))
+		require.True(t, optIn.IsRetiredModel("gemini-2.5-pro-preview-06-05"))
+		require.True(t, optIn.IsRetiredModel("models/gemini-2.5-flash"))
+		require.True(t, optIn.IsRetiredModel("gemini-2.5-flash-lite"))
+		require.True(t, optIn.IsRetiredModel("gemini-2.5-flash-thinking"))
 
-		require.False(t, spec.IsRetiredModel("gemini-2.5-flash-image"))
-		require.False(t, spec.IsRetiredModel("gemini-2.5-flash-image-preview"))
-		require.False(t, spec.IsRetiredModel("gemini-3.1-flash-image"))
-		require.False(t, spec.IsRetiredModel("gemini-3-flash"))
-		require.False(t, spec.IsRetiredModel("claude-sonnet-4-6"))
+		require.False(t, optIn.IsRetiredModel("gemini-2.5-flash-image"))
+		require.False(t, optIn.IsRetiredModel("gemini-2.5-flash-image-preview"))
+		require.False(t, optIn.IsRetiredModel("gemini-3.1-flash-image"))
+		require.False(t, optIn.IsRetiredModel("gemini-3-flash"))
+		require.False(t, optIn.IsRetiredModel("claude-sonnet-4-6"))
+		// Default spec keeps RetiredPatterns empty for ranxi compatibility.
+		require.False(t, spec.IsRetiredModel("gemini-2.5-pro"))
 	})
 
 	t.Run("ResolveThinkingWire string and int", func(t *testing.T) {
@@ -403,7 +408,20 @@ func TestTransformClaudeToGeminiWithContext_RetiredModelRemapping(t *testing.T) 
 		},
 	}
 
-	t.Run("retired gemini-2.5-pro remaps via ProtocolSpec", func(t *testing.T) {
+	t.Run("default spec preserves gemini-2.5-pro self-mapping for ranxi compatibility", func(t *testing.T) {
+		body, err := TransformClaudeToGeminiWithContext(context.Background(), req, "proj-1", "gemini-2.5-pro", DefaultTransformOptions())
+		require.NoError(t, err)
+		var v1 V1InternalRequest
+		require.NoError(t, json.Unmarshal(body, &v1))
+		require.Equal(t, "gemini-2.5-pro", v1.Model)
+	})
+
+	t.Run("retired gemini-2.5-pro remaps via opt-in ProtocolSpec", func(t *testing.T) {
+		optIn := DefaultProtocolSpec()
+		optIn.Models.RetiredPatterns = []string{"gemini-2.5-pro*"}
+		optIn.Models.DefaultMapping["gemini-2.5-pro"] = "gemini-pro-agent"
+		SetProtocolSpecResolver(func(context.Context) *ProtocolSpec { return optIn })
+		t.Cleanup(func() { SetProtocolSpecResolver(nil) })
 		body, err := TransformClaudeToGeminiWithContext(context.Background(), req, "proj-1", "gemini-2.5-pro", DefaultTransformOptions())
 		require.NoError(t, err)
 		var v1 V1InternalRequest

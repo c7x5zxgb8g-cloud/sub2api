@@ -1195,10 +1195,12 @@ func (s *httpUpstreamService) EvictAccountClient(accountID int64) {
 	var sizes []poolModeSize
 	s.mu.Lock()
 	for key, entry := range s.clients {
-		matched := (entry != nil && entry.accountID == accountID) ||
-			key == exactKey || strings.HasPrefix(key, prefixKey) ||
+		// Never evict shared proxy-scoped entries owned by other accounts.
+		isAccountKey := key == exactKey || strings.HasPrefix(key, prefixKey) ||
 			key == tlsExactKey || strings.HasPrefix(key, tlsPrefixKey)
-		if !matched {
+		isAccountScopedEntry := entry != nil && entry.accountID == accountID &&
+			s.entryIsolationMode(entry) == config.ConnectionPoolIsolationAccountProxy
+		if !isAccountKey && !isAccountScopedEntry {
 			continue
 		}
 		s.removeClientLocked(key, entry)
@@ -1552,14 +1554,18 @@ func (s *httpUpstreamService) resolveOpenAIHTTP2Settings() openAIHTTP2Settings {
 
 func (s *httpUpstreamService) resolveTLSProtocolMode(upstreamProfile service.HTTPUpstreamProfile, proxyKey string, parsedProxy *url.URL, tlsProfile *tlsfingerprint.Profile) string {
 	baseMode := s.resolveProtocolMode(upstreamProfile, proxyKey, parsedProxy)
-	switch baseMode {
-	case upstreamProtocolModeOpenAIH1, upstreamProtocolModeOpenAIH1Fallback:
+	if baseMode == upstreamProtocolModeOpenAIH2 {
+		if tlsProfile != nil && tlsProfile.SupportsHTTP2() {
+			return baseMode
+		}
+		// Match ranxi: non-H2 TLS fingerprint transport keeps its own protocol
+		// boundary and must not alter OpenAI HTTP/2 feedback state.
+		return upstreamProtocolModeDefault
+	}
+	if baseMode != upstreamProtocolModeDefault {
 		return baseMode
 	}
 	if tlsProfile != nil && tlsProfile.SupportsHTTP2() {
-		if baseMode == upstreamProtocolModeOpenAIH2 {
-			return baseMode
-		}
 		return upstreamProtocolModeTLSH2
 	}
 	return upstreamProtocolModeDefault

@@ -635,12 +635,7 @@ func (s *AntigravityGatewayService) TestConnectionWithPrompt(ctx context.Context
 		return nil, fmt.Errorf("model %s not in whitelist", modelID)
 	}
 
-	// 同账号 5 分钟冷却节流：避免人工高频手动探测触发上游风控
-	if err := s.acquireTestConnectionThrottle(account.ID); err != nil {
-		return nil, err
-	}
-
-	// 获取 token
+	// 获取 token (no 5-min throttle, matching ranxi admin testing behavior)
 	accessToken, err := s.tokenProvider.GetAccessToken(ctx, account)
 	if err != nil {
 		return nil, fmt.Errorf("获取 access_token 失败: %w", err)

@@ -16,7 +16,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	"github.com/Wei-Shaw/sub2api/internal/handler/admin"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/crypto"
 	"github.com/Wei-Shaw/sub2api/internal/qqbot"
 	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
@@ -162,7 +161,6 @@ func provideCleanup(
 	antigravityQuotaSync *service.AntigravityQuotaSyncService,
 	gptDegradation *service.GPTDegradationService,
 	poolMetricsCollector *server.PoolMetricsCollector,
-	credentialEncryptor *crypto.EnvelopeEncryptor,
 ) func() {
 	if openAIGateway != nil {
 		openAIGateway.StartBPSWarmPool()
@@ -559,12 +557,6 @@ func provideCleanup(
 					return nil
 				}
 				return entClient.Close()
-			}},
-			{"CredentialEnvelopeEncryptor", func() error {
-				if credentialEncryptor == nil {
-					return nil
-				}
-				return credentialEncryptor.Close()
 			}},
 		}
 

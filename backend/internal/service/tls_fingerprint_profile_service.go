@@ -287,20 +287,6 @@ func readTLSProfileIDFromExtra(extra map[string]any, key string) int64 {
 	return 0
 }
 
-func isAntigravityTLSFingerprintEnabled(account *Account) bool {
-	if account == nil || account.Platform != PlatformAntigravity {
-		return false
-	}
-	if account.Extra != nil {
-		if v, ok := account.Extra["enable_tls_fingerprint"]; ok {
-			if enabled, ok := v.(bool); ok {
-				return enabled
-			}
-		}
-	}
-	return true
-}
-
 func (s *TLSFingerprintProfileService) pinAccountTLSProfileID(account *Account, profileID int64) {
 	if account == nil || profileID <= 0 {
 		return
@@ -322,7 +308,7 @@ func (s *TLSFingerprintProfileService) pinAccountTLSProfileID(account *Account, 
 // ResolveTLSProfile 根据 Account 的配置解析出运行时 TLS Profile
 //
 // 逻辑：
-//  1. 未启用 TLS 指纹 → 返回 nil（不伪装）；Antigravity 账号默认启用，除非显式关闭
+//  1. 未启用 TLS 指纹 → 返回 nil（不伪装，与 ranxi 原行为一致）
 //  2. 启用 + 绑定了 profile_id (> 0) → 从缓存查找对应 profile
 //  3. 启用 + profile_id == -1（自动分配） → 按 account.ID 确定性选择并回写锁定到 account.Extra["tls_fp_profile_id"]
 //  4. 启用 + 未绑定或找不到 → Antigravity 使用桌面 Chromium H2 默认指纹，其余平台使用内置 Node.js 24.x 默认指纹
@@ -335,11 +321,13 @@ func (s *TLSFingerprintProfileService) ResolveTLSProfile(account *Account) *tlsf
 	if s != nil {
 		s.pinMu.RLock()
 	}
-	var enabled bool
-	if isAntigravity {
-		enabled = isAntigravityTLSFingerprintEnabled(account)
-	} else {
-		enabled = account.IsTLSFingerprintEnabled()
+	enabled := account.IsTLSFingerprintEnabled()
+	if isAntigravity && account.Extra != nil {
+		if v, ok := account.Extra["enable_tls_fingerprint"]; ok {
+			if b, ok := v.(bool); ok {
+				enabled = b
+			}
+		}
 	}
 	var id int64
 	if enabled {

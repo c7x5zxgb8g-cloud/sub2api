@@ -12,7 +12,6 @@ import (
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/proxy"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/crypto"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -29,14 +28,11 @@ var (
 // sqlQuerier 已替换为 sqlExecutor（定义在 group_repo.go），
 // proxyRepository 使用同一接口以支持 ExecContext。
 type proxyRepository struct {
-	client              *dbent.Client
-	sql                 sqlExecutor
-	credentialEncryptor *crypto.EnvelopeEncryptor
+	client *dbent.Client
+	sql    sqlExecutor
 }
 
 const proxyProbeOutboxAccountChunkSize = 500
-
-const defaultCredentialBackfillBatchSize = 500
 
 func NewProxyRepository(client *dbent.Client, sqlDB *sql.DB) service.ProxyRepository {
 	return newProxyRepositoryWithSQL(client, sqlDB)
@@ -46,67 +42,10 @@ func newProxyRepositoryWithSQL(client *dbent.Client, sqlq sqlExecutor) *proxyRep
 	return &proxyRepository{client: client, sql: sqlq}
 }
 
-// SetCredentialEncryptor configures the optional envelope encryptor for proxy
-// passwords. Passing nil disables encryption (legacy passthrough).
-func (r *proxyRepository) SetCredentialEncryptor(enc *crypto.EnvelopeEncryptor) {
-	if r == nil {
-		return
-	}
-	r.credentialEncryptor = enc
-}
-
-func (r *proxyRepository) encryptProxyPassword(ctx context.Context, proxyID int64, password string) (string, error) {
-	if r == nil || r.credentialEncryptor == nil || password == "" || crypto.IsEnvelopeCiphertext(password) {
-		return password, nil
-	}
-	return r.credentialEncryptor.Encrypt(ctx, password, crypto.ProxyPasswordAAD(proxyID))
-}
-
-func (r *proxyRepository) decryptProxyPassword(ctx context.Context, proxyID int64, password string) (string, error) {
-	if r == nil || r.credentialEncryptor == nil || password == "" {
-		return password, nil
-	}
-	return r.credentialEncryptor.Decrypt(ctx, password, crypto.ProxyPasswordAAD(proxyID))
-}
-
-func (r *proxyRepository) proxyEntityToServiceWithCrypto(ctx context.Context, m *dbent.Proxy) (*service.Proxy, error) {
-	out := proxyEntityToService(m)
-	if out == nil || r == nil || r.credentialEncryptor == nil || out.Password == "" {
-		return out, nil
-	}
-	dec, err := r.credentialEncryptor.Decrypt(ctx, out.Password, crypto.ProxyPasswordAAD(out.ID))
-	if err != nil {
-		return nil, err
-	}
-	out.Password = dec
-	return out, nil
-}
-
 func (r *proxyRepository) Create(ctx context.Context, proxyIn *service.Proxy) error {
 	poolRole := normalizeProxyPoolRole(proxyIn.PoolRole)
 	maxAccounts := normalizeProxyMaxAccounts(proxyIn.MaxAccounts)
-
-	encryptPassword := r.credentialEncryptor != nil && proxyIn.Password != "" && !crypto.IsEnvelopeCiphertext(proxyIn.Password)
-	client := r.client
-	var tx *dbent.Tx
-	if encryptPassword {
-		if contextTx := dbent.TxFromContext(ctx); contextTx != nil {
-			client = contextTx.Client()
-		} else {
-			var err error
-			tx, err = r.client.Tx(ctx)
-			if err != nil && !errors.Is(err, dbent.ErrTxStarted) {
-				return err
-			}
-			if tx != nil {
-				defer func() { _ = tx.Rollback() }()
-				ctx = dbent.NewTxContext(ctx, tx)
-				client = tx.Client()
-			}
-		}
-	}
-
-	builder := client.Proxy.Create().
+	builder := r.client.Proxy.Create().
 		SetName(proxyIn.Name).
 		SetProtocol(proxyIn.Protocol).
 		SetHost(proxyIn.Host).
@@ -122,7 +61,7 @@ func (r *proxyRepository) Create(ctx context.Context, proxyIn *service.Proxy) er
 	if proxyIn.Username != "" {
 		builder.SetUsername(proxyIn.Username)
 	}
-	if proxyIn.Password != "" && !encryptPassword {
+	if proxyIn.Password != "" {
 		builder.SetPassword(proxyIn.Password)
 	}
 	if proxyIn.ExpiresAt != nil {
@@ -145,25 +84,10 @@ func (r *proxyRepository) Create(ctx context.Context, proxyIn *service.Proxy) er
 	}
 
 	created, err := builder.Save(ctx)
-	if err != nil {
-		return err
+	if err == nil {
+		applyProxyEntityToService(proxyIn, created)
 	}
-	if encryptPassword {
-		encryptedPassword, encErr := r.credentialEncryptor.Encrypt(ctx, proxyIn.Password, crypto.ProxyPasswordAAD(created.ID))
-		if encErr != nil {
-			return encErr
-		}
-		if _, err := client.ExecContext(ctx, `UPDATE proxies SET password = $1 WHERE id = $2 AND deleted_at IS NULL`, encryptedPassword, created.ID); err != nil {
-			return err
-		}
-	}
-	if tx != nil {
-		if err := tx.Commit(); err != nil {
-			return err
-		}
-	}
-	applyProxyEntityToService(proxyIn, created)
-	return nil
+	return err
 }
 
 func (r *proxyRepository) GetByID(ctx context.Context, id int64) (*service.Proxy, error) {
@@ -174,7 +98,7 @@ func (r *proxyRepository) GetByID(ctx context.Context, id int64) (*service.Proxy
 		}
 		return nil, err
 	}
-	return r.proxyEntityToServiceWithCrypto(ctx, m)
+	return proxyEntityToService(m), nil
 }
 
 func (r *proxyRepository) GetByMihomoNodeID(ctx context.Context, name string) (*service.Proxy, error) {
@@ -202,13 +126,7 @@ func (r *proxyRepository) ListByIDs(ctx context.Context, ids []int64) ([]service
 
 	out := make([]service.Proxy, 0, len(proxies))
 	for i := range proxies {
-		p, err := r.proxyEntityToServiceWithCrypto(ctx, proxies[i])
-		if err != nil {
-			return nil, err
-		}
-		if p != nil {
-			out = append(out, *p)
-		}
+		out = append(out, *proxyEntityToService(proxies[i]))
 	}
 	return out, nil
 }
@@ -231,7 +149,7 @@ func (r *proxyRepository) Update(ctx context.Context, proxyIn *service.Proxy) er
 		}
 	}
 
-	updated, err := r.updateProxyAndInvalidateProbeSnapshots(ctx, client, proxyIn)
+	updated, err := updateProxyAndInvalidateProbeSnapshots(ctx, client, proxyIn)
 	if err != nil {
 		return err
 	}
@@ -264,8 +182,8 @@ func proxyProbeIdentityFromService(proxyIn *service.Proxy) proxyProbeIdentity {
 	}
 }
 
-func (r *proxyRepository) updateProxyAndInvalidateProbeSnapshots(ctx context.Context, client *dbent.Client, proxyIn *service.Proxy) (*dbent.Proxy, error) {
-	currentIdentity, err := r.lockProxyProbeIdentity(ctx, client, proxyIn.ID)
+func updateProxyAndInvalidateProbeSnapshots(ctx context.Context, client *dbent.Client, proxyIn *service.Proxy) (*dbent.Proxy, error) {
+	currentIdentity, err := lockProxyProbeIdentity(ctx, client, proxyIn.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -287,11 +205,7 @@ func (r *proxyRepository) updateProxyAndInvalidateProbeSnapshots(ctx context.Con
 		builder.ClearUsername()
 	}
 	if proxyIn.Password != "" {
-		storedPassword, encErr := r.encryptProxyPassword(ctx, proxyIn.ID, proxyIn.Password)
-		if encErr != nil {
-			return nil, encErr
-		}
-		builder.SetPassword(storedPassword)
+		builder.SetPassword(proxyIn.Password)
 	} else {
 		builder.ClearPassword()
 	}
@@ -333,15 +247,7 @@ func (r *proxyRepository) updateProxyAndInvalidateProbeSnapshots(ctx context.Con
 	if err != nil {
 		return nil, err
 	}
-	targetIdentity := proxyProbeIdentityFromService(proxyIn)
-	if r.credentialEncryptor != nil && targetIdentity.password != "" && crypto.IsEnvelopeCiphertext(targetIdentity.password) {
-		decTarget, decErr := r.credentialEncryptor.Decrypt(ctx, targetIdentity.password, crypto.ProxyPasswordAAD(proxyIn.ID))
-		if decErr != nil {
-			return nil, decErr
-		}
-		targetIdentity.password = decTarget
-	}
-	if currentIdentity == targetIdentity {
+	if currentIdentity == proxyProbeIdentityFromService(proxyIn) {
 		return updated, nil
 	}
 	accountIDs, err := invalidateProxyProbeSnapshots(ctx, client, proxyIn.ID)
@@ -354,7 +260,7 @@ func (r *proxyRepository) updateProxyAndInvalidateProbeSnapshots(ctx context.Con
 	return updated, nil
 }
 
-func (r *proxyRepository) lockProxyProbeIdentity(ctx context.Context, client *dbent.Client, proxyID int64) (proxyProbeIdentity, error) {
+func lockProxyProbeIdentity(ctx context.Context, client *dbent.Client, proxyID int64) (proxyProbeIdentity, error) {
 	rows, err := client.QueryContext(ctx, `
 		SELECT protocol, host, port, COALESCE(username, ''), COALESCE(password, ''), status
 		FROM proxies
@@ -375,17 +281,7 @@ func (r *proxyRepository) lockProxyProbeIdentity(ctx context.Context, client *db
 	if err := rows.Scan(&identity.protocol, &identity.host, &identity.port, &identity.username, &identity.password, &identity.status); err != nil {
 		return proxyProbeIdentity{}, err
 	}
-	if err := rows.Err(); err != nil {
-		return proxyProbeIdentity{}, err
-	}
-	if r.credentialEncryptor != nil && identity.password != "" {
-		dec, decErr := r.credentialEncryptor.Decrypt(ctx, identity.password, crypto.ProxyPasswordAAD(proxyID))
-		if decErr != nil {
-			return proxyProbeIdentity{}, decErr
-		}
-		identity.password = dec
-	}
-	return identity, nil
+	return identity, rows.Err()
 }
 
 func invalidateProxyProbeSnapshots(ctx context.Context, exec sqlExecutor, proxyID int64) ([]int64, error) {
@@ -477,13 +373,7 @@ func (r *proxyRepository) ListWithFilters(ctx context.Context, params pagination
 
 	outProxies := make([]service.Proxy, 0, len(proxies))
 	for i := range proxies {
-		p, err := r.proxyEntityToServiceWithCrypto(ctx, proxies[i])
-		if err != nil {
-			return nil, nil, err
-		}
-		if p != nil {
-			outProxies = append(outProxies, *p)
-		}
+		outProxies = append(outProxies, *proxyEntityToService(proxies[i]))
 	}
 
 	return outProxies, paginationResultFromTotal(int64(total), params), nil
@@ -574,10 +464,7 @@ func (r *proxyRepository) buildProxyWithAccountCountResult(ctx context.Context, 
 
 	result := make([]service.ProxyWithAccountCount, 0, len(proxies))
 	for i := range proxies {
-		proxyOut, err := r.proxyEntityToServiceWithCrypto(ctx, proxies[i])
-		if err != nil {
-			return nil, nil, err
-		}
+		proxyOut := proxyEntityToService(proxies[i])
 		if proxyOut == nil {
 			continue
 		}
@@ -630,13 +517,7 @@ func (r *proxyRepository) ListActive(ctx context.Context) ([]service.Proxy, erro
 	}
 	outProxies := make([]service.Proxy, 0, len(proxies))
 	for i := range proxies {
-		p, err := r.proxyEntityToServiceWithCrypto(ctx, proxies[i])
-		if err != nil {
-			return nil, err
-		}
-		if p != nil {
-			outProxies = append(outProxies, *p)
-		}
+		outProxies = append(outProxies, *proxyEntityToService(proxies[i]))
 	}
 	return outProxies, nil
 }
@@ -653,24 +534,6 @@ func (r *proxyRepository) ExistsByHostPortAuth(ctx context.Context, host string,
 	}
 	if password == "" {
 		q = q.Where(proxy.Or(proxy.PasswordIsNil(), proxy.PasswordEQ("")))
-	} else if r.credentialEncryptor != nil {
-		proxies, err := q.All(ctx)
-		if err != nil {
-			return false, err
-		}
-		for _, p := range proxies {
-			if p.Password == nil || *p.Password == "" {
-				continue
-			}
-			dec, decErr := r.decryptProxyPassword(ctx, p.ID, *p.Password)
-			if decErr != nil {
-				return false, decErr
-			}
-			if dec == password {
-				return true, nil
-			}
-		}
-		return false, nil
 	} else {
 		q = q.Where(proxy.PasswordEQ(password))
 	}
@@ -827,10 +690,7 @@ func (r *proxyRepository) ListActiveWithAccountCount(ctx context.Context) ([]ser
 
 	result := make([]service.ProxyWithAccountCount, 0, len(proxies))
 	for i := range proxies {
-		proxyOut, err := r.proxyEntityToServiceWithCrypto(ctx, proxies[i])
-		if err != nil {
-			return nil, err
-		}
+		proxyOut := proxyEntityToService(proxies[i])
 		if proxyOut == nil {
 			continue
 		}
@@ -1003,13 +863,6 @@ func (r *proxyRepository) claimStandbyCleanProxyOnExec(
 	if !found {
 		return nil, service.ErrProxyRequiredOrUnavailable
 	}
-	if claimed.Password != "" {
-		dec, decErr := r.decryptProxyPassword(ctx, claimed.ID, claimed.Password)
-		if decErr != nil {
-			return nil, decErr
-		}
-		claimed.Password = dec
-	}
 
 	return activateClaimedStandbyProxyOnExec(ctx, exec, claimed, accountID)
 }
@@ -1047,13 +900,6 @@ func (r *proxyRepository) tryClaimSpecificStandbyProxyOnExec(
 	}
 	if !found {
 		return nil, service.ErrProxyRequiredOrUnavailable
-	}
-	if claimed.Password != "" {
-		dec, decErr := r.decryptProxyPassword(ctx, claimed.ID, claimed.Password)
-		if decErr != nil {
-			return nil, decErr
-		}
-		claimed.Password = dec
 	}
 
 	return activateClaimedStandbyProxyOnExec(ctx, exec, claimed, accountID)
@@ -1191,13 +1037,7 @@ func (r *proxyRepository) ListAllForFallback(ctx context.Context) ([]service.Pro
 	}
 	out := make([]service.Proxy, 0, len(proxies))
 	for i := range proxies {
-		p, err := r.proxyEntityToServiceWithCrypto(ctx, proxies[i])
-		if err != nil {
-			return nil, err
-		}
-		if p != nil {
-			out = append(out, *p)
-		}
+		out = append(out, *proxyEntityToService(proxies[i]))
 	}
 	return out, nil
 }
@@ -1602,6 +1442,13 @@ func (r *proxyRepository) QuarantineProxiesByASNOrSubnet(
 		    quarantined_until = $3,
 		    updated_at = NOW()
 		WHERE deleted_at IS NULL
+		  AND pool_role <> 'standby_clean'
+		  AND NOT EXISTS (
+		    SELECT 1 FROM accounts a
+		    WHERE a.proxy_id = proxies.id
+		      AND a.deleted_at IS NULL
+		      AND a.platform <> 'antigravity'
+		  )
 		  AND (%s)
 		RETURNING id
 	`, strings.Join(matchClauses, " OR "))
@@ -1624,86 +1471,4 @@ func ipv4Slash24HostPrefixPattern(subnetCIDR string) string {
 	}
 	octets := addr.As4()
 	return fmt.Sprintf("%d.%d.%d.%%", octets[0], octets[1], octets[2])
-}
-
-// BackfillEncryptedPasswords cursor-paginates over all non-deleted proxies and
-// encrypts any plaintext passwords in-place using ProxyPasswordAAD(id). Rows
-// with empty or already-encrypted (enc:v1:) passwords are skipped, making this
-// operation safely idempotent.
-func (r *proxyRepository) BackfillEncryptedPasswords(ctx context.Context, batchSize int) (processed int, updated int, err error) {
-	if r == nil || r.credentialEncryptor == nil {
-		return 0, 0, errors.New("proxy repository credential encryptor is not configured")
-	}
-	if r.sql == nil {
-		return 0, 0, errors.New("proxy repository SQL executor not configured")
-	}
-	if batchSize <= 0 {
-		batchSize = defaultCredentialBackfillBatchSize
-	}
-
-	type rowItem struct {
-		id       int64
-		password string
-	}
-
-	var afterID int64
-	for {
-		rows, queryErr := r.sql.QueryContext(ctx, `
-			SELECT id, COALESCE(password, '')
-			FROM proxies
-			WHERE id > $1 AND deleted_at IS NULL
-			ORDER BY id ASC
-			LIMIT $2
-		`, afterID, batchSize)
-		if queryErr != nil {
-			return processed, updated, queryErr
-		}
-
-		batch := make([]rowItem, 0, batchSize)
-		for rows.Next() {
-			var item rowItem
-			if scanErr := rows.Scan(&item.id, &item.password); scanErr != nil {
-				_ = rows.Close()
-				return processed, updated, scanErr
-			}
-			batch = append(batch, item)
-		}
-		if rowsErr := rows.Err(); rowsErr != nil {
-			_ = rows.Close()
-			return processed, updated, rowsErr
-		}
-		if closeErr := rows.Close(); closeErr != nil {
-			return processed, updated, closeErr
-		}
-		if len(batch) == 0 {
-			break
-		}
-
-		for _, item := range batch {
-			afterID = item.id
-			processed++
-			if item.password == "" || crypto.IsEnvelopeCiphertext(item.password) {
-				continue
-			}
-			enc, encErr := r.credentialEncryptor.Encrypt(ctx, item.password, crypto.ProxyPasswordAAD(item.id))
-			if encErr != nil {
-				return processed, updated, fmt.Errorf("encrypt proxy %d password: %w", item.id, encErr)
-			}
-			res, execErr := r.sql.ExecContext(ctx, `
-				UPDATE proxies
-				SET password = $1, updated_at = NOW()
-				WHERE id = $2 AND deleted_at IS NULL AND password = $3
-			`, enc, item.id, item.password)
-			if execErr != nil {
-				return processed, updated, fmt.Errorf("update proxy %d password: %w", item.id, execErr)
-			}
-			if n, raErr := res.RowsAffected(); raErr == nil && n > 0 {
-				updated++
-			}
-		}
-		if len(batch) < batchSize {
-			break
-		}
-	}
-	return processed, updated, nil
 }

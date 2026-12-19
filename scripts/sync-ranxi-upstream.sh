@@ -92,21 +92,8 @@ run_safety_audits() {
   local migration_collisions
   migration_collisions="$(git diff --name-only --diff-filter=A "$range" -- 'backend/migrations/' | grep -E '^backend/migrations/9[0-9]{2}_' || true)"
   if [[ -n "$migration_collisions" ]]; then
-    echo "WARNING: Upstream added migrations in the 900-999 range (may collide with 900_-906_):"
+    echo "WARNING: Upstream added migrations in the 900-999 range (may collide with 900_-905_):"
     echo "$migration_collisions" | sed 's/^/  - /'
-  fi
-
-  local raw_cred_updates
-  raw_cred_updates="$(git diff "$range" -- 'backend/internal/repository/' | grep -E '^\+.*credentials\s*=' || true)"
-  if [[ -n "$raw_cred_updates" ]]; then
-    echo "WARNING: Upstream added raw-SQL 'credentials =' updates in backend/internal/repository/."
-    echo "         Audit for PR-6 envelope encryption (enc:v1:) CAS compatibility:"
-    echo "$raw_cred_updates" | head -n 20 | sed 's/^/  /'
-    local cred_lines
-    cred_lines="$(printf '%s\n' "$raw_cred_updates" | wc -l | tr -d ' ')"
-    if [[ "$cred_lines" -gt 20 ]]; then
-      echo "  ... ($cred_lines total matching lines)"
-    fi
   fi
 
   local gen_changes

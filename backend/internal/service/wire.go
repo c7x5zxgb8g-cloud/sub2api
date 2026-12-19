@@ -1673,10 +1673,12 @@ func ProvideAccountService(
 	accountRepo AccountRepository,
 	groupRepo GroupRepository,
 	billingService *BillingService,
+	cfg *config.Config,
 	proxyIsolationRepo ProxyIsolationRepository,
 	upstreamClientEvictor UpstreamClientEvictor,
 ) *AccountService {
 	svc := NewAccountService(accountRepo, groupRepo, billingService)
+	svc.SetConfig(cfg)
 	svc.SetProxyIsolationRepository(proxyIsolationRepo)
 	svc.SetUpstreamClientEvictor(upstreamClientEvictor)
 	return svc

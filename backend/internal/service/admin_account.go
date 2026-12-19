@@ -374,9 +374,8 @@ func (s *adminServiceImpl) DuplicateAccount(ctx context.Context, id int64, actor
 	if err := validateOllamaCloudAccountModelPricingGate(s.billingService, duplicate); err != nil {
 		return nil, err
 	}
-	if err := s.ensureStrictProxyCapacity(ctx, duplicate.Platform, duplicate.Type, duplicate.ProxyID, 0); err != nil {
-		return nil, err
-	}
+	// 严格代理容量校验按需启用（由 gateway.strict_proxy_platforms 控制）。
+	// DuplicateAccount 默认创建 Schedulable=false 的副本，不阻塞原有 ranxi 复制流程。
 	if s.accountDuplicateRepo == nil {
 		return nil, errors.New("account duplicate repository is not configured")
 	}
@@ -1718,7 +1717,7 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 		if *input.ProxyID > 0 {
 			var strictTargets []*Account
 			for _, acc := range cachedTargets {
-				if acc != nil && IsStrictProxyAccount(acc.Platform, acc.Type) {
+				if acc != nil && IsStrictProxyAccount(acc.Platform, acc.Type) && s.cfg != nil && s.cfg.IsStrictProxyPlatform(acc.Platform) {
 					strictTargets = append(strictTargets, acc)
 				}
 			}
@@ -1736,7 +1735,19 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 						maxAccounts = p.EffectiveMaxAccounts()
 					}
 				}
-				if len(strictTargets) > maxAccounts {
+				movingCount := 0
+				for _, acc := range strictTargets {
+					if acc.ProxyID == nil || *acc.ProxyID != *input.ProxyID {
+						movingCount++
+					}
+				}
+				boundCount := 0
+				if s.proxyRepo != nil {
+					if cnt, err := s.proxyRepo.CountAccountsByProxyID(ctx, *input.ProxyID); err == nil {
+						boundCount = int(cnt)
+					}
+				}
+				if boundCount+movingCount > maxAccounts {
 					return nil, ErrProxyAccountCapacityExceeded
 				}
 			}

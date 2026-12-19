@@ -4,18 +4,92 @@ package repository
 
 import (
 	"context"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"regexp"
 	"testing"
 	"time"
 
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
+	dbent "github.com/Wei-Shaw/sub2api/ent"
 	dbgroup "github.com/Wei-Shaw/sub2api/ent/group"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/crypto"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
 )
+
+func newMockAccountRepo(t *testing.T) (*accountRepository, sqlmock.Sqlmock) {
+	t.Helper()
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
+	t.Cleanup(func() { _ = client.Close() })
+	return newAccountRepositoryWithSQL(client, db, nil), mock
+}
+
+func accountRowColumns() []string {
+	return []string{
+		"id", "created_at", "updated_at", "deleted_at",
+		"name", "notes", "platform", "type", "credentials", "extra",
+		"concurrency", "priority", "rate_multiplier", "load_factor",
+		"status", "error_message", "last_used_at", "expires_at", "auto_pause_on_expired",
+		"schedulable", "rate_limited_at", "rate_limit_reset_at", "overload_until",
+		"temp_unschedulable_until", "temp_unschedulable_reason",
+		"session_window_start", "session_window_end", "session_window_status",
+		"parent_account_id", "quota_dimension",
+		"lifecycle_state", "health_score", "consecutive_failures",
+		"state_changed_at", "warmup_until", "quarantine_reason", "oauth_expires_at",
+		"proxy_id", "proxy_fallback_origin_id",
+	}
+}
+
+func proxyRowColumns() []string {
+	return []string{
+		"id", "created_at", "updated_at", "deleted_at",
+		"name", "protocol", "host", "port",
+		"username", "password", "status",
+		"expires_at", "fallback_mode", "backup_proxy_id", "expiry_warn_days",
+		"asn", "subnet_cidr", "pool_role", "max_accounts",
+		"quarantined_until", "quarantine_reason",
+	}
+}
+
+func addProxyRow(rows *sqlmock.Rows, id int64, username, password string) *sqlmock.Rows {
+	now := time.Now().UTC()
+	return rows.AddRow(
+		id, now, now, nil,
+		"proxy-test", "http", "proxy.example.com", 8080,
+		username, password, service.StatusActive,
+		nil, service.FallbackModeNone, nil, 0,
+		nil, nil, service.ProxyPoolRoleActive, 1,
+		nil, nil,
+	)
+}
+
+type captureJSONArgMatcher struct {
+	captured map[string]any
+}
+
+func (m *captureJSONArgMatcher) Match(v driver.Value) bool {
+	var raw []byte
+	switch val := v.(type) {
+	case string:
+		raw = []byte(val)
+	case []byte:
+		raw = val
+	default:
+		return false
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return false
+	}
+	m.captured = parsed
+	return true
+}
 
 type stubMigrationSchedulerCache struct {
 	service.SchedulerCache
@@ -282,22 +356,13 @@ func TestAccountGroupMigration_UpdateAccountDegradationExtra(t *testing.T) {
 
 func TestDegradationRepo_ListOpenAIOAuthDegradationCandidates(t *testing.T) {
 	ctx := context.Background()
-	enc := newTestEnvelopeEncryptor(t, true)
 	repo, mock := newMockAccountRepo(t)
-	repo.SetCredentialEncryptor(enc)
 
-	ctAccess, err := enc.Encrypt(ctx, "oauth-access-101", crypto.AccountCredentialAAD(101, "access_token"))
-	require.NoError(t, err)
-	ctRefresh, err := enc.Encrypt(ctx, "oauth-refresh-101", crypto.AccountCredentialAAD(101, "refresh_token"))
-	require.NoError(t, err)
 	credsJSON, err := json.Marshal(map[string]any{
-		"access_token":  ctAccess,
-		"refresh_token": ctRefresh,
+		"access_token":  "oauth-access-101",
+		"refresh_token": "oauth-refresh-101",
 		"plan_type":     "plus",
 	})
-	require.NoError(t, err)
-
-	ctProxyPass, err := enc.Encrypt(ctx, "proxy-pass-9", crypto.ProxyPasswordAAD(9))
 	require.NoError(t, err)
 
 	now := time.Now().UTC()
@@ -306,7 +371,7 @@ func TestDegradationRepo_ListOpenAIOAuthDegradationCandidates(t *testing.T) {
 		WillReturnRows(addAccountRowWithExtra(sqlmock.NewRows(accountRowColumns()), 101, string(credsJSON), `{}`, int64(9)))
 	mock.ExpectQuery(`(?s)SELECT .* FROM "proxies" WHERE "proxies"\."id" IN \(\$1\)`).
 		WithArgs(int64(9)).
-		WillReturnRows(addProxyRow(sqlmock.NewRows(proxyRowColumns()), 9, "proxyuser", ctProxyPass))
+		WillReturnRows(addProxyRow(sqlmock.NewRows(proxyRowColumns()), 9, "proxyuser", "proxy-pass-9"))
 	mock.ExpectQuery(`(?s)SELECT .* FROM "account_groups" WHERE "account_groups"\."account_id" IN \(\$1\)`).
 		WithArgs(int64(101)).
 		WillReturnRows(sqlmock.NewRows([]string{"account_id", "group_id", "priority", "created_at"}).

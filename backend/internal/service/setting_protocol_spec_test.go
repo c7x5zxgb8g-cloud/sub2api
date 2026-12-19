@@ -288,7 +288,7 @@ func TestSettingService_AntigravityFallbackModelDefaultsMatchProtocolSpec(t *tes
 	ctx := context.Background()
 
 	expectedDefault := antigravity.DefaultProtocolSpec().Models.FallbackModel
-	require.Equal(t, "gemini-3-flash", expectedDefault)
+	require.Equal(t, "gemini-2.5-pro", expectedDefault)
 
 	// InitializeDefaultSettings writes non-retired Antigravity fallback default
 	require.NoError(t, svc.InitializeDefaultSettings(ctx))
@@ -309,8 +309,14 @@ func TestAntigravityQuotaFetcher_BuildUsageInfoUsesProtocolSpecAndPreservesLegac
 
 	fetcher := &AntigravityQuotaFetcher{}
 
-	t.Run("prefers active ProtocolSpec model over retired gemini-2.5-pro", func(t *testing.T) {
-		antigravity.SetProtocolSpecResolver(nil)
+	t.Run("prefers active ProtocolSpec model over legacy gemini-2.5-pro when opted in", func(t *testing.T) {
+		antigravity.SetProtocolSpecResolver(func(context.Context) *antigravity.ProtocolSpec {
+			spec := antigravity.DefaultProtocolSpec()
+			spec.Models.FallbackModel = "gemini-3-flash"
+			spec.Models.DefaultMapping["gemini-2.5-pro"] = "gemini-pro-agent"
+			spec.Models.RetiredPatterns = []string{"gemini-2.5-pro*"}
+			return spec
+		})
 		modelsResp := &antigravity.FetchAvailableModelsResponse{
 			Models: map[string]antigravity.ModelInfo{
 				"gemini-pro-agent": {
@@ -340,6 +346,7 @@ func TestAntigravityQuotaFetcher_BuildUsageInfoUsesProtocolSpecAndPreservesLegac
 		antigravity.SetProtocolSpecResolver(func(context.Context) *antigravity.ProtocolSpec {
 			spec := antigravity.DefaultProtocolSpec()
 			spec.Models.FallbackModel = "gemini-4-carbon"
+			spec.Models.RetiredPatterns = []string{"gemini-2.5-pro*"}
 			return spec
 		})
 		modelsResp := &antigravity.FetchAvailableModelsResponse{

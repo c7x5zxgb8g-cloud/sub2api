@@ -120,7 +120,6 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 		nil, // antigravityQuotaSync
 		nil, // gptDegradation
 		nil, // poolMetricsCollector
-		nil, // credentialEncryptor
 	)
 
 	require.NotPanics(t, func() {

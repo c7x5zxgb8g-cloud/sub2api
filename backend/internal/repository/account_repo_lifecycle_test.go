@@ -114,7 +114,7 @@ func TestAccountRepository_BulkQuarantineByProxyIDs(t *testing.T) {
 
 		repo := &accountRepository{sql: db}
 
-		mock.ExpectQuery(`(?s)UPDATE accounts\s+SET lifecycle_state = \$1,\s+schedulable = FALSE,\s+quarantine_reason = \$2,\s+state_changed_at = NOW\(\),\s+updated_at = NOW\(\)\s+WHERE deleted_at IS NULL\s+AND proxy_id = ANY\(\$3\)\s+AND lifecycle_state <> \$4\s+RETURNING id`).
+		mock.ExpectQuery(`(?s)UPDATE accounts\s+SET lifecycle_state = \$1,\s+schedulable = FALSE,\s+quarantine_reason = \$2,\s+state_changed_at = NOW\(\),\s+updated_at = NOW\(\)\s+WHERE deleted_at IS NULL\s+AND proxy_id = ANY\(\$3\)\s+AND platform = 'antigravity'\s+AND lifecycle_state <> \$4\s+RETURNING id`).
 			WithArgs(service.AccountLifecycleQuarantined, "subnet_blast_quarantine", "{10,20}", service.AccountLifecycleDead).
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(101)).AddRow(int64(202)))
 		mock.ExpectExec(regexp.QuoteMeta("INSERT INTO scheduler_outbox")).

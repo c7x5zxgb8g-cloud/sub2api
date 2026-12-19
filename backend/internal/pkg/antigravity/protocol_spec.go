@@ -27,7 +27,7 @@ const (
 	defaultProtocolUATemplate             = "antigravity/hub/{version} windows/amd64"
 	defaultProtocolRequestType            = "agent"
 	defaultProtocolWebSearchFallbackModel = "gemini-3-flash"
-	defaultProtocolFallbackModel          = "gemini-3-flash"
+	defaultProtocolFallbackModel          = "gemini-2.5-pro"
 	defaultGemini31ProAgentModel          = "gemini-pro-agent"
 )
 
@@ -105,13 +105,13 @@ var defaultProtocolModelMapping = map[string]string{
 	"claude-sonnet-4-5-20250929": "claude-sonnet-4-6",
 	"claude-haiku-4-5":           "claude-sonnet-4-6",
 	"claude-haiku-4-5-20251001":  "claude-sonnet-4-6",
-	// Gemini 2.5 retired models remapped; image-gen models remain exempt.
-	"gemini-2.5-flash":               defaultProtocolFallbackModel,
+	// Gemini 2.5 self-mappings preserved to match ranxi defaults.
+	"gemini-2.5-flash":               "gemini-2.5-flash",
 	"gemini-2.5-flash-image":         "gemini-2.5-flash-image",
 	"gemini-2.5-flash-image-preview": "gemini-2.5-flash-image",
-	"gemini-2.5-flash-lite":          defaultProtocolFallbackModel,
-	"gemini-2.5-flash-thinking":      defaultProtocolFallbackModel,
-	"gemini-2.5-pro":                 defaultGemini31ProAgentModel,
+	"gemini-2.5-flash-lite":          "gemini-2.5-flash-lite",
+	"gemini-2.5-flash-thinking":      "gemini-2.5-flash-thinking",
+	"gemini-2.5-pro":                 "gemini-2.5-pro",
 	// Gemini 3
 	"gemini-3-flash":         "gemini-3-flash",
 	"gemini-3-pro-high":      "gemini-3-pro-high",
@@ -179,7 +179,7 @@ func DefaultProtocolSpec() *ProtocolSpec {
 		},
 		Models: ProtocolModels{
 			DefaultMapping:         mapping,
-			RetiredPatterns:        []string{"gemini-2.5-pro*", "gemini-2.5-flash*"},
+			RetiredPatterns:        []string{},
 			WebSearchFallbackModel: defaultProtocolWebSearchFallbackModel,
 			FallbackModel:          defaultProtocolFallbackModel,
 			PlaceholderEnumMap:     map[string]string{},

@@ -25,14 +25,14 @@ func TestDefaultAntigravityModelMapping_ImageCompatibilityAliases(t *testing.T) 
 	}
 }
 
-func TestDefaultAntigravityModelMapping_RetiredGemini25Remapping(t *testing.T) {
+func TestDefaultAntigravityModelMapping_Gemini25SelfMapping(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]string{
-		"gemini-2.5-flash":          "gemini-3-flash",
-		"gemini-2.5-flash-lite":     "gemini-3-flash",
-		"gemini-2.5-flash-thinking": "gemini-3-flash",
-		"gemini-2.5-pro":            AntigravityGemini31ProAgentModel,
+		"gemini-2.5-flash":          "gemini-2.5-flash",
+		"gemini-2.5-flash-lite":     "gemini-2.5-flash-lite",
+		"gemini-2.5-flash-thinking": "gemini-2.5-flash-thinking",
+		"gemini-2.5-pro":            "gemini-2.5-pro",
 	}
 
 	for from, want := range cases {

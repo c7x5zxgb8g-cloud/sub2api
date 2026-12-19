@@ -140,11 +140,18 @@ var (
 	// Regional SQL handoffs own these statistics sources. Count/exclude them
 	// atomically on one key, preserving the batch reader's Cluster compatibility.
 	countUserSlotsExcludingScript = redis.NewScript(`
-		local count = redis.call('ZCARD', KEYS[1])
+		local expireBefore = tonumber(ARGV[1])
+		local count = redis.call('ZCOUNT', KEYS[1], '(' .. ARGV[1], '+inf')
 		local seen = {}
-		for i = 1, #ARGV do
-			if not seen[ARGV[i]] and redis.call('ZSCORE', KEYS[1], ARGV[i]) ~= false then count = count - 1 end
-			seen[ARGV[i]] = true
+		for i = 2, #ARGV do
+			local m = ARGV[i]
+			if not seen[m] then
+				seen[m] = true
+				local s = redis.call('ZSCORE', KEYS[1], m)
+				if s ~= false and tonumber(s) > expireBefore then
+					count = count - 1
+				end
+			end
 		end
 		return count
 	`)
@@ -1016,7 +1023,8 @@ func (c *concurrencyCache) GetAccountConcurrencyBatch(ctx context.Context, accou
 	if err != nil {
 		return nil, err
 	}
-	slotMin := "(" + strconv.FormatInt(now.Unix()-int64(c.slotTTLSeconds), 10)
+	expireBeforeText := strconv.FormatInt(now.Unix()-int64(c.slotTTLSeconds), 10)
+	slotMin := "(" + expireBeforeText
 	liveMin := "(" + strconv.FormatInt(now.Unix()-liveLeaseTTLSeconds, 10)
 
 	pipe := c.rdb.Pipeline()
@@ -1776,7 +1784,8 @@ func (c *concurrencyCache) GetAccountsLoadBatch(ctx context.Context, accounts []
 	if err != nil {
 		return nil, err
 	}
-	slotMin := "(" + strconv.FormatInt(now.Unix()-int64(c.slotTTLSeconds), 10)
+	expireBeforeText := strconv.FormatInt(now.Unix()-int64(c.slotTTLSeconds), 10)
+	slotMin := "(" + expireBeforeText
 	liveMin := "(" + strconv.FormatInt(now.Unix()-liveLeaseTTLSeconds, 10)
 
 	pipe := c.rdb.Pipeline()
@@ -1844,7 +1853,8 @@ func (c *concurrencyCache) getUsersLoadBatchExcluding(ctx context.Context, users
 	if err != nil {
 		return nil, err
 	}
-	slotMin := "(" + strconv.FormatInt(now.Unix()-int64(c.slotTTLSeconds), 10)
+	expireBeforeText := strconv.FormatInt(now.Unix()-int64(c.slotTTLSeconds), 10)
+	slotMin := "(" + expireBeforeText
 	liveMin := "(" + strconv.FormatInt(now.Unix()-liveLeaseTTLSeconds, 10)
 
 	pipe := c.rdb.Pipeline()
@@ -1870,7 +1880,8 @@ func (c *concurrencyCache) getUsersLoadBatchExcluding(ctx context.Context, users
 			getCmd:         pipe.Get(ctx, waitKey),
 		}
 		if sources := excluded[u.ID]; len(sources) > 0 {
-			args := make([]any, 0, len(sources))
+			args := make([]any, 0, len(sources)+1)
+			args = append(args, expireBeforeText)
 			for _, source := range sources {
 				args = append(args, source)
 			}

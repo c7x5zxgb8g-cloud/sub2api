@@ -32,7 +32,7 @@ func TestProxyRepository_QuarantineProxiesByASNOrSubnet(t *testing.T) {
 
 		repo := &proxyRepository{sql: db}
 
-		mock.ExpectQuery(`(?s)UPDATE proxies\s+SET pool_role = \$1,\s+quarantine_reason = \$2,\s+quarantined_until = \$3,\s+updated_at = NOW\(\)\s+WHERE deleted_at IS NULL\s+AND \(UPPER\(TRIM\(COALESCE\(asn, ''\)\)\) = \$4\)\s+RETURNING id`).
+		mock.ExpectQuery(`(?s)UPDATE proxies\s+SET pool_role = \$1,\s+quarantine_reason = \$2,\s+quarantined_until = \$3,\s+updated_at = NOW\(\)\s+WHERE deleted_at IS NULL\s+AND pool_role <> 'standby_clean'\s+AND NOT EXISTS \(\s*SELECT 1 FROM accounts a\s+WHERE a\.proxy_id = proxies\.id\s+AND a\.deleted_at IS NULL\s+AND a\.platform <> 'antigravity'\s*\)\s+AND \(UPPER\(TRIM\(COALESCE\(asn, ''\)\)\) = \$4\)\s+RETURNING id`).
 			WithArgs(service.ProxyPoolRoleQuarantined, "asn_blast_radius_breaker", nil, "AS15169").
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(11)).AddRow(int64(22)))
 
@@ -50,7 +50,7 @@ func TestProxyRepository_QuarantineProxiesByASNOrSubnet(t *testing.T) {
 		repo := &proxyRepository{sql: db}
 		until := time.Date(2026, 12, 12, 6, 0, 0, 0, time.UTC)
 
-		mock.ExpectQuery(`(?s)UPDATE proxies\s+SET pool_role = \$1,\s+quarantine_reason = \$2,\s+quarantined_until = \$3,\s+updated_at = NOW\(\)\s+WHERE deleted_at IS NULL\s+AND \(\(TRIM\(COALESCE\(subnet_cidr, ''\)\) = \$4 OR host LIKE \$5\)\)\s+RETURNING id`).
+		mock.ExpectQuery(`(?s)UPDATE proxies\s+SET pool_role = \$1,\s+quarantine_reason = \$2,\s+quarantined_until = \$3,\s+updated_at = NOW\(\)\s+WHERE deleted_at IS NULL\s+AND pool_role <> 'standby_clean'\s+AND NOT EXISTS \(\s*SELECT 1 FROM accounts a\s+WHERE a\.proxy_id = proxies\.id\s+AND a\.deleted_at IS NULL\s+AND a\.platform <> 'antigravity'\s*\)\s+AND \(\(TRIM\(COALESCE\(subnet_cidr, ''\)\) = \$4 OR host LIKE \$5\)\)\s+RETURNING id`).
 			WithArgs(service.ProxyPoolRoleQuarantined, "subnet_blast", until, "203.0.113.0/24", "203.0.113.%").
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(33)))
 
@@ -67,7 +67,7 @@ func TestProxyRepository_QuarantineProxiesByASNOrSubnet(t *testing.T) {
 
 		repo := &proxyRepository{sql: db}
 
-		mock.ExpectQuery(`(?s)UPDATE proxies\s+SET pool_role = \$1,\s+quarantine_reason = \$2,\s+quarantined_until = \$3,\s+updated_at = NOW\(\)\s+WHERE deleted_at IS NULL\s+AND \(UPPER\(TRIM\(COALESCE\(asn, ''\)\)\) = \$4 OR \(TRIM\(COALESCE\(subnet_cidr, ''\)\) = \$5 OR host LIKE \$6\)\)\s+RETURNING id`).
+		mock.ExpectQuery(`(?s)UPDATE proxies\s+SET pool_role = \$1,\s+quarantine_reason = \$2,\s+quarantined_until = \$3,\s+updated_at = NOW\(\)\s+WHERE deleted_at IS NULL\s+AND pool_role <> 'standby_clean'\s+AND NOT EXISTS \(\s*SELECT 1 FROM accounts a\s+WHERE a\.proxy_id = proxies\.id\s+AND a\.deleted_at IS NULL\s+AND a\.platform <> 'antigravity'\s*\)\s+AND \(UPPER\(TRIM\(COALESCE\(asn, ''\)\)\) = \$4 OR \(TRIM\(COALESCE\(subnet_cidr, ''\)\) = \$5 OR host LIKE \$6\)\)\s+RETURNING id`).
 			WithArgs(service.ProxyPoolRoleQuarantined, "asn_blast_radius_breaker", nil, "AS13335", "198.51.100.0/24", "198.51.100.%").
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(44)).AddRow(int64(55)))
 
@@ -84,7 +84,7 @@ func TestProxyRepository_QuarantineProxiesByASNOrSubnet(t *testing.T) {
 
 		repo := &proxyRepository{sql: db}
 
-		mock.ExpectQuery(`(?s)UPDATE proxies\s+SET pool_role = \$1,\s+quarantine_reason = \$2,\s+quarantined_until = \$3,\s+updated_at = NOW\(\)\s+WHERE deleted_at IS NULL\s+AND \(TRIM\(COALESCE\(subnet_cidr, ''\)\) = \$4\)\s+RETURNING id`).
+		mock.ExpectQuery(`(?s)UPDATE proxies\s+SET pool_role = \$1,\s+quarantine_reason = \$2,\s+quarantined_until = \$3,\s+updated_at = NOW\(\)\s+WHERE deleted_at IS NULL\s+AND pool_role <> 'standby_clean'\s+AND NOT EXISTS \(\s*SELECT 1 FROM accounts a\s+WHERE a\.proxy_id = proxies\.id\s+AND a\.deleted_at IS NULL\s+AND a\.platform <> 'antigravity'\s*\)\s+AND \(TRIM\(COALESCE\(subnet_cidr, ''\)\) = \$4\)\s+RETURNING id`).
 			WithArgs(service.ProxyPoolRoleQuarantined, "ipv6_blast", nil, "2001:db8:abcd:12::/64").
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(66)))
 

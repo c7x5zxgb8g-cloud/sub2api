@@ -921,6 +921,9 @@ func (s *adminServiceImpl) ensureStrictProxyCapacity(ctx context.Context, platfo
 	if !IsStrictProxyAccount(platform, accountType) {
 		return nil
 	}
+	if s.cfg == nil || !s.cfg.IsStrictProxyPlatform(platform) {
+		return nil
+	}
 	iso := s.proxyIsolationRepository()
 	if iso == nil {
 		return nil

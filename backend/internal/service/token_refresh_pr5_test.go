@@ -18,7 +18,7 @@ import (
 func TestTokenRefreshService_PR5AntigravityDefaultsAndOverrides(t *testing.T) {
 	svc := NewTokenRefreshService(&tokenRefreshAccountRepo{}, nil, nil, nil, nil, nil, nil, &config.Config{}, nil)
 
-	require.Equal(t, time.Minute, svc.checkInterval())
+	require.Equal(t, 5*time.Minute, svc.checkInterval())
 	require.Equal(t, 16, svc.providerConcurrencyFor(PlatformAntigravity))
 	require.Equal(t, 12, svc.providerQPSFor(PlatformAntigravity))
 	require.Equal(t, 4, svc.providerConcurrencyFor(PlatformOpenAI))

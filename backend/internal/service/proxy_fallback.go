@@ -5,32 +5,20 @@ import (
 	"time"
 )
 
-// IsStrictProxyPlatform reports whether a platform requires strict 1:1 static
-// proxy isolation (no direct fallback and no cross-account proxy sharing).
+// IsStrictProxyPlatform reports whether a platform is eligible for strict 1:1
+// static proxy isolation (no direct fallback and no cross-account proxy sharing).
+// Scoped strictly to Antigravity so Gemini OAuth and all other ranxi platforms
+// keep standard shared-proxy/fallback semantics.
 func IsStrictProxyPlatform(platform string) bool {
-	switch strings.ToLower(strings.TrimSpace(platform)) {
-	case PlatformAntigravity, PlatformGemini:
-		return true
-	default:
-		return false
-	}
+	return strings.ToLower(strings.TrimSpace(platform)) == PlatformAntigravity
 }
 
 // IsStrictProxyAccount reports whether a specific account (platform + type)
-// requires strict 1:1 static proxy isolation.
-// Antigravity accounts are always strict. Gemini accounts are strict for OAuth
-// (and fail-closed when accountType is empty); API key / Vertex service accounts
-// keep standard fallback semantics.
+// is eligible for strict 1:1 static proxy isolation.
+// Only Antigravity accounts are eligible; Gemini and all other platforms keep
+// standard ranxi fallback semantics.
 func IsStrictProxyAccount(platform, accountType string) bool {
-	switch strings.ToLower(strings.TrimSpace(platform)) {
-	case PlatformAntigravity:
-		return true
-	case PlatformGemini:
-		trimmedType := strings.ToLower(strings.TrimSpace(accountType))
-		return trimmedType == "" || trimmedType == AccountTypeOAuth
-	default:
-		return false
-	}
+	return strings.ToLower(strings.TrimSpace(platform)) == PlatformAntigravity
 }
 
 // ProxyFallbackPolicy controls fallback restrictions when resolving a replacement

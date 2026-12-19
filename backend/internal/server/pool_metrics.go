@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/crypto"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/metrics"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -37,7 +36,6 @@ func RegisterPoolMetricsHooks(pm *metrics.PoolMetrics) {
 		service.SetAccountFSMTransitionHook(nil)
 		service.SetAccountBanEventHook(nil)
 		service.SetASNBreakerOpenHook(nil)
-		crypto.SetCredentialCryptoErrorHook(nil)
 		service.SetUpstreamRequestDurationHook(nil)
 		service.SetGPTDegradationCheckHook(nil)
 		service.SetGPTDegradedMigrationHook(nil)
@@ -54,7 +52,6 @@ func RegisterPoolMetricsHooks(pm *metrics.PoolMetrics) {
 	service.SetAccountFSMTransitionHook(pm.IncAccountFSMTransition)
 	service.SetAccountBanEventHook(pm.IncAccountBanEvent)
 	service.SetASNBreakerOpenHook(pm.SetProxyASNBreakerOpen)
-	crypto.SetCredentialCryptoErrorHook(pm.IncCredentialCryptoError)
 	service.SetUpstreamRequestDurationHook(pm.ObserveUpstreamRequestDuration)
 	service.SetGPTDegradationCheckHook(pm.IncGPTDegradationCheck)
 	service.SetGPTDegradedMigrationHook(pm.IncGPTDegradedMigration)
@@ -277,12 +274,18 @@ func (s *InternalMetricsServer) Shutdown(ctx context.Context) error {
 }
 
 // RegisterMetricsRoute mounts GET /metrics directly on the Gin router when
-// metrics are enabled and no separate internal listen_addr is configured.
+// metrics are enabled, no separate internal listen_addr is configured, and a
+// bearer/header token is set so metrics are never exposed unauthenticated on
+// the public router.
 func RegisterMetricsRoute(r *gin.Engine, cfg *config.Config, pm *metrics.PoolMetrics) {
 	if r == nil || cfg == nil || !cfg.Metrics.Enabled {
 		return
 	}
 	if strings.TrimSpace(cfg.Metrics.ListenAddr) != "" {
+		return
+	}
+	if strings.TrimSpace(cfg.Metrics.Token) == "" {
+		slog.Warn("metrics: refusing to mount unauthenticated /metrics on public router; configure metrics.listen_addr or metrics.token")
 		return
 	}
 	if pm == nil {

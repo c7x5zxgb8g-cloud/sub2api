@@ -285,7 +285,7 @@ func TestProxySweepExpiredStrictPlatformIsolation(t *testing.T) {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("gemini oauth account marks proxy_down when shared backup ineligible and no standby_clean available", func(t *testing.T) {
+	t.Run("gemini oauth account keeps standard shared backup fallback (non-strict)", func(t *testing.T) {
 		db, mock, err := sqlmock.New()
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = db.Close() })
@@ -318,17 +318,8 @@ func TestProxySweepExpiredStrictPlatformIsolation(t *testing.T) {
 			WithArgs(int64(10)).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "platform", "type"}).
 				AddRow(int64(401), service.PlatformGemini, service.AccountTypeOAuth))
-		// Configured backup 20 is active (not unused standby_clean) -> rejected
-		mock.ExpectQuery(`(?s)SELECT .* FROM proxies.*WHERE id = \$1.*AND pool_role = \$2.*FOR UPDATE SKIP LOCKED`).
-			WithArgs(int64(20), service.ProxyPoolRoleStandbyClean, service.StatusActive, now).
-			WillReturnRows(sqlmock.NewRows(standbyProxyRowColumns()))
-		// Pool also has no standby_clean proxy -> rejected
-		mock.ExpectQuery(`(?s)SELECT .* FROM proxies.*WHERE pool_role = \$1.*FOR UPDATE SKIP LOCKED`).
-			WithArgs(service.ProxyPoolRoleStandbyClean, service.StatusActive, now, "", "").
-			WillReturnRows(sqlmock.NewRows(standbyProxyRowColumns()))
-		// Account is marked unschedulable (proxy_down) without setting proxy_id=NULL or borrowing backup 20
-		mock.ExpectQuery(`(?s)UPDATE accounts\s+SET schedulable = FALSE,\s+temp_unschedulable_reason = \$1,\s+error_message = \$2,\s+updated_at = NOW\(\)\s+WHERE id = \$3 AND proxy_id = \$4 AND deleted_at IS NULL\s+RETURNING id`).
-			WithArgs(service.ProxyDownUnschedulableReason, sqlmock.AnyArg(), int64(401), int64(10)).
+		mock.ExpectQuery(`(?s)UPDATE accounts SET proxy_id=\$2.*WHERE proxy_id=\$1 AND id = ANY\(\$3\) AND deleted_at IS NULL RETURNING id`).
+			WithArgs(int64(10), backupID, "{401}").
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(401)))
 		mock.ExpectCommit()
 		mock.ExpectExec(regexp.QuoteMeta("INSERT INTO scheduler_outbox (event_type, account_id, group_id, payload)")).

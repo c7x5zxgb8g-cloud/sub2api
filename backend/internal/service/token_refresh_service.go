@@ -22,7 +22,7 @@ import (
 const tokenRefreshTempUnschedDuration = 10 * time.Minute
 
 const (
-	defaultTokenRefreshCheckInterval            = 1 * time.Minute
+	defaultTokenRefreshCheckInterval            = 5 * time.Minute
 	defaultTokenRefreshCandidatePageSize        = 200
 	maxTokenRefreshCandidatePageSize            = 1000
 	defaultTokenRefreshProviderConcurrency      = 4
