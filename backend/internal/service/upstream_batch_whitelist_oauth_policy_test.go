@@ -132,7 +132,7 @@ func newBatchWhitelistOAuthFixture(t *testing.T, platform, state string) *batchW
 	svc.accountRepo, svc.agentIdentityWS = f.repo, f.ws
 	refreshAPI := NewOAuthRefreshAPI(f.repo, f.cache)
 	if platform == PlatformAntigravity {
-		provider := NewAntigravityTokenProvider(f.repo, f.cache, NewAntigravityOAuthService(nil))
+		provider := NewAntigravityTokenProvider(f.repo, f.cache, NewAntigravityOAuthService(nil, nil, nil, nil, nil))
 		provider.SetRefreshAPI(refreshAPI, f.executor)
 		provider.SetTempUnschedCache(f.cooldown)
 		svc.antigravityGatewayService = &AntigravityGatewayService{tokenProvider: provider}

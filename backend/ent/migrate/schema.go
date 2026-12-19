@@ -1690,6 +1690,12 @@ var (
 		{Name: "expires_at", Type: field.TypeTime, Nullable: true},
 		{Name: "fallback_mode", Type: field.TypeString, Size: 20, Default: "none"},
 		{Name: "expiry_warn_days", Type: field.TypeInt, Default: 7},
+		{Name: "asn", Type: field.TypeString, Nullable: true, Size: 32},
+		{Name: "subnet_cidr", Type: field.TypeString, Nullable: true, Size: 64},
+		{Name: "pool_role", Type: field.TypeString, Size: 20, Default: "active"},
+		{Name: "max_accounts", Type: field.TypeInt, Default: 1},
+		{Name: "quarantined_until", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "quarantine_reason", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "backup_proxy_id", Type: field.TypeInt64, Nullable: true},
 	}
 	// ProxiesTable holds the schema information for the "proxies" table.
@@ -1700,7 +1706,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "proxies_proxies_backup_proxy",
-				Columns:    []*schema.Column{ProxiesColumns[15]},
+				Columns:    []*schema.Column{ProxiesColumns[21]},
 				RefColumns: []*schema.Column{ProxiesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -1724,7 +1730,7 @@ var (
 			{
 				Name:    "proxy_backup_proxy_id",
 				Unique:  false,
-				Columns: []*schema.Column{ProxiesColumns[15]},
+				Columns: []*schema.Column{ProxiesColumns[21]},
 			},
 			{
 				Name:    "idx_proxies_mihomo_node_id_active",
@@ -1733,6 +1739,16 @@ var (
 				Annotation: &entsql.IndexAnnotation{
 					Where: "mihomo_node_id IS NOT NULL AND deleted_at IS NULL",
 				},
+			},
+			{
+				Name:    "proxy_asn_subnet_cidr",
+				Unique:  false,
+				Columns: []*schema.Column{ProxiesColumns[15], ProxiesColumns[16]},
+			},
+			{
+				Name:    "proxy_pool_role_status",
+				Unique:  false,
+				Columns: []*schema.Column{ProxiesColumns[17], ProxiesColumns[11]},
 			},
 		},
 	}

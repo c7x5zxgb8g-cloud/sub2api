@@ -436,7 +436,7 @@ func (s *GeminiMessagesCompatService) doGeminiModelsGET(req *http.Request, accou
 		proxyURL = account.Proxy.URL()
 	}
 
-	resp, err := s.httpUpstream.Do(req, proxyURL, account.ID, account.Concurrency)
+	resp, err := s.doGeminiUpstream(req, account, proxyURL, "gemini_models")
 	s.rateLimitService.observeQualityResponse(req.Context(), account, resp, err)
 	if err != nil {
 		return nil, err

@@ -192,10 +192,12 @@ func ProvideTokenRefreshService(
 	proxyRepo ProxyRepository,
 	refreshAPI *OAuthRefreshAPI,
 	runtimeBlocker AccountRuntimeBlocker,
+	antigravityPrivacyService *AntigravityPrivacyService,
 ) *TokenRefreshService {
 	svc := NewTokenRefreshService(accountRepo, oauthService, openaiOAuthService, geminiOAuthService, antigravityOAuthService, cacheInvalidator, schedulerCache, cfg, tempUnschedCache, grokOAuthService)
-	// 注入 OpenAI privacy opt-out 依赖
+	// 注入 OpenAI / Antigravity privacy 依赖
 	svc.SetPrivacyDeps(privacyClientFactory, proxyRepo)
+	svc.SetAntigravityPrivacyService(antigravityPrivacyService)
 	// 注入统一 OAuth 刷新 API（消除 TokenRefreshService 与 TokenProvider 之间的竞争条件）
 	svc.SetRefreshAPI(refreshAPI)
 	// 调用侧显式注入后台刷新策略，避免策略漂移
@@ -1069,7 +1071,7 @@ var ProviderSet = wire.NewSet(
 	ProvideAuthCacheInvalidationWorker,
 	NewGroupService,
 	NewCompositeRouteResolver,
-	NewAccountService,
+	ProvideAccountService,
 	NewProxyService,
 	NewLotteryService,
 	ProvideRedeemService,
@@ -1105,6 +1107,7 @@ var ProviderSet = wire.NewSet(
 	NewGeminiQuotaService,
 	NewCompositeTokenCacheInvalidator,
 	wire.Bind(new(TokenCacheInvalidator), new(*CompositeTokenCacheInvalidator)),
+	NewAntigravityPrivacyService,
 	NewAntigravityOAuthService,
 	ProvideOAuthRefreshAPI,
 	ProvideGeminiTokenProvider,
@@ -1119,7 +1122,7 @@ var ProviderSet = wire.NewSet(
 	ProvideCNProviderBalanceService,
 	ProvideCNProviderBalanceCheckService,
 	ProvideClaudeTokenProvider,
-	NewAntigravityGatewayService,
+	ProvideAntigravityGatewayService,
 	ProvideRateLimitService,
 	ProvideAccountUsageService,
 	ProvideAccountTestService,
@@ -1440,9 +1443,11 @@ func ProvideAccountPerformanceService(repo AccountPerformanceRepository, cfg *co
 
 func ProvideGeminiMessagesCompatService(accountRepo AccountRepository, groupRepo GroupRepository, cache GatewayCache,
 	snapshot *SchedulerSnapshotService, tokens *GeminiTokenProvider, limits *RateLimitService,
-	upstream HTTPUpstream, antigravity *AntigravityGatewayService, cfg *config.Config, openAI *OpenAIGatewayService) *GeminiMessagesCompatService {
+	upstream HTTPUpstream, antigravity *AntigravityGatewayService, cfg *config.Config, openAI *OpenAIGatewayService,
+	tlsFPProfileService *TLSFingerprintProfileService) *GeminiMessagesCompatService {
 	s := NewGeminiMessagesCompatService(accountRepo, groupRepo, cache, snapshot, tokens, limits, upstream, antigravity, cfg)
 	s.upstreamBridge = openAI
+	s.SetTLSFingerprintProfileService(tlsFPProfileService)
 	return s
 }
 
@@ -1467,4 +1472,45 @@ func ProvideUsageService(repo UsageLogRepository, users UserRepository, client *
 		wheel.ScheduleRecurring("usage-discount-daily", time.Minute, refresh)
 	}
 	return s
+}
+
+// ProvideAntigravityGatewayService wires TLSFingerprintProfileService into AntigravityGatewayService
+// while keeping NewAntigravityGatewayService compatible with existing unit tests.
+func ProvideAntigravityGatewayService(
+	accountRepo AccountRepository,
+	cache GatewayCache,
+	schedulerSnapshot *SchedulerSnapshotService,
+	tokenProvider *AntigravityTokenProvider,
+	rateLimitService *RateLimitService,
+	httpUpstream HTTPUpstream,
+	settingService *SettingService,
+	internal500Cache Internal500CounterCache,
+	tlsFPProfileService *TLSFingerprintProfileService,
+) *AntigravityGatewayService {
+	svc := NewAntigravityGatewayService(
+		accountRepo,
+		cache,
+		schedulerSnapshot,
+		tokenProvider,
+		rateLimitService,
+		httpUpstream,
+		settingService,
+		internal500Cache,
+	)
+	svc.SetTLSFingerprintProfileService(tlsFPProfileService)
+	return svc
+}
+
+// ProvideAccountService wires strict proxy isolation and upstream client eviction into AccountService.
+func ProvideAccountService(
+	accountRepo AccountRepository,
+	groupRepo GroupRepository,
+	billingService *BillingService,
+	proxyIsolationRepo ProxyIsolationRepository,
+	upstreamClientEvictor UpstreamClientEvictor,
+) *AccountService {
+	svc := NewAccountService(accountRepo, groupRepo, billingService)
+	svc.SetProxyIsolationRepository(proxyIsolationRepo)
+	svc.SetUpstreamClientEvictor(upstreamClientEvictor)
+	return svc
 }

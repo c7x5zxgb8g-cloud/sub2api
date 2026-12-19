@@ -78,6 +78,9 @@ const (
 	defaultMaxUpstreamClients = 5000
 	// defaultClientIdleTTLSeconds: 默认客户端空闲回收阈值（15分钟）
 	defaultClientIdleTTLSeconds = 900
+	// defaultStrictProxyMaxIdleConnsPerHost: 严格代理隔离模式下未指定账号并发时的每主机空闲连接上限，
+	// 避免 500+ 账号规模按 account_proxy 隔离时产生过多空闲 FD。
+	defaultStrictProxyMaxIdleConnsPerHost = 4
 	// OpenAI HTTP/2 代理回退策略默认值
 	defaultOpenAIHTTP2FallbackErrorThreshold = 2
 	defaultOpenAIHTTP2FallbackWindow         = 60 * time.Second
@@ -113,6 +116,7 @@ const (
 	upstreamProtocolModeOpenAIH1Fallback = "openai_h1_fallback"
 	upstreamProtocolModeOpenAIH1NoReuse  = "openai_h1_noreuse"
 	upstreamProtocolModeGrok             = "grok"
+	upstreamProtocolModeTLSH2            = "tls_h2"
 )
 
 var errUpstreamClientLimitReached = errors.New("upstream client cache limit reached")
@@ -139,9 +143,10 @@ type openAIHTTP2Settings struct {
 // 记录客户端实例及其元数据，用于连接池管理和淘汰策略
 type upstreamClientEntry struct {
 	client       *http.Client // HTTP 客户端实例
+	accountID    int64        // 所属账户 ID（用于按账号定向淘汰）
 	proxyKey     string       // 代理标识（用于检测代理变更）
 	poolKey      string       // 连接池配置标识（用于检测配置变更）
-	protocolMode string       // 协议模式（default/long_stream_h2/openai_h1/openai_h2/openai_h1_fallback）
+	protocolMode string       // 协议模式（default/long_stream_h2/openai_h1/openai_h2/openai_h1_fallback/tls_h2）
 	lastUsed     int64        // 最后使用时间戳（纳秒），用于 LRU 淘汰
 	inFlight     int64        // 当前进行中的请求数，>0 时不可淘汰
 }
@@ -190,6 +195,9 @@ type httpUpstreamService struct {
 	// BPS fallback state is isolated from Codex and contains only hashed proxy keys.
 	bpsHTTP2Fallbacks map[[32]byte]bpsHTTP2Fallback
 }
+
+// 编译期断言：httpUpstreamService 实现 service.UpstreamClientEvictor 窄接口。
+var _ service.UpstreamClientEvictor = (*httpUpstreamService)(nil)
 
 // NewHTTPUpstream 创建通用 HTTP 上游服务
 // 使用配置中的连接池参数构建 Transport
@@ -261,6 +269,11 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
 	if finishDrain != nil {
 		defer func() { finishDrain(response, resultErr) }()
 	}
+	strictProxy := req != nil && service.IsStrictProxyRequired(req.Context())
+	if strictProxy && strings.TrimSpace(proxyURL) == "" {
+		service.NotifyDirectEgressBlocked(req.Context())
+		return nil, service.ErrDirectEgressBlocked
+	}
 	// Reject blocked/invalid proxy routes before host validation can resolve DNS.
 	if _, _, err := proxyurl.Parse(proxyURL); err != nil {
 		return nil, err
@@ -300,7 +313,7 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
 	if bindErr != nil {
 		return nil, bindErr
 	}
-	entry, err := s.acquireRequestClient(req, proxyURL, accountID, accountConcurrency, profile)
+	entry, err := s.acquireRequestClientWithIsolation(req, proxyURL, accountID, accountConcurrency, profile, strictProxy)
 	if err != nil {
 		requestcapture.FromContext(req.Context()).SelectionFailed(accountID, 0, nil, nil, err)
 		return nil, err
@@ -355,6 +368,11 @@ func (s *httpUpstreamService) DoWithTLS(req *http.Request, proxyURL string, acco
 	req, finishDrain := bindUpstreamDrain(req)
 	if finishDrain != nil {
 		defer func() { finishDrain(response, resultErr) }()
+	}
+	strictProxy := req != nil && service.IsStrictProxyRequired(req.Context())
+	if strictProxy && strings.TrimSpace(proxyURL) == "" {
+		service.NotifyDirectEgressBlocked(req.Context())
+		return nil, service.ErrDirectEgressBlocked
 	}
 	// Reject blocked/invalid proxy routes before host validation can resolve DNS.
 	if _, _, err := proxyurl.Parse(proxyURL); err != nil {
@@ -413,7 +431,7 @@ func (s *httpUpstreamService) DoWithTLS(req *http.Request, proxyURL string, acco
 	if bindErr != nil {
 		return nil, bindErr
 	}
-	entry, err := s.acquireRequestClientWithTLS(req, proxyURL, accountID, accountConcurrency, profile, upstreamProfile)
+	entry, err := s.acquireRequestClientWithTLSAndIsolation(req, proxyURL, accountID, accountConcurrency, profile, upstreamProfile, strictProxy)
 	if err != nil {
 		requestcapture.FromContext(req.Context()).SelectionFailed(accountID, 0, nil, nil, err)
 		slog.Debug("tls_fingerprint_acquire_client_failed", "account_id", accountID, "error", err)
@@ -792,24 +810,43 @@ func isSupportedGrokCLIVersion(version string) bool {
 		semver.Compare(canonical, minimum) >= 0
 }
 
+// acquireClientWithTLS 获取或创建带 TLS 指纹的客户端
+func (s *httpUpstreamService) acquireClientWithTLS(proxyURL string, accountID int64, accountConcurrency int, profile *tlsfingerprint.Profile, upstreamProfile service.HTTPUpstreamProfile) (*upstreamClientEntry, error) {
+	return s.acquireClientWithTLSAndIsolation(proxyURL, accountID, accountConcurrency, profile, upstreamProfile, false)
+}
+
+func (s *httpUpstreamService) acquireClientWithTLSAndIsolation(proxyURL string, accountID int64, accountConcurrency int, profile *tlsfingerprint.Profile, upstreamProfile service.HTTPUpstreamProfile, forceAccountProxy bool) (*upstreamClientEntry, error) {
+	return s.getClientEntryWithTLSHeaderTimeoutAndIsolation(proxyURL, accountID, accountConcurrency, profile, upstreamProfile, true, true, 0, forceAccountProxy)
+}
+
 // getClientEntryWithTLS 获取或创建带 TLS 指纹的客户端条目
-// TLS 指纹客户端使用独立的缓存键，与普通客户端隔离
+// TLS 指纹客户端使用独立的缓存键，与普通客户端隔离，并包含指纹摘要避免不同指纹复用同一连接池
 func (s *httpUpstreamService) getClientEntryWithTLS(proxyURL string, accountID int64, accountConcurrency int, profile *tlsfingerprint.Profile, upstreamProfile service.HTTPUpstreamProfile, markInFlight bool, enforceLimit bool) (*upstreamClientEntry, error) {
-	return s.getClientEntryWithTLSHeaderTimeout(proxyURL, accountID, accountConcurrency, profile, upstreamProfile, markInFlight, enforceLimit, 0)
+	return s.getClientEntryWithTLSHeaderTimeoutAndIsolation(proxyURL, accountID, accountConcurrency, profile, upstreamProfile, markInFlight, enforceLimit, 0, false)
 }
 
 func (s *httpUpstreamService) getClientEntryWithTLSHeaderTimeout(proxyURL string, accountID int64, accountConcurrency int, profile *tlsfingerprint.Profile, upstreamProfile service.HTTPUpstreamProfile, markInFlight bool, enforceLimit bool, headerTimeout time.Duration) (*upstreamClientEntry, error) {
-	isolation := s.getIsolationMode()
+	return s.getClientEntryWithTLSHeaderTimeoutAndIsolation(proxyURL, accountID, accountConcurrency, profile, upstreamProfile, markInFlight, enforceLimit, headerTimeout, false)
+}
+
+func (s *httpUpstreamService) getClientEntryWithTLSAndIsolation(proxyURL string, accountID int64, accountConcurrency int, profile *tlsfingerprint.Profile, upstreamProfile service.HTTPUpstreamProfile, markInFlight bool, enforceLimit bool, forceAccountProxy bool) (*upstreamClientEntry, error) {
+	return s.getClientEntryWithTLSHeaderTimeoutAndIsolation(proxyURL, accountID, accountConcurrency, profile, upstreamProfile, markInFlight, enforceLimit, 0, forceAccountProxy)
+}
+
+func (s *httpUpstreamService) getClientEntryWithTLSHeaderTimeoutAndIsolation(proxyURL string, accountID int64, accountConcurrency int, profile *tlsfingerprint.Profile, upstreamProfile service.HTTPUpstreamProfile, markInFlight bool, enforceLimit bool, headerTimeout time.Duration, forceAccountProxy bool) (*upstreamClientEntry, error) {
+	isolation := s.getEffectiveIsolationMode(forceAccountProxy)
 	proxyKey, parsedProxy, err := normalizeProxyURL(proxyURL)
 	if err != nil {
 		return nil, err
 	}
-	settings := s.resolvePoolSettings(isolation, accountConcurrency)
+	protocolMode := s.resolveTLSProtocolMode(upstreamProfile, proxyKey, parsedProxy, profile)
+	settings := s.resolvePoolSettingsForMode(isolation, accountConcurrency, forceAccountProxy)
 	settings = s.applyProfilePoolSettings(settings, upstreamProfile)
 	settings, headerTimeoutKey := applyResponseHeaderTimeoutOverride(settings, headerTimeout)
-	// TLS 指纹客户端使用独立的缓存键，加 "tls:" 前缀
-	cacheKey := "tls:" + buildCacheKey(isolation, proxyKey, accountID, upstreamProtocolModeDefault) + headerTimeoutKey
-	poolKey := buildPoolKey(settings, upstreamProtocolModeDefault) + ":tls"
+	fpDigest := profile.FingerprintDigest()
+	// TLS 指纹客户端使用独立的缓存键，加 "tls:" 前缀并包含指纹摘要
+	cacheKey := "tls:" + buildCacheKey(isolation, proxyKey, accountID, protocolMode) + "|fp:" + fpDigest + headerTimeoutKey
+	poolKey := buildPoolKey(settings, protocolMode) + ":tls:" + fpDigest
 
 	now := time.Now()
 	nowUnix := now.UnixNano()
@@ -859,8 +896,8 @@ func (s *httpUpstreamService) getClientEntryWithTLSHeaderTimeout(proxyURL string
 	}
 
 	// 创建带 TLS 指纹的 Transport
-	slog.Debug("tls_fingerprint_creating_new_client", "account_id", accountID, "cache_key", safeUpstreamPoolID(cacheKey), "proxy", safeUpstreamPoolID(proxyKey))
-	transport, err := buildUpstreamTransportWithTLSFingerprint(settings, parsedProxy, profile)
+	slog.Debug("tls_fingerprint_creating_new_client", "account_id", accountID, "cache_key", safeUpstreamPoolID(cacheKey), "proxy", safeUpstreamPoolID(proxyKey), "protocol_mode", protocolMode, "fp_digest", fpDigest)
+	transport, err := buildUpstreamTransportWithTLSFingerprint(settings, parsedProxy, profile, protocolMode)
 	if err != nil {
 		s.mu.Unlock()
 		return nil, fmt.Errorf("build TLS fingerprint transport: %w", err)
@@ -872,9 +909,11 @@ func (s *httpUpstreamService) getClientEntryWithTLSHeaderTimeout(proxyURL string
 	}
 
 	entry := &upstreamClientEntry{
-		client:   client,
-		proxyKey: proxyKey,
-		poolKey:  poolKey,
+		client:       client,
+		accountID:    accountID,
+		proxyKey:     proxyKey,
+		poolKey:      poolKey,
+		protocolMode: protocolMode,
 	}
 	atomic.StoreInt64(&entry.lastUsed, nowUnix)
 	if markInFlight {
@@ -933,7 +972,11 @@ func (s *httpUpstreamService) acquireClient(proxyURL string, accountID int64, ac
 
 // acquireClientWithProfile 获取或创建客户端，并按请求 profile 选择协议策略。
 func (s *httpUpstreamService) acquireClientWithProfile(proxyURL string, accountID int64, accountConcurrency int, profile service.HTTPUpstreamProfile) (*upstreamClientEntry, error) {
-	return s.getClientEntry(proxyURL, accountID, accountConcurrency, profile, true, true)
+	return s.acquireClientWithProfileAndIsolation(proxyURL, accountID, accountConcurrency, profile, false)
+}
+
+func (s *httpUpstreamService) acquireClientWithProfileAndIsolation(proxyURL string, accountID int64, accountConcurrency int, profile service.HTTPUpstreamProfile, forceAccountProxy bool) (*upstreamClientEntry, error) {
+	return s.getClientEntryWithIsolation(proxyURL, accountID, accountConcurrency, profile, true, true, forceAccountProxy)
 }
 
 // acquireRequestClient 按请求 context 里的响应头等待时间获取客户端。
@@ -944,6 +987,14 @@ func (s *httpUpstreamService) acquireRequestClient(req *http.Request, proxyURL s
 // acquireRequestClientWithTLS 是 acquireRequestClient 的 TLS 指纹版本。
 func (s *httpUpstreamService) acquireRequestClientWithTLS(req *http.Request, proxyURL string, accountID int64, accountConcurrency int, profile *tlsfingerprint.Profile, upstreamProfile service.HTTPUpstreamProfile) (*upstreamClientEntry, error) {
 	return s.getClientEntryWithTLSHeaderTimeout(proxyURL, accountID, accountConcurrency, profile, upstreamProfile, true, true, requestResponseHeaderTimeout(req))
+}
+
+func (s *httpUpstreamService) acquireRequestClientWithIsolation(req *http.Request, proxyURL string, accountID int64, accountConcurrency int, profile service.HTTPUpstreamProfile, forceAccountProxy bool) (*upstreamClientEntry, error) {
+	return s.getClientEntryWithHeaderTimeoutAndIsolation(proxyURL, accountID, accountConcurrency, profile, true, true, requestResponseHeaderTimeout(req), forceAccountProxy)
+}
+
+func (s *httpUpstreamService) acquireRequestClientWithTLSAndIsolation(req *http.Request, proxyURL string, accountID int64, accountConcurrency int, profile *tlsfingerprint.Profile, upstreamProfile service.HTTPUpstreamProfile, forceAccountProxy bool) (*upstreamClientEntry, error) {
+	return s.getClientEntryWithTLSHeaderTimeoutAndIsolation(proxyURL, accountID, accountConcurrency, profile, upstreamProfile, true, true, requestResponseHeaderTimeout(req), forceAccountProxy)
 }
 
 func requestResponseHeaderTimeout(req *http.Request) time.Duration {
@@ -986,12 +1037,20 @@ func (s *httpUpstreamService) getOrCreateClient(proxyURL string, accountID int64
 // markInFlight=true 时会标记进行中请求，用于请求路径防止被淘汰
 // enforceLimit=true 时会限制客户端数量，超限且无法淘汰时返回错误
 func (s *httpUpstreamService) getClientEntry(proxyURL string, accountID int64, accountConcurrency int, profile service.HTTPUpstreamProfile, markInFlight bool, enforceLimit bool) (*upstreamClientEntry, error) {
-	return s.getClientEntryWithHeaderTimeout(proxyURL, accountID, accountConcurrency, profile, markInFlight, enforceLimit, 0)
+	return s.getClientEntryWithHeaderTimeoutAndIsolation(proxyURL, accountID, accountConcurrency, profile, markInFlight, enforceLimit, 0, false)
 }
 
 func (s *httpUpstreamService) getClientEntryWithHeaderTimeout(proxyURL string, accountID int64, accountConcurrency int, profile service.HTTPUpstreamProfile, markInFlight bool, enforceLimit bool, headerTimeout time.Duration) (*upstreamClientEntry, error) {
+	return s.getClientEntryWithHeaderTimeoutAndIsolation(proxyURL, accountID, accountConcurrency, profile, markInFlight, enforceLimit, headerTimeout, false)
+}
+
+func (s *httpUpstreamService) getClientEntryWithIsolation(proxyURL string, accountID int64, accountConcurrency int, profile service.HTTPUpstreamProfile, markInFlight bool, enforceLimit bool, forceAccountProxy bool) (*upstreamClientEntry, error) {
+	return s.getClientEntryWithHeaderTimeoutAndIsolation(proxyURL, accountID, accountConcurrency, profile, markInFlight, enforceLimit, 0, forceAccountProxy)
+}
+
+func (s *httpUpstreamService) getClientEntryWithHeaderTimeoutAndIsolation(proxyURL string, accountID int64, accountConcurrency int, profile service.HTTPUpstreamProfile, markInFlight bool, enforceLimit bool, headerTimeout time.Duration, forceAccountProxy bool) (*upstreamClientEntry, error) {
 	// 获取隔离模式
-	isolation := s.getIsolationMode()
+	isolation := s.getEffectiveIsolationMode(forceAccountProxy)
 	// 标准化代理 URL 并解析
 	proxyKey, parsedProxy, err := normalizeProxyURL(proxyURL)
 	if err != nil {
@@ -999,7 +1058,7 @@ func (s *httpUpstreamService) getClientEntryWithHeaderTimeout(proxyURL string, a
 	}
 	// 根据请求 profile（例如 OpenAI）选择协议模式
 	protocolMode := s.resolveProtocolMode(profile, proxyKey, parsedProxy)
-	settings := s.resolvePoolSettings(isolation, accountConcurrency)
+	settings := s.resolvePoolSettingsForMode(isolation, accountConcurrency, forceAccountProxy)
 	settings = s.applyProfilePoolSettings(settings, profile)
 	settings, headerTimeoutKey := applyResponseHeaderTimeoutOverride(settings, headerTimeout)
 	// 构建缓存键（根据隔离策略不同）
@@ -1059,6 +1118,7 @@ func (s *httpUpstreamService) getClientEntryWithHeaderTimeout(proxyURL string, a
 	}
 	entry := &upstreamClientEntry{
 		client:       client,
+		accountID:    accountID,
 		proxyKey:     proxyKey,
 		poolKey:      poolKey,
 		protocolMode: protocolMode,
@@ -1089,6 +1149,38 @@ func (s *httpUpstreamService) shouldReuseEntry(entry *upstreamClientEntry, isola
 		return false
 	}
 	return true
+}
+
+// EvictAccountClient closes idle connections and evicts all cached upstream clients
+// associated with accountID (both standard and TLS-fingerprinted pools).
+// Safe for concurrent use; active in-flight requests continue draining cleanly.
+func (s *httpUpstreamService) EvictAccountClient(accountID int64) {
+	if s == nil || accountID <= 0 {
+		return
+	}
+	exactKey := fmt.Sprintf("account:%d", accountID)
+	prefixKey := exactKey + "|"
+	tlsExactKey := "tls:" + exactKey
+	tlsPrefixKey := "tls:" + prefixKey
+
+	evicted := 0
+	s.mu.Lock()
+	for key, entry := range s.clients {
+		matched := (entry != nil && entry.accountID == accountID) ||
+			key == exactKey || strings.HasPrefix(key, prefixKey) ||
+			key == tlsExactKey || strings.HasPrefix(key, tlsPrefixKey)
+		if !matched {
+			continue
+		}
+		s.removeClientLocked(key, entry)
+		evicted++
+	}
+	s.mu.Unlock()
+
+	if evicted > 0 {
+		slog.Debug("upstream_account_clients_evicted", "account_id", accountID, "evicted", evicted)
+		service.NotifyUpstreamClientEvicted(accountID, evicted)
+	}
 }
 
 // removeClientLocked 移除客户端（需持有锁）
@@ -1176,6 +1268,13 @@ func (s *httpUpstreamService) evictOverLimitLocked() bool {
 	return evicted
 }
 
+func (s *httpUpstreamService) getEffectiveIsolationMode(forceAccountProxy bool) string {
+	if forceAccountProxy {
+		return config.ConnectionPoolIsolationAccountProxy
+	}
+	return s.getIsolationMode()
+}
+
 // getIsolationMode 获取连接池隔离模式
 // 从配置中读取，无效值回退到 account_proxy 模式
 //
@@ -1235,12 +1334,24 @@ func (s *httpUpstreamService) clientIdleTTL() time.Duration {
 //   - 账户隔离模式下，连接池大小与账户并发数对应
 //   - 这确保了单账户不会占用过多连接资源
 func (s *httpUpstreamService) resolvePoolSettings(isolation string, accountConcurrency int) poolSettings {
+	return s.resolvePoolSettingsForMode(isolation, accountConcurrency, false)
+}
+
+func (s *httpUpstreamService) resolvePoolSettingsForMode(isolation string, accountConcurrency int, strictProxy bool) poolSettings {
 	settings := defaultPoolSettings(s.cfg)
 	// 账户隔离模式下，根据账户并发数调整连接池大小
 	if (isolation == config.ConnectionPoolIsolationAccount || isolation == config.ConnectionPoolIsolationAccountProxy) && accountConcurrency > 0 {
 		settings.maxIdleConns = accountConcurrency
 		settings.maxIdleConnsPerHost = accountConcurrency
 		settings.maxConnsPerHost = accountConcurrency
+	} else if strictProxy {
+		// 严格代理账号未显式提供并发限制时收窄单客户端空闲连接上限，避免 500+ 账号规模 FD 膨胀。
+		if settings.maxIdleConnsPerHost > defaultStrictProxyMaxIdleConnsPerHost {
+			settings.maxIdleConnsPerHost = defaultStrictProxyMaxIdleConnsPerHost
+		}
+		if settings.maxIdleConns > defaultStrictProxyMaxIdleConnsPerHost*2 {
+			settings.maxIdleConns = defaultStrictProxyMaxIdleConnsPerHost * 2
+		}
 	}
 	return settings
 }
@@ -1339,6 +1450,21 @@ func (s *httpUpstreamService) resolveOpenAIHTTP2Settings() openAIHTTP2Settings {
 		settings.fallbackTTL = time.Duration(cfg.FallbackTTLSeconds) * time.Second
 	}
 	return settings
+}
+
+func (s *httpUpstreamService) resolveTLSProtocolMode(upstreamProfile service.HTTPUpstreamProfile, proxyKey string, parsedProxy *url.URL, tlsProfile *tlsfingerprint.Profile) string {
+	baseMode := s.resolveProtocolMode(upstreamProfile, proxyKey, parsedProxy)
+	switch baseMode {
+	case upstreamProtocolModeOpenAIH1, upstreamProtocolModeOpenAIH1Fallback:
+		return baseMode
+	}
+	if tlsProfile != nil && tlsProfile.SupportsHTTP2() {
+		if baseMode == upstreamProtocolModeOpenAIH2 {
+			return baseMode
+		}
+		return upstreamProtocolModeTLSH2
+	}
+	return upstreamProtocolModeDefault
 }
 
 func (s *httpUpstreamService) resolveProtocolMode(profile service.HTTPUpstreamProfile, proxyKey string, parsedProxy *url.URL) string {
@@ -1757,23 +1883,98 @@ func enableHTTP2KeepAlive(transport *http.Transport, protocolMode string) (*http
 }
 
 // buildUpstreamTransportWithTLSFingerprint 构建带 TLS 指纹伪装的 Transport
-// 使用 utls 库模拟 Claude CLI 的 TLS 指纹
+// 使用 utls 库模拟客户端的 TLS 指纹，支持 HTTP/2（ALPN 包含 "h2" 时）与 HTTPS 代理隧道。
 //
 // 参数:
 //   - settings: 连接池配置
 //   - proxyURL: 代理 URL（nil 表示直连）
 //   - profile: TLS 指纹配置
+//   - protocolModes: 可选协议模式（用于兼容强制 HTTP/1.1 回退策略）
 //
 // 返回:
-//   - *http.Transport: 配置好的 Transport 实例
+//   - http.RoundTripper: 配置好的 Transport 实例（*http2.Transport 或 *http.Transport）
 //   - error: 配置错误
 //
 // 代理类型处理:
-//   - nil/空: 直连，使用 TLSFingerprintDialer
-//   - http/https: HTTP 代理，使用 HTTPProxyDialer（CONNECT 隧道 + utls 握手）
-//   - socks5: SOCKS5 代理，使用 SOCKS5ProxyDialer（SOCKS5 隧道 + utls 握手）
-func buildUpstreamTransportWithTLSFingerprint(settings poolSettings, proxyURL *url.URL, profile *tlsfingerprint.Profile) (*http.Transport, error) {
-	transport := &http.Transport{
+//   - nil/空: 直连，使用 tlsfingerprint.Dialer
+//   - http: HTTP 代理，使用 tlsfingerprint.HTTPProxyDialer（CONNECT 隧道 + utls 握手）
+//   - https: HTTPS 代理，使用 tlsfingerprint.HTTPSProxyDialer（外层 TLS -> CONNECT 隧道 -> 内层 utls 握手）
+//   - socks5/socks5h: SOCKS5 代理，使用 tlsfingerprint.SOCKS5ProxyDialer（SOCKS5 隧道 + utls 握手）
+func buildUpstreamTransportWithTLSFingerprint(settings poolSettings, proxyURL *url.URL, profile *tlsfingerprint.Profile, protocolModes ...string) (http.RoundTripper, error) {
+	protocolMode := ""
+	if len(protocolModes) > 0 {
+		protocolMode = protocolModes[0]
+	}
+	forceHTTP1 := protocolMode == upstreamProtocolModeOpenAIH1 || protocolMode == upstreamProtocolModeOpenAIH1Fallback
+	effectiveProfile := profile
+	if forceHTTP1 && profile != nil && profile.SupportsHTTP2() {
+		effectiveProfile = profile.CloneWithALPN([]string{"http/1.1"})
+	}
+
+	var dialTLS func(ctx context.Context, network, addr string) (net.Conn, error)
+
+	// 根据代理类型选择合适的 TLS 指纹 Dialer
+	if proxyURL == nil {
+		// 直连：使用 TLSFingerprintDialer（带显式 TCP 建连超时）
+		slog.Debug("tls_fingerprint_transport_direct")
+		dialer := tlsfingerprint.NewDialer(effectiveProfile, newUpstreamDialer().DialContext)
+		dialTLS = dialer.DialTLSContext
+	} else {
+		scheme := strings.ToLower(proxyURL.Scheme)
+		switch scheme {
+		case "socks5", "socks5h":
+			// SOCKS5 代理：使用 SOCKS5ProxyDialer
+			slog.Debug("tls_fingerprint_transport_socks5", "proxy", proxyURL.Host)
+			socks5Dialer := tlsfingerprint.NewSOCKS5ProxyDialer(effectiveProfile, proxyURL)
+			dialTLS = socks5Dialer.DialTLSContext
+		case "https":
+			// HTTPS 代理：使用 HTTPSProxyDialer（外层 TLS + CONNECT + 内层 utls 握手，不再降级到 stdlib TLS）
+			slog.Debug("tls_fingerprint_transport_https_connect", "proxy", proxyURL.Host)
+			httpsDialer := tlsfingerprint.NewHTTPSProxyDialer(effectiveProfile, proxyURL)
+			dialTLS = httpsDialer.DialTLSContext
+		case "http":
+			// HTTP 代理：使用 HTTPProxyDialer（CONNECT 隧道 + utls 握手）
+			slog.Debug("tls_fingerprint_transport_http_connect", "proxy", proxyURL.Host)
+			httpDialer := tlsfingerprint.NewHTTPProxyDialer(effectiveProfile, proxyURL)
+			dialTLS = httpDialer.DialTLSContext
+		default:
+			// 未知代理类型，回退到普通代理配置（无 TLS 指纹）
+			slog.Debug("tls_fingerprint_transport_unknown_scheme_fallback", "scheme", scheme)
+			transport := &http.Transport{
+				DialContext:           newUpstreamDialer().DialContext,
+				TLSHandshakeTimeout:   defaultUpstreamTLSHandshakeTimeout,
+				MaxIdleConns:          settings.maxIdleConns,
+				MaxIdleConnsPerHost:   settings.maxIdleConnsPerHost,
+				MaxConnsPerHost:       settings.maxConnsPerHost,
+				IdleConnTimeout:       settings.idleConnTimeout,
+				ResponseHeaderTimeout: settings.responseHeaderTimeout,
+				ForceAttemptHTTP2:     false,
+			}
+			if err := proxyutil.ConfigureTransportProxy(transport, proxyURL); err != nil {
+				return nil, err
+			}
+			return transport, nil
+		}
+	}
+
+	if !forceHTTP1 && effectiveProfile != nil && effectiveProfile.SupportsHTTP2() {
+		readIdleTimeout := longStreamHTTP2ReadIdleTimeout
+		pingTimeout := longStreamHTTP2PingTimeout
+		if protocolMode == upstreamProtocolModeOpenAIH2 {
+			readIdleTimeout = openAIHTTP2ReadIdleTimeout
+			pingTimeout = openAIHTTP2PingTimeout
+		}
+		return &http2.Transport{
+			DialTLSContext: func(ctx context.Context, network, addr string, _ *tls.Config) (net.Conn, error) {
+				return dialTLS(ctx, network, addr)
+			},
+			IdleConnTimeout: settings.idleConnTimeout,
+			ReadIdleTimeout: readIdleTimeout,
+			PingTimeout:     pingTimeout,
+		}, nil
+	}
+
+	return &http.Transport{
 		MaxIdleConns:          settings.maxIdleConns,
 		MaxIdleConnsPerHost:   settings.maxIdleConnsPerHost,
 		MaxConnsPerHost:       settings.maxConnsPerHost,
@@ -1781,41 +1982,8 @@ func buildUpstreamTransportWithTLSFingerprint(settings poolSettings, proxyURL *u
 		ResponseHeaderTimeout: settings.responseHeaderTimeout,
 		// 禁用默认的 TLS，我们使用自定义的 DialTLSContext
 		ForceAttemptHTTP2: false,
-	}
-
-	// 根据代理类型选择合适的 TLS 指纹 Dialer
-	if proxyURL == nil {
-		// 直连：使用 TLSFingerprintDialer
-		slog.Debug("tls_fingerprint_transport_direct")
-		dialer := tlsfingerprint.NewDialer(profile, nil)
-		transport.DialTLSContext = dialer.DialTLSContext
-	} else {
-		scheme := strings.ToLower(proxyURL.Scheme)
-		switch scheme {
-		case "socks5", "socks5h":
-			// SOCKS5 代理：使用 SOCKS5ProxyDialer
-			slog.Debug("tls_fingerprint_transport_socks5", "proxy", proxyURL.Host)
-			socks5Dialer := tlsfingerprint.NewSOCKS5ProxyDialer(profile, proxyURL)
-			transport.DialTLSContext = socks5Dialer.DialTLSContext
-		case "https":
-			// The fingerprint dialer emits a plaintext CONNECT preface and cannot
-			// establish TLS to an HTTPS proxy. Keep proxy routing via net/http.
-			return buildUpstreamTransport(settings, proxyURL, upstreamProtocolModeDefault)
-		case "http":
-			// HTTP/HTTPS 代理：使用 HTTPProxyDialer（CONNECT 隧道）
-			slog.Debug("tls_fingerprint_transport_http_connect", "proxy", proxyURL.Host)
-			httpDialer := tlsfingerprint.NewHTTPProxyDialer(profile, proxyURL)
-			transport.DialTLSContext = httpDialer.DialTLSContext
-		default:
-			// 未知代理类型，回退到普通代理配置（无 TLS 指纹）
-			slog.Debug("tls_fingerprint_transport_unknown_scheme_fallback", "scheme", scheme)
-			if err := proxyutil.ConfigureTransportProxy(transport, proxyURL); err != nil {
-				return nil, err
-			}
-		}
-	}
-
-	return transport, nil
+		DialTLSContext:    dialTLS,
+	}, nil
 }
 
 // trackedBody 带跟踪功能的响应体包装器

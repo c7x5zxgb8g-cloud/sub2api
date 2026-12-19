@@ -4,6 +4,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/schema/mixins"
 
 	"entgo.io/ent"
+	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema"
 	"entgo.io/ent/schema/edge"
@@ -68,6 +69,33 @@ func (Proxy) Fields() []ent.Field {
 		field.Int("expiry_warn_days").
 			Default(7).
 			Comment("Days before expiry to flag as expiring-soon (per proxy)."),
+		field.String("asn").
+			MaxLen(32).
+			Optional().
+			Nillable().
+			Comment("Autonomous System Number (e.g. AS15169) for subnet/ASN isolation."),
+		field.String("subnet_cidr").
+			MaxLen(64).
+			Optional().
+			Nillable().
+			Comment("Proxy egress subnet CIDR for anti-correlation isolation."),
+		field.String("pool_role").
+			MaxLen(20).
+			Default("active").
+			Comment("Proxy pool role: active | standby_clean | quarantined."),
+		field.Int("max_accounts").
+			Default(1).
+			Comment("Maximum non-deleted accounts allowed to bind to this proxy (1 for strict 1:1 isolation)."),
+		field.Time("quarantined_until").
+			Optional().
+			Nillable().
+			SchemaType(map[string]string{dialect.Postgres: "timestamptz"}).
+			Comment("Quarantine expiration timestamp (NULL means not time-quarantined)."),
+		field.String("quarantine_reason").
+			Optional().
+			Nillable().
+			SchemaType(map[string]string{dialect.Postgres: "text"}).
+			Comment("Reason this proxy was quarantined."),
 	}
 }
 
@@ -96,5 +124,7 @@ func (Proxy) Indexes() []ent.Index {
 		index.Fields("mihomo_node_id").Unique().
 			StorageKey("idx_proxies_mihomo_node_id_active").
 			Annotations(entsql.IndexWhere("mihomo_node_id IS NOT NULL AND deleted_at IS NULL")),
+		index.Fields("asn", "subnet_cidr"),
+		index.Fields("pool_role", "status"),
 	}
 }
