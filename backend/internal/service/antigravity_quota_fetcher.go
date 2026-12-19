@@ -273,12 +273,6 @@ func resolveAntigravityFiveHourPriorityModels(spec *antigravity.ProtocolSpec) []
 	return priority
 }
 
-// buildAntigravityQuotaGroups turns a quota summary into display groups, each with its
-// windows ordered 5h then weekly. Returns nil when there is nothing to show.
-func buildAntigravityQuotaGroups(summary *antigravity.QuotaSummaryResponse) []*AntigravityQuotaGroup {
-	if summary == nil {
-		return nil
-
 // GetProxyURL 获取账户的代理 URL
 func (f *AntigravityQuotaFetcher) GetProxyURL(ctx context.Context, account *Account) string {
 	if account.RequireInitialProxy() {

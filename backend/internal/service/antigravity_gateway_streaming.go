@@ -2,7 +2,6 @@ package service
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,8 +16,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/gin-gonic/gin"
 )
-
-var malformedFunctionCallBytes = []byte("MALFORMED_FUNCTION_CALL")
 
 type antigravityStreamResult struct {
 	usage            *ClaudeUsage
