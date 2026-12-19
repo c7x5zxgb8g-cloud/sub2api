@@ -243,6 +243,7 @@ type OpenAIUsage struct {
 	CacheCreationInputTokens    int `json:"cache_creation_input_tokens,omitempty"`
 	CacheReadInputTokens        int `json:"cache_read_input_tokens,omitempty"`
 	ImageOutputTokens           int `json:"image_output_tokens,omitempty"`
+	ReasoningTokens             int `json:"reasoning_tokens,omitempty"`
 	CacheCreation5mTokens       int `json:"cache_creation_5m_tokens,omitempty"`
 	CacheCreation1hTokens       int `json:"cache_creation_1h_tokens,omitempty"`
 
@@ -563,6 +564,7 @@ type OpenAIGatewayService struct {
 	excelBPSRecoveryCancel  context.CancelFunc
 	excelBPSRecoveryDone    chan struct{}
 	excelBPSRecoveryStopped bool
+	gptDegradationService   *GPTDegradationService
 
 	excelBPSWarmMu         sync.Mutex
 	excelBPSWarmCancel     context.CancelFunc

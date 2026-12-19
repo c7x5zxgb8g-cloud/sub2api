@@ -1102,6 +1102,8 @@ var ProviderSet = wire.NewSet(
 	NewSafetyPromptStore,
 	wire.Struct(new(OpenAIGatewayDependencies), "*"),
 	ProvideCodexHarvestService,
+	ProvideGPTDegradationProbeExecutor,
+	ProvideGPTDegradationService,
 	ProvideImageStorageSettingService,
 	ProvideImageTaskService,
 	ProvideBatchImageModelPricingResolver,
@@ -1594,6 +1596,32 @@ func ProvideGatewayService(
 	svc.SetBucketRPMCache(bucketRPMCache)
 	svc.SetAntigravityImageConcurrencyCache(antigravityImageConcurrency)
 	return svc
+}
+
+// ProvideGPTDegradationProbeExecutor wires the ChatGPT OAuth Codex reasoning
+// probe executor routed exclusively through HTTPUpstream.DoWithTLS.
+func ProvideGPTDegradationProbeExecutor(
+	tokenProvider *OpenAITokenProvider,
+	httpUpstream HTTPUpstream,
+	tlsFPProfileService *TLSFingerprintProfileService,
+) GPTDegradationProbeExecutor {
+	return NewOpenAICodexDegradationProbeExecutor(tokenProvider, httpUpstream, tlsFPProfileService)
+}
+
+// ProvideGPTDegradationService wires the GPT OAuth degradation detection and
+// one-way Ultrafast group migration service with live SettingService config.
+func ProvideGPTDegradationService(
+	accountRepo AccountRepository,
+	migrationRepo GPTDegradationMigrationRepo,
+	groupRepo GroupRepository,
+	probeExecutor GPTDegradationProbeExecutor,
+	settingService *SettingService,
+) *GPTDegradationService {
+	var cfgProvider GPTDegradationConfigProvider
+	if settingService != nil {
+		cfgProvider = settingService.GetGPTDegradationConfig
+	}
+	return NewGPTDegradationService(accountRepo, migrationRepo, groupRepo, probeExecutor, cfgProvider)
 }
 
 // ProvideAntigravityGatewayService wires optional PR-3/PR-4/PR-5 dependencies

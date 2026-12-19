@@ -21,6 +21,7 @@ type AdminHandlers struct {
 	OAuth                  *admin.OAuthHandler
 	OpenAIOAuth            *admin.OpenAIOAuthHandler
 	OpenAIOAuthReauth      *admin.OpenAIOAuthReauthHandler
+	GPTDegradation         *admin.GPTDegradationHandler
 	GeminiOAuth            *admin.GeminiOAuthHandler
 	AntigravityOAuth       *admin.AntigravityOAuthHandler
 	GrokOAuth              *admin.GrokOAuthHandler

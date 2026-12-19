@@ -118,6 +118,7 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 		nil, // cyberModeration
 		nil, // modelCooldownCache
 		nil, // antigravityQuotaSync
+		nil, // gptDegradation
 		nil, // poolMetricsCollector
 		nil, // credentialEncryptor
 	)

@@ -1,6 +1,6 @@
 package main
 
-//go:generate go run github.com/google/wire/cmd/wire
+//go:generate go run -mod=mod github.com/google/wire/cmd/wire
 
 import (
 	"context"
@@ -293,6 +293,9 @@ func runMainServer() {
 				log.Printf("Antigravity quota sync initial enrollment warning: %v", err)
 			}
 		}()
+	}
+	if app.GPTDegradation != nil {
+		app.GPTDegradation.Start(context.Background())
 	}
 	if app.PoolMetricsCollector != nil {
 		app.PoolMetricsCollector.Start(context.Background())

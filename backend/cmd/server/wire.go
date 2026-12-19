@@ -38,6 +38,7 @@ type Application struct {
 	PluginManager        *service.PluginManager
 	AccountFSM           *service.AccountFSMService
 	AntigravityQuotaSync *service.AntigravityQuotaSyncService
+	GPTDegradation       *service.GPTDegradationService
 	Cleanup              func()
 }
 
@@ -70,7 +71,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 		provideCleanup,
 
 		// Application struct
-		wire.Struct(new(Application), "Server", "MetricsServer", "PoolMetricsCollector", "PromptAudit", "PluginManager", "Lifecycle", "AccountFSM", "AntigravityQuotaSync", "Cleanup"),
+		wire.Struct(new(Application), "Server", "MetricsServer", "PoolMetricsCollector", "PromptAudit", "PluginManager", "Lifecycle", "AccountFSM", "AntigravityQuotaSync", "GPTDegradation", "Cleanup"),
 	)
 	return nil, nil
 }
@@ -159,6 +160,7 @@ func provideCleanup(
 	cyberModeration *service.ContentModerationService,
 	modelCooldownCache *repository.ModelCooldownCacheRepo,
 	antigravityQuotaSync *service.AntigravityQuotaSyncService,
+	gptDegradation *service.GPTDegradationService,
 	poolMetricsCollector *server.PoolMetricsCollector,
 	credentialEncryptor *crypto.EnvelopeEncryptor,
 ) func() {
@@ -528,6 +530,12 @@ func provideCleanup(
 			{"AntigravityQuotaSyncService", func() error {
 				if antigravityQuotaSync != nil {
 					antigravityQuotaSync.Stop()
+				}
+				return nil
+			}},
+			{"GPTDegradationService", func() error {
+				if gptDegradation != nil {
+					gptDegradation.Stop()
 				}
 				return nil
 			}},
