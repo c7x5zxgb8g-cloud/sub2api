@@ -298,6 +298,24 @@ func init() {
 	accountDescSessionWindowStatus := accountFields[26].Descriptor()
 	// account.SessionWindowStatusValidator is a validator for the "session_window_status" field. It is called by the builders before save.
 	account.SessionWindowStatusValidator = accountDescSessionWindowStatus.Validators[0].(func(string) error)
+	// accountDescLifecycleState is the schema descriptor for lifecycle_state field.
+	accountDescLifecycleState := accountFields[29].Descriptor()
+	// account.DefaultLifecycleState holds the default value on creation for the lifecycle_state field.
+	account.DefaultLifecycleState = accountDescLifecycleState.Default.(string)
+	// account.LifecycleStateValidator is a validator for the "lifecycle_state" field. It is called by the builders before save.
+	account.LifecycleStateValidator = accountDescLifecycleState.Validators[0].(func(string) error)
+	// accountDescHealthScore is the schema descriptor for health_score field.
+	accountDescHealthScore := accountFields[30].Descriptor()
+	// account.DefaultHealthScore holds the default value on creation for the health_score field.
+	account.DefaultHealthScore = accountDescHealthScore.Default.(int)
+	// accountDescConsecutiveFailures is the schema descriptor for consecutive_failures field.
+	accountDescConsecutiveFailures := accountFields[31].Descriptor()
+	// account.DefaultConsecutiveFailures holds the default value on creation for the consecutive_failures field.
+	account.DefaultConsecutiveFailures = accountDescConsecutiveFailures.Default.(int)
+	// accountDescStateChangedAt is the schema descriptor for state_changed_at field.
+	accountDescStateChangedAt := accountFields[32].Descriptor()
+	// account.DefaultStateChangedAt holds the default value on creation for the state_changed_at field.
+	account.DefaultStateChangedAt = accountDescStateChangedAt.Default.(func() time.Time)
 	accountgroupFields := schema.AccountGroup{}.Fields()
 	_ = accountgroupFields
 	// accountgroupDescPriority is the schema descriptor for priority field.

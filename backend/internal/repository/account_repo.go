@@ -61,6 +61,8 @@ type accountRepository struct {
 	oauth429RoutingModel *atomic.Pointer[string]
 }
 
+var _ service.AccountLifecycleRepository = (*accountRepository)(nil)
+
 var schedulerNeutralExtraKeyPrefixes = []string{
 	"codex_primary_",
 	"codex_secondary_",
@@ -260,6 +262,24 @@ func createAccountRecord(ctx context.Context, client *dbent.Client, account *ser
 	if account.ParentAccountID != nil {
 		builder.SetParentAccountID(*account.ParentAccountID)
 	}
+	if state := strings.TrimSpace(account.LifecycleState); state != "" {
+		builder.SetLifecycleState(state)
+	}
+	if account.HealthScore > 0 {
+		builder.SetHealthScore(account.HealthScore)
+	}
+	if account.ConsecutiveFailures > 0 {
+		builder.SetConsecutiveFailures(account.ConsecutiveFailures)
+	}
+	if !account.StateChangedAt.IsZero() {
+		builder.SetStateChangedAt(account.StateChangedAt)
+	}
+	if account.WarmupUntil != nil {
+		builder.SetWarmupUntil(*account.WarmupUntil)
+	}
+	if account.QuarantineReason != "" {
+		builder.SetQuarantineReason(account.QuarantineReason)
+	}
 
 	created, err := builder.Save(ctx)
 	if err != nil {
@@ -335,6 +355,12 @@ func createAccountRecord(ctx context.Context, client *dbent.Client, account *ser
 	account.ID = created.ID
 	account.CreatedAt = created.CreatedAt
 	account.UpdatedAt = created.UpdatedAt
+	account.LifecycleState = created.LifecycleState
+	account.HealthScore = created.HealthScore
+	account.ConsecutiveFailures = created.ConsecutiveFailures
+	account.StateChangedAt = created.StateChangedAt
+	account.WarmupUntil = created.WarmupUntil
+	account.QuarantineReason = derefString(created.QuarantineReason)
 	return nil
 }
 
@@ -821,6 +847,40 @@ func (r *accountRepository) updateLockedAccount(
 	}
 	builder.SetQuotaDimension(dbaccount.QuotaDimension(account.QuotaDimensionOrDefault()))
 	builder.SetNillableParentAccountID(account.ParentAccountID)
+	if state := strings.TrimSpace(account.LifecycleState); state != "" {
+		builder.SetLifecycleState(state)
+		builder.SetHealthScore(account.HealthScore)
+		builder.SetConsecutiveFailures(account.ConsecutiveFailures)
+		if !account.StateChangedAt.IsZero() {
+			builder.SetStateChangedAt(account.StateChangedAt)
+		}
+		if account.WarmupUntil != nil {
+			builder.SetWarmupUntil(*account.WarmupUntil)
+		} else {
+			builder.ClearWarmupUntil()
+		}
+		if account.QuarantineReason != "" {
+			builder.SetQuarantineReason(account.QuarantineReason)
+		} else {
+			builder.ClearQuarantineReason()
+		}
+	} else {
+		if account.HealthScore > 0 {
+			builder.SetHealthScore(account.HealthScore)
+		}
+		if account.ConsecutiveFailures > 0 {
+			builder.SetConsecutiveFailures(account.ConsecutiveFailures)
+		}
+		if !account.StateChangedAt.IsZero() {
+			builder.SetStateChangedAt(account.StateChangedAt)
+		}
+		if account.WarmupUntil != nil {
+			builder.SetWarmupUntil(*account.WarmupUntil)
+		}
+		if account.QuarantineReason != "" {
+			builder.SetQuarantineReason(account.QuarantineReason)
+		}
+	}
 
 	return builder.Save(ctx)
 }
@@ -2751,6 +2811,14 @@ func (r *accountRepository) ListSchedulableAccountLoads(ctx context.Context) ([]
 	return loads, nil
 }
 
+func schedulableLifecyclePredicate() dbpredicate.Account {
+	return dbaccount.LifecycleStateIn(
+		service.AccountLifecycleActive,
+		service.AccountLifecycleWarmup,
+		service.AccountLifecycleSuspect,
+	)
+}
+
 func (r *accountRepository) schedulableAccountsQuery(now time.Time) *dbent.AccountQuery {
 	return r.client.Account.Query().
 		Where(
@@ -2758,6 +2826,7 @@ func (r *accountRepository) schedulableAccountsQuery(now time.Time) *dbent.Accou
 			dbaccount.SchedulableEQ(true),
 			dbaccount.TypeNEQ(service.AccountTypeGateway),
 			dbaccount.PlatformNEQ(service.PlatformGateway),
+			schedulableLifecyclePredicate(),
 			tempUnschedulablePredicate(),
 			notExpiredPredicate(now),
 			dbaccount.Or(dbaccount.OverloadUntilIsNil(), dbaccount.OverloadUntilLTE(now)),
@@ -2817,6 +2886,7 @@ func (r *accountRepository) ListSchedulableCapacityByGroupIDs(ctx context.Contex
 			AND a.status = $2
 			AND a.schedulable = TRUE
 			AND a.type <> 'gateway' AND a.platform <> 'gateway'
+			AND a.lifecycle_state IN ('active', 'warmup', 'suspect')
 			AND (a.temp_unschedulable_until IS NULL OR a.temp_unschedulable_until <= $3)
 			AND (a.expires_at IS NULL OR a.expires_at > $3 OR a.auto_pause_on_expired = FALSE)
 			AND (a.overload_until IS NULL OR a.overload_until <= $3)
@@ -2867,6 +2937,7 @@ func (r *accountRepository) ListSchedulableByPlatform(ctx context.Context, platf
 			dbaccount.SchedulableEQ(true),
 			dbaccount.TypeNEQ(service.AccountTypeGateway),
 			dbaccount.PlatformNEQ(service.PlatformGateway),
+			schedulableLifecyclePredicate(),
 			tempUnschedulablePredicate(),
 			notExpiredPredicate(now),
 			dbaccount.Or(dbaccount.OverloadUntilIsNil(), dbaccount.OverloadUntilLTE(now)),
@@ -2903,6 +2974,7 @@ func (r *accountRepository) ListSchedulableByPlatforms(ctx context.Context, plat
 			dbaccount.SchedulableEQ(true),
 			dbaccount.TypeNEQ(service.AccountTypeGateway),
 			dbaccount.PlatformNEQ(service.PlatformGateway),
+			schedulableLifecyclePredicate(),
 			tempUnschedulablePredicate(),
 			notExpiredPredicate(now),
 			dbaccount.Or(dbaccount.OverloadUntilIsNil(), dbaccount.OverloadUntilLTE(now)),
@@ -2925,6 +2997,7 @@ func (r *accountRepository) ListSchedulableUngroupedByPlatform(ctx context.Conte
 			dbaccount.SchedulableEQ(true),
 			dbaccount.TypeNEQ(service.AccountTypeGateway),
 			dbaccount.PlatformNEQ(service.PlatformGateway),
+			schedulableLifecyclePredicate(),
 			dbaccount.Not(dbaccount.HasAccountGroups()),
 			tempUnschedulablePredicate(),
 			notExpiredPredicate(now),
@@ -2951,6 +3024,7 @@ func (r *accountRepository) ListSchedulableUngroupedByPlatforms(ctx context.Cont
 			dbaccount.SchedulableEQ(true),
 			dbaccount.TypeNEQ(service.AccountTypeGateway),
 			dbaccount.PlatformNEQ(service.PlatformGateway),
+			schedulableLifecyclePredicate(),
 			dbaccount.Not(dbaccount.HasAccountGroups()),
 			tempUnschedulablePredicate(),
 			notExpiredPredicate(now),
@@ -3576,6 +3650,129 @@ func (r *accountRepository) AutoPauseExpiredAccounts(ctx context.Context, now ti
 		}
 	}
 	return int64(len(accountIDs)), nil
+}
+
+// UpdateLifecycleState atomically updates lifecycle FSM and health columns for a
+// single non-deleted account and publishes a scheduler outbox change event.
+func (r *accountRepository) UpdateLifecycleState(ctx context.Context, accountID int64, update service.AccountLifecycleUpdate) error {
+	if scoped := r.accountTransactionScope(ctx); scoped != r {
+		return scoped.UpdateLifecycleState(ctx, accountID, update)
+	}
+
+	builder := r.client.Account.Update().Where(dbaccount.IDEQ(accountID))
+	hasChanges := false
+
+	if state := strings.TrimSpace(update.LifecycleState); state != "" {
+		builder.SetLifecycleState(state)
+		if update.StateChangedAt != nil {
+			builder.SetStateChangedAt(*update.StateChangedAt)
+		} else {
+			builder.SetStateChangedAt(time.Now())
+		}
+		hasChanges = true
+	} else if update.StateChangedAt != nil {
+		builder.SetStateChangedAt(*update.StateChangedAt)
+		hasChanges = true
+	}
+
+	if update.HealthScore != nil {
+		builder.SetHealthScore(*update.HealthScore)
+		hasChanges = true
+	}
+	if update.ConsecutiveFailures != nil {
+		builder.SetConsecutiveFailures(*update.ConsecutiveFailures)
+		hasChanges = true
+	}
+	if update.ClearWarmupUntil {
+		builder.ClearWarmupUntil()
+		hasChanges = true
+	} else if update.WarmupUntil != nil {
+		builder.SetWarmupUntil(*update.WarmupUntil)
+		hasChanges = true
+	}
+	if update.ClearQuarantineReason {
+		builder.ClearQuarantineReason()
+		hasChanges = true
+	} else if update.QuarantineReason != nil {
+		builder.SetQuarantineReason(*update.QuarantineReason)
+		hasChanges = true
+	}
+	if update.Schedulable != nil {
+		builder.SetSchedulable(*update.Schedulable)
+		hasChanges = true
+	}
+
+	if !hasChanges {
+		return nil
+	}
+
+	affected, err := builder.Save(ctx)
+	if err != nil {
+		return translatePersistenceError(err, service.ErrAccountNotFound, nil)
+	}
+	if affected == 0 {
+		return service.ErrAccountNotFound
+	}
+	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountChanged, &accountID, nil, nil); err != nil {
+		logger.LegacyPrintf("repository.account", "[SchedulerOutbox] enqueue lifecycle state change failed: account=%d err=%v", accountID, err)
+	}
+	r.syncSchedulerAccountSnapshot(ctx, accountID)
+	return nil
+}
+
+// BulkQuarantineByProxyIDs moves all non-dead accounts bound to any of proxyIDs
+// into the quarantined lifecycle state with schedulable=FALSE and publishes a
+// bulk scheduler outbox event.
+func (r *accountRepository) BulkQuarantineByProxyIDs(ctx context.Context, proxyIDs []int64, reason string) ([]int64, error) {
+	if scoped := r.accountTransactionScope(ctx); scoped != r {
+		return scoped.BulkQuarantineByProxyIDs(ctx, proxyIDs, reason)
+	}
+	proxyIDs = uniquePositiveInt64s(proxyIDs)
+	if len(proxyIDs) == 0 {
+		return []int64{}, nil
+	}
+	if r.sql == nil {
+		return nil, errors.New("account repository SQL executor not configured")
+	}
+
+	rows, err := r.sql.QueryContext(ctx, `
+		UPDATE accounts
+		SET lifecycle_state = $1,
+			schedulable = FALSE,
+			quarantine_reason = $2,
+			state_changed_at = NOW(),
+			updated_at = NOW()
+		WHERE deleted_at IS NULL
+			AND proxy_id = ANY($3)
+			AND lifecycle_state <> $4
+		RETURNING id
+	`, service.AccountLifecycleQuarantined, strings.TrimSpace(reason), pq.Array(proxyIDs), service.AccountLifecycleDead)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		_ = rows.Close()
+	}()
+
+	accountIDs := make([]int64, 0)
+	for rows.Next() {
+		var accountID int64
+		if err := rows.Scan(&accountID); err != nil {
+			return nil, err
+		}
+		accountIDs = append(accountIDs, accountID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	if len(accountIDs) > 0 {
+		payload := map[string]any{"account_ids": accountIDs}
+		if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventAccountBulkChanged, nil, nil, payload); err != nil {
+			logger.LegacyPrintf("repository.account", "[SchedulerOutbox] enqueue bulk quarantine by proxy failed: err=%v", err)
+		}
+	}
+	return accountIDs, nil
 }
 
 func (r *accountRepository) UpdateExtra(ctx context.Context, id int64, updates map[string]any) error {
@@ -4244,6 +4441,7 @@ func (r *accountRepository) queryAccountsByGroup(ctx context.Context, groupID in
 		if !opts.ignoreTransientState {
 			now := time.Now()
 			preds = append(preds,
+				schedulableLifecyclePredicate(),
 				tempUnschedulablePredicate(),
 				notExpiredPredicate(now),
 				dbaccount.Or(dbaccount.OverloadUntilIsNil(), dbaccount.OverloadUntilLTE(now)),
@@ -4578,6 +4776,12 @@ func accountEntityToService(m *dbent.Account) *service.Account {
 		SessionWindowStatus:     derefString(m.SessionWindowStatus),
 		ParentAccountID:         m.ParentAccountID,
 		QuotaDimension:          string(m.QuotaDimension),
+		LifecycleState:          m.LifecycleState,
+		HealthScore:             m.HealthScore,
+		ConsecutiveFailures:     m.ConsecutiveFailures,
+		StateChangedAt:          m.StateChangedAt,
+		WarmupUntil:             m.WarmupUntil,
+		QuarantineReason:        derefString(m.QuarantineReason),
 	}
 }
 

@@ -209,7 +209,8 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	antigravityOAuthService := service.NewAntigravityOAuthService(proxyRepository, httpUpstream, tlsFingerprintProfileService, antigravityPrivacyService, configConfig)
 	antigravityTokenProvider := service.ProvideAntigravityTokenProvider(accountRepository, geminiTokenCache, antigravityOAuthService, oAuthRefreshAPI, tempUnschedCache)
 	internal500CounterCache := repository.NewInternal500CounterCache(redisClient)
-	antigravityGatewayService := service.ProvideAntigravityGatewayService(accountRepository, gatewayCache, schedulerSnapshotService, antigravityTokenProvider, rateLimitService, httpUpstream, settingService, internal500CounterCache, tlsFingerprintProfileService)
+	compiledHeaderFilter := service.ProvideResponseHeaderFilter(configConfig)
+	antigravityGatewayService := service.ProvideAntigravityGatewayService(accountRepository, gatewayCache, schedulerSnapshotService, antigravityTokenProvider, rateLimitService, httpUpstream, settingService, internal500CounterCache, tlsFingerprintProfileService, compiledHeaderFilter)
 	pluginRepository := repository.NewPluginRepository(db)
 	pluginHostInfo := providePluginHostInfo(buildInfo)
 	pluginKVStore := repository.NewPluginKVStore(redisClient)
@@ -461,6 +462,12 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	lifecycle := server.ProvideLifecycle(configConfig, db, redisClient, schedulerSnapshotService)
 	engine := server.ProvideRouter(configConfig, handlers, jwtAuthMiddleware, optionalJWTAuthMiddleware, adminAuthMiddleware, apiKeyAuthMiddleware, auditLogMiddleware, stepUpAuthMiddleware, apiKeyService, subscriptionService, opsService, settingService, compositeRouteResolver, redisClient, lifecycle)
 	httpServer := server.ProvideHTTPServer(configConfig, engine, lifecycle)
+	accountLifecycleRepository := repository.ProvideAccountLifecycleRepository(accountRepository)
+	asnBanWindowStore := repository.NewASNBanWindowStore(redisClient)
+	asnProxyQuarantineRepo := repository.ProvideASNProxyQuarantineRepo(proxyRepository)
+	asnAccountQuarantineRepo := repository.ProvideASNAccountQuarantineRepo(accountLifecycleRepository)
+	proxyASNCircuitBreaker := service.ProvideProxyASNCircuitBreaker(asnBanWindowStore, asnProxyQuarantineRepo, asnAccountQuarantineRepo, upstreamClientEvictor)
+	accountFSMService := service.ProvideAccountFSMService(accountRepository, accountLifecycleRepository, proxyRepository, proxyASNCircuitBreaker, upstreamClientEvictor)
 	autoCreditEmailOutboxRepository, err := repository.ProvideAutoCreditEmailOutboxRepository(configConfig)
 	if err != nil {
 		return nil, err
@@ -493,6 +500,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 		PromptAudit:   promptService,
 		PluginManager: pluginManager,
 		Lifecycle:     lifecycle,
+		AccountFSM:    accountFSMService,
 		Cleanup:       v,
 	}
 	return application, nil
@@ -505,6 +513,7 @@ type Application struct {
 	Server        *http.Server
 	PromptAudit   *securityaudit.PromptService
 	PluginManager *service.PluginManager
+	AccountFSM    *service.AccountFSMService
 	Cleanup       func()
 }
 

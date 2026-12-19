@@ -91,6 +91,8 @@ var ProviderSet = wire.NewSet(
 	NewCompositeModelRouteRepository,
 	NewAccountRepository,
 	ProvideAccountPerformanceRepository,
+	ProvideAccountLifecycleRepository,
+	ProvideASNAccountQuarantineRepo,
 	NewAdminAccountRepository,
 	NewAccountOpsRepository,
 	NewOpenAIOAuthReauthRepository,
@@ -105,6 +107,8 @@ var ProviderSet = wire.NewSet(
 	NewControlledExperimentRepository,
 	NewProxyRepository,
 	ProvideProxyIsolationRepository,
+	ProvideASNProxyQuarantineRepo,
+	NewASNBanWindowStore,
 	NewRedeemCodeRepository,
 	NewPromoCodeRepository,
 	NewAnnouncementRepository,
@@ -292,6 +296,33 @@ func ProvideUpstreamClientEvictor(u service.HTTPUpstream) service.UpstreamClient
 func ProvideProxyIsolationRepository(r service.ProxyRepository) service.ProxyIsolationRepository {
 	if iso, ok := r.(service.ProxyIsolationRepository); ok {
 		return iso
+	}
+	return nil
+}
+
+// ProvideASNProxyQuarantineRepo exposes ASN/subnet proxy quarantine operations
+// from the concrete ProxyRepository implementation without expanding ProxyRepository.
+func ProvideASNProxyQuarantineRepo(r service.ProxyRepository) service.ASNProxyQuarantineRepo {
+	if repo, ok := r.(service.ASNProxyQuarantineRepo); ok {
+		return repo
+	}
+	return nil
+}
+
+// ProvideAccountLifecycleRepository exposes 6-state account lifecycle FSM persistence
+// from the concrete AccountRepository implementation without expanding AccountRepository.
+func ProvideAccountLifecycleRepository(r service.AccountRepository) service.AccountLifecycleRepository {
+	if repo, ok := r.(service.AccountLifecycleRepository); ok {
+		return repo
+	}
+	return nil
+}
+
+// ProvideASNAccountQuarantineRepo exposes bulk account quarantine by proxy IDs
+// from the concrete AccountLifecycleRepository implementation.
+func ProvideASNAccountQuarantineRepo(r service.AccountLifecycleRepository) service.ASNAccountQuarantineRepo {
+	if repo, ok := r.(service.ASNAccountQuarantineRepo); ok {
+		return repo
 	}
 	return nil
 }
