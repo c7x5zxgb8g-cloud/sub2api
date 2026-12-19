@@ -16,6 +16,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	"github.com/Wei-Shaw/sub2api/internal/handler/admin"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/crypto"
 	"github.com/Wei-Shaw/sub2api/internal/qqbot"
 	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
@@ -31,6 +32,8 @@ import (
 type Application struct {
 	Lifecycle            *server.Lifecycle
 	Server               *http.Server
+	MetricsServer        *server.InternalMetricsServer
+	PoolMetricsCollector *server.PoolMetricsCollector
 	PromptAudit          *securityaudit.PromptService
 	PluginManager        *service.PluginManager
 	AccountFSM           *service.AccountFSMService
@@ -67,7 +70,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 		provideCleanup,
 
 		// Application struct
-		wire.Struct(new(Application), "Server", "PromptAudit", "PluginManager", "Lifecycle", "AccountFSM", "AntigravityQuotaSync", "Cleanup"),
+		wire.Struct(new(Application), "Server", "MetricsServer", "PoolMetricsCollector", "PromptAudit", "PluginManager", "Lifecycle", "AccountFSM", "AntigravityQuotaSync", "Cleanup"),
 	)
 	return nil, nil
 }
@@ -156,6 +159,8 @@ func provideCleanup(
 	cyberModeration *service.ContentModerationService,
 	modelCooldownCache *repository.ModelCooldownCacheRepo,
 	antigravityQuotaSync *service.AntigravityQuotaSyncService,
+	poolMetricsCollector *server.PoolMetricsCollector,
+	credentialEncryptor *crypto.EnvelopeEncryptor,
 ) func() {
 	if openAIGateway != nil {
 		openAIGateway.StartBPSWarmPool()
@@ -526,6 +531,12 @@ func provideCleanup(
 				}
 				return nil
 			}},
+			{"PoolMetricsCollector", func() error {
+				if poolMetricsCollector != nil {
+					poolMetricsCollector.Stop()
+				}
+				return nil
+			}},
 		}
 
 		infraSteps := []cleanupStep{
@@ -540,6 +551,12 @@ func provideCleanup(
 					return nil
 				}
 				return entClient.Close()
+			}},
+			{"CredentialEnvelopeEncryptor", func() error {
+				if credentialEncryptor == nil {
+					return nil
+				}
+				return credentialEncryptor.Close()
 			}},
 		}
 

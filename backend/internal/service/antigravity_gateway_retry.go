@@ -43,6 +43,36 @@ type antigravityRetryLoopParams struct {
 	sessionHash     string // 用于模型级限流时清除粘性会话
 }
 
+func resolveUpstreamModelBucket(requestedModel string) string {
+	trimmed := strings.TrimSpace(requestedModel)
+	if trimmed == "" {
+		return "unknown"
+	}
+	if bucket := AntigravityModelFamilyBucket(trimmed); bucket != "" {
+		return bucket
+	}
+	return "other"
+}
+
+func (s *AntigravityGatewayService) doAntigravityUpstreamObserved(
+	p antigravityRetryLoopParams,
+	req *http.Request,
+	caller string,
+) (*http.Response, error) {
+	start := time.Now()
+	resp, err := s.doAntigravityUpstream(p.httpUpstream, req, p.account, p.proxyURL, caller)
+	statusCode := 0
+	if err == nil && resp != nil {
+		statusCode = resp.StatusCode
+	}
+	platform := PlatformAntigravity
+	if p.account != nil && strings.TrimSpace(p.account.Platform) != "" {
+		platform = p.account.Platform
+	}
+	NotifyUpstreamRequestDuration(platform, resolveUpstreamModelBucket(p.requestedModel), statusCode, time.Since(start))
+	return resp, err
+}
+
 // antigravityRetryLoopResult 重试循环的结果
 type antigravityRetryLoopResult struct {
 	resp *http.Response
@@ -347,7 +377,7 @@ func (s *AntigravityGatewayService) handleSmartRetry(p antigravityRetryLoopParam
 				}
 			}
 
-			retryResp, retryErr := s.doAntigravityUpstream(p.httpUpstream, retryReq, p.account, p.proxyURL, "gateway_smart_retry")
+			retryResp, retryErr := s.doAntigravityUpstreamObserved(p, retryReq, "gateway_smart_retry")
 			s.rateLimitService.observeQualityResponse(retryReq.Context(), p.account, retryResp, retryErr)
 			if errors.Is(retryErr, ErrDirectEgressBlocked) {
 				return &smartRetryResult{action: smartRetryActionBreakWithResp, err: retryErr}
@@ -590,7 +620,7 @@ func (s *AntigravityGatewayService) handleSingleAccountRetryInPlace(
 			break
 		}
 
-		retryResp, retryErr := s.doAntigravityUpstream(p.httpUpstream, retryReq, p.account, p.proxyURL, "gateway_single_account_retry")
+		retryResp, retryErr := s.doAntigravityUpstreamObserved(p, retryReq, "gateway_single_account_retry")
 		s.rateLimitService.observeQualityResponse(retryReq.Context(), p.account, retryResp, retryErr)
 		if errors.Is(retryErr, ErrDirectEgressBlocked) {
 			return &smartRetryResult{action: smartRetryActionBreakWithResp, err: retryErr}
@@ -743,7 +773,7 @@ urlFallbackLoop:
 			if err := checkAPIKeyLongContextBeforeForward(p.ctx, p.c, nil, p.body, extractOpenAICodexTicketModel(p.body)); err != nil {
 				return nil, err
 			}
-			resp, err = s.doAntigravityUpstream(p.httpUpstream, upstreamReq, p.account, p.proxyURL, "gateway_forward")
+			resp, err = s.doAntigravityUpstreamObserved(p, upstreamReq, "gateway_forward")
 			s.rateLimitService.observeQualityResponse(upstreamReq.Context(), p.account, resp, err)
 			if err == nil && resp == nil {
 				err = errors.New("upstream returned nil response")
