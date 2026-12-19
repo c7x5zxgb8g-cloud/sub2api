@@ -153,6 +153,7 @@ func provideCleanup(
 	promptAudit *securityaudit.PromptService,
 	pluginManager *service.PluginManager,
 	cyberModeration *service.ContentModerationService,
+	modelCooldownCache *repository.ModelCooldownCacheRepo,
 ) func() {
 	if openAIGateway != nil {
 		openAIGateway.StartBPSWarmPool()
@@ -508,6 +509,12 @@ func provideCleanup(
 			{"OpenCodeGoUsageService", func() error {
 				if opencodeGoUsage != nil {
 					opencodeGoUsage.Stop()
+				}
+				return nil
+			}},
+			{"ModelCooldownCacheRepo", func() error {
+				if modelCooldownCache != nil {
+					return modelCooldownCache.Close()
 				}
 				return nil
 			}},

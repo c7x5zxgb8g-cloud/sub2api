@@ -1370,7 +1370,7 @@ func TestGatewayService_selectAccountWithMixedScheduling(t *testing.T) {
 					Extra: map[string]any{
 						"mixed_scheduling": true,
 						modelRateLimitsKey: map[string]any{
-							antigravityGeminiModelRateLimitKey: map[string]any{
+							AntigravityBucketGeminiPro: map[string]any{
 								"rate_limit_reset_at": resetAt,
 							},
 						},
@@ -1385,7 +1385,7 @@ func TestGatewayService_selectAccountWithMixedScheduling(t *testing.T) {
 					Extra: map[string]any{
 						"mixed_scheduling": true,
 						modelRateLimitsKey: map[string]any{
-							antigravityGeminiModelRateLimitKey: map[string]any{
+							AntigravityBucketGeminiPro: map[string]any{
 								"rate_limit_reset_at": resetAt,
 							},
 						},
@@ -1431,7 +1431,7 @@ func TestGatewayService_selectAccountWithMixedScheduling(t *testing.T) {
 					Extra: map[string]any{
 						"mixed_scheduling": true,
 						modelRateLimitsKey: map[string]any{
-							antigravityGeminiModelRateLimitKey: map[string]any{
+							AntigravityBucketGeminiPro: map[string]any{
 								"rate_limit_reset_at": resetAt,
 							},
 						},

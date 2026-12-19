@@ -618,6 +618,8 @@ func ProvideRateLimitService(
 	accountOps *AccountOpsService,
 	tempUnschedTriggerCounter TempUnschedTriggerCounter,
 	rdb *redis.Client,
+	accountFSM *AccountFSMService,
+	modelCooldownCache ModelCooldownCache,
 ) *RateLimitService {
 	svc := NewRateLimitService(accountRepo, usageRepo, cfg, geminiQuotaService, tempUnschedCache)
 	svc.accountOps = accountOps
@@ -637,6 +639,8 @@ func ProvideRateLimitService(
 	svc.SetSettingService(settingService)
 	svc.SetTokenCacheInvalidator(tokenCacheInvalidator)
 	svc.SetOllamaCloudUsageProbeScheduler(ollamaCloudUsage)
+	svc.SetAccountFSMService(accountFSM)
+	svc.SetModelCooldownCache(modelCooldownCache)
 	return svc
 }
 
@@ -1085,7 +1089,7 @@ var ProviderSet = wire.NewSet(
 	ProvideBillingCacheService,
 	NewAnnouncementService,
 	ProvideAdminService,
-	NewGatewayService,
+	ProvideGatewayService,
 	ProvideOpenAIGatewayService,
 	NewSafetyPromptStore,
 	wire.Struct(new(OpenAIGatewayDependencies), "*"),
@@ -1510,7 +1514,74 @@ func ProvideAccountFSMService(
 	return NewAccountFSMService(accountRepo, lifecycleRepo, proxyRepo, asnBreaker, evictor)
 }
 
-// ProvideAntigravityGatewayService wires TLSFingerprintProfileService and responseHeaderFilter
+// ProvideGatewayService wires optional PR-4 ModelCooldownCache into GatewayService
+// while keeping NewGatewayService compatible with existing unit tests.
+func ProvideGatewayService(
+	accountRepo AccountRepository,
+	groupRepo GroupRepository,
+	usageLogRepo UsageLogRepository,
+	usageBillingRepo UsageBillingRepository,
+	userRepo UserRepository,
+	userSubRepo UserSubscriptionRepository,
+	userGroupRateRepo UserGroupRateRepository,
+	cache GatewayCache,
+	cfg *config.Config,
+	schedulerSnapshot *SchedulerSnapshotService,
+	concurrencyService *ConcurrencyService,
+	billingService *BillingService,
+	rateLimitService *RateLimitService,
+	billingCacheService *BillingCacheService,
+	identityService *IdentityService,
+	httpUpstream HTTPUpstream,
+	deferredService *DeferredService,
+	claudeTokenProvider *ClaudeTokenProvider,
+	sessionLimitCache SessionLimitCache,
+	rpmCache RPMCache,
+	digestStore *DigestSessionStore,
+	settingService *SettingService,
+	tlsFPProfileService *TLSFingerprintProfileService,
+	channelService *ChannelService,
+	resolver *ModelPricingResolver,
+	compositeResolver *CompositeRouteResolver,
+	balanceNotifyService *BalanceNotifyService,
+	userPlatformQuotaRepo UserPlatformQuotaRepository,
+	modelCooldownCache ModelCooldownCache,
+) *GatewayService {
+	svc := NewGatewayService(
+		accountRepo,
+		groupRepo,
+		usageLogRepo,
+		usageBillingRepo,
+		userRepo,
+		userSubRepo,
+		userGroupRateRepo,
+		cache,
+		cfg,
+		schedulerSnapshot,
+		concurrencyService,
+		billingService,
+		rateLimitService,
+		billingCacheService,
+		identityService,
+		httpUpstream,
+		deferredService,
+		claudeTokenProvider,
+		sessionLimitCache,
+		rpmCache,
+		digestStore,
+		settingService,
+		tlsFPProfileService,
+		channelService,
+		resolver,
+		compositeResolver,
+		balanceNotifyService,
+		userPlatformQuotaRepo,
+	)
+	svc.SetModelCooldownCache(modelCooldownCache)
+	return svc
+}
+
+// ProvideAntigravityGatewayService wires optional PR-3/PR-4 dependencies
 // into AntigravityGatewayService while keeping NewAntigravityGatewayService compatible with existing unit tests.
 func ProvideAntigravityGatewayService(
 	accountRepo AccountRepository,
@@ -1523,6 +1594,9 @@ func ProvideAntigravityGatewayService(
 	internal500Cache Internal500CounterCache,
 	tlsFPProfileService *TLSFingerprintProfileService,
 	responseHeaderFilter *responseheaders.CompiledHeaderFilter,
+	modelCooldownCache ModelCooldownCache,
+	thoughtSignatureCache ThoughtSignatureCache,
+	accountFSM *AccountFSMService,
 ) *AntigravityGatewayService {
 	svc := NewAntigravityGatewayService(
 		accountRepo,
@@ -1536,6 +1610,9 @@ func ProvideAntigravityGatewayService(
 	)
 	svc.SetTLSFingerprintProfileService(tlsFPProfileService)
 	svc.SetResponseHeaderFilter(responseHeaderFilter)
+	svc.SetModelCooldownCache(modelCooldownCache)
+	svc.SetThoughtSignatureCache(thoughtSignatureCache)
+	svc.SetAccountFSMService(accountFSM)
 	return svc
 }
 
