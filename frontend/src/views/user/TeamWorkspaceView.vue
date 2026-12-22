@@ -616,6 +616,17 @@
           :team-id="team.id"
         />
 
+        <TeamExclusivePoolTab
+          v-if="isAdminOrOwner && team.status === 'active' && activeTab === 'pool'"
+          id="team-workspace-panel-pool"
+          :key="team.id"
+          role="tabpanel"
+          aria-labelledby="team-workspace-tab-pool"
+          :team-id="team.id"
+          :team-name="team.name"
+          @pool-updated="loadAuxiliaryData"
+        />
+
         <TeamUsagePanel
           v-if="activeTab === 'usage'"
           id="team-workspace-panel-usage"
@@ -1711,6 +1722,7 @@ import TeamDepositCheck from '@/components/teams/TeamDepositCheck.vue'
 import { saveAs } from 'file-saver'
 import { ledgerCSV } from '@/utils/teamUsageCSV'
 import TeamActivityPanel from '@/components/teams/TeamActivityPanel.vue'
+import TeamExclusivePoolTab from '@/components/team/TeamExclusivePoolTab.vue'
 import TeamLoadError from '@/components/teams/TeamLoadError.vue'
 import TeamUsagePanel from '@/components/teams/TeamUsagePanel.vue'
 import UAvatar from '@/components/teams/Avatar.vue'
@@ -1797,7 +1809,7 @@ import {
 
 import type { ApiKeyVerificationFactors,ApiKeyVerificationPayload } from '@/api/teamKeyVerification'
 
-type WorkspaceTab = 'overview' | 'requests' | 'members' | 'keys' | 'usage' | 'billing' | 'activity' | 'settings'
+type WorkspaceTab = 'overview' | 'requests' | 'members' | 'keys' | 'usage' | 'billing' | 'activity' | 'pool' | 'settings'
 type FactorRef = InstanceType<typeof KeyFactorVerification> | null
 
 const { t } = useI18n()
@@ -1899,6 +1911,7 @@ const tabItems = computed(() => {
     items.push({ key: 'requests', label: t(isAdminOrOwner.value ? 'teams.access.tab' : 'teams.overview.myTab') + (taskCount.value ? ` (${taskCount.value})` : '') })
   }
   if (isAdminOrOwner.value) {
+    if (team.value?.status === 'active') items.push({ key: 'pool', label: '专属号池' })
     if (mayShowTeamAction(team.value, 'view_ledger')) items.push({ key: 'billing', label: t('teams.tabs.billing') })
     if (mayShowTeamAction(team.value, 'view_activity')) items.push({ key: 'activity', label: t('teams.activity.title') })
   }
@@ -1981,7 +1994,7 @@ async function loadAuxiliaryData(): Promise<void> {
   const seq = ++auxReqSeq
   const [factorsRes, groupsRes] = await Promise.allSettled([
     keysAPI.getVerificationFactors(),
-    userGroupsAPI.getAvailable(),
+    userGroupsAPI.getAvailable(teamId.value > 0 ? teamId.value : undefined),
   ])
   if (seq !== auxReqSeq) return
   if (factorsRes.status === 'fulfilled') {

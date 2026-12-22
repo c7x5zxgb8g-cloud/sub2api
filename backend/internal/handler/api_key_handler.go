@@ -352,7 +352,17 @@ func (h *APIKeyHandler) GetAvailableGroups(c *gin.Context) {
 		return
 	}
 
-	groups, err := h.apiKeyService.GetAvailableGroups(c.Request.Context(), subject.UserID)
+	ctx := c.Request.Context()
+	if rawTeamID := strings.TrimSpace(c.Query("team_id")); rawTeamID != "" {
+		teamID, err := strconv.ParseInt(rawTeamID, 10, 64)
+		if err != nil || teamID <= 0 {
+			response.BadRequest(c, "Invalid team_id")
+			return
+		}
+		ctx = service.WithTeamKeyContext(ctx, teamID)
+	}
+
+	groups, err := h.apiKeyService.GetAvailableGroups(ctx, subject.UserID)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

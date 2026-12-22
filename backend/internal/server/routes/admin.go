@@ -45,6 +45,10 @@ func RegisterAdminRoutes(
 		admin.GET("/users/:id/team-deposit-review", middleware.AdminOnly(), h.Team.PersonalTransferReview)
 		admin.POST("/users/:id/team-deposit-review", gin.HandlerFunc(stepUpAuth), middleware.AdminOnly(), h.Team.ChangePersonalTransferReview)
 	}
+	if h.Admin != nil && h.Admin.TeamExclusivePool != nil {
+		admin.GET("/teams/:id/exclusive-pool", middleware.AdminOnly(), h.Admin.TeamExclusivePool.Get)
+		admin.PUT("/teams/:id/exclusive-pool", middleware.AdminOnly(), h.Admin.TeamExclusivePool.Upsert)
+	}
 	if h.Subsite != nil {
 		admin.GET("/collaboration/settings", h.Subsite.Settings)
 		admin.PUT("/collaboration/settings", gin.HandlerFunc(stepUpAuth), h.Subsite.SaveSettings)

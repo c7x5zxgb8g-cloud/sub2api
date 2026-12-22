@@ -1,0 +1,2205 @@
+<template>
+  <section class="space-y-5" data-testid="team-panel-pool">
+    <!-- ==================== Pool Header & Status Card ==================== -->
+    <div class="surface-card overflow-hidden">
+      <div class="flex flex-wrap items-start justify-between gap-4 border-b border-default p-4 sm:px-5">
+        <div class="min-w-0 space-y-1.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="text-base font-semibold text-highlighted">
+              {{ teamName ? `${teamName} · 专属号池` : '团队专属号池' }}
+            </h2>
+            <UBadge :color="poolStatusColor(pool?.status)" variant="subtle" size="sm" data-testid="pool-status-badge">
+              {{ poolStatusLabel(pool?.status) }}
+            </UBadge>
+            <UBadge
+              v-if="pool?.exclusive_group_id"
+              color="info"
+              variant="outline"
+              size="sm"
+              data-testid="pool-group-badge"
+            >
+              专属分组 #{{ pool.exclusive_group_id }}
+              <template v-if="pool.exclusive_group_name"> · {{ pool.exclusive_group_name }}</template>
+            </UBadge>
+            <UBadge
+              v-if="pool?.channel_id"
+              color="primary"
+              variant="subtle"
+              size="sm"
+              data-testid="pool-channel-badge"
+            >
+              专属渠道 #{{ pool.channel_id }}
+              <template v-if="pool.channel_name"> · {{ pool.channel_name }}</template>
+            </UBadge>
+          </div>
+          <p class="text-xs text-muted">
+            每个槽位独立绑定 1:1 SOCKS5 代理，使用原生 vm2api 流程完成授权上号。专属渠道仅对本团队成员可见。
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-refresh-cw"
+            :disabled="loading || refreshing"
+            :loading="refreshing"
+            label="刷新"
+            data-testid="pool-refresh-btn"
+            @click="refreshAll"
+          />
+          <UButton
+            color="primary"
+            size="sm"
+            icon="i-lucide-plus"
+            label="新增 Claude 账号"
+            data-testid="pool-add-slot-btn"
+            @click="openCreateWizard"
+          />
+        </div>
+      </div>
+
+      <UAlert
+        v-if="loadError"
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        class="m-4 sm:mx-5"
+        title="加载专属号池失败"
+        :description="loadError"
+      >
+        <template #actions>
+          <UButton color="error" size="xs" label="重试" @click="refreshAll" />
+        </template>
+      </UAlert>
+
+      <UAlert
+        v-else-if="pool?.status === 'error' && pool.last_error"
+        color="error"
+        variant="subtle"
+        icon="i-lucide-triangle-alert"
+        class="m-4 sm:mx-5"
+        title="号池初始化异常"
+        :description="pool.last_error"
+      />
+
+      <UAlert
+        v-else-if="pool?.status === 'pending'"
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-circle-pause"
+        class="m-4 sm:mx-5"
+        title="专属号池正在准备中"
+        description="系统正在为您创建独立的 vm2api 号池、专属分组与渠道，请稍后刷新查看状态。"
+      />
+
+      <div class="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:px-5">
+        <div class="rounded-xl border border-default bg-muted/30 px-3.5 py-3">
+          <p class="text-xs text-muted">在线槽位</p>
+          <p class="mt-1 text-lg font-semibold tabular-nums text-highlighted" data-testid="pool-online-count">
+            {{ onlineSlotsCount }}
+          </p>
+        </div>
+        <div class="rounded-xl border border-default bg-muted/30 px-3.5 py-3">
+          <p class="text-xs text-muted">槽位总数</p>
+          <p class="mt-1 text-lg font-semibold tabular-nums text-highlighted" data-testid="pool-total-count">
+            {{ totalSlotsCount }}
+          </p>
+        </div>
+        <div class="rounded-xl border border-default bg-muted/30 px-3.5 py-3">
+          <p class="text-xs text-muted">空闲代理</p>
+          <p class="mt-1 text-lg font-semibold tabular-nums text-highlighted" data-testid="pool-free-proxy-count">
+            {{ freeProxies.length }}
+          </p>
+        </div>
+        <div class="rounded-xl border border-default bg-muted/30 px-3.5 py-3">
+          <p class="text-xs text-muted">代理总数</p>
+          <p class="mt-1 text-lg font-semibold tabular-nums text-highlighted">
+            {{ proxies.length }}
+          </p>
+        </div>
+      </div>
+
+      <div
+        v-if="pool?.vm2api_pool_id || pool?.vm2api_owner_id || pool?.updated_at"
+        class="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-default bg-muted/25 px-4 py-2.5 text-xs text-muted sm:px-5"
+      >
+        <span v-if="pool.vm2api_owner_id">租户标识：<code class="font-mono text-default">{{ pool.vm2api_owner_id }}</code></span>
+        <span v-if="pool.vm2api_pool_id">号池 ID：<code class="font-mono text-default">{{ pool.vm2api_pool_id }}</code></span>
+        <span v-if="pool.updated_at" class="tabular-nums">更新于：{{ formatTeamDateTime(pool.updated_at) }}</span>
+      </div>
+    </div>
+
+    <!-- ==================== Slot List ==================== -->
+    <div class="surface-card overflow-hidden" data-testid="pool-slots-card">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-default p-4 sm:px-5">
+        <div>
+          <h3 class="text-sm font-semibold text-highlighted">Claude 账号槽位</h3>
+          <p class="mt-0.5 text-xs text-muted">
+            管理本团队专属的 vm2api 容器槽位、代理绑定与 5h / 7d 配额探测。
+          </p>
+        </div>
+        <UButton
+          color="primary"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-plus"
+          label="新增账号"
+          @click="openCreateWizard"
+        />
+      </div>
+
+      <div v-if="loading && !slots.length" class="p-8 text-center text-sm text-muted" role="status">
+        正在加载槽位列表...
+      </div>
+
+      <div v-else-if="!slots.length" class="p-6">
+        <EmptyState title="尚未添加 Claude 账号">
+          <template #icon><UIcon name="i-lucide-layers" class="h-9 w-9" /></template>
+          <p class="mt-1 text-xs text-muted">先准备空闲 SOCKS5 代理，再点击“新增 Claude 账号”创建槽位并完成授权。</p>
+          <UButton
+            class="mt-3"
+            color="primary"
+            size="sm"
+            icon="i-lucide-plus"
+            label="新增 Claude 账号"
+            @click="openCreateWizard"
+          />
+        </EmptyState>
+      </div>
+
+      <div v-else class="divide-y divide-gray-100 dark:divide-dark-700">
+        <div
+          v-for="slot in slots"
+          :key="slotId(slot)"
+          class="flex flex-col gap-4 p-4 sm:px-5 lg:flex-row lg:items-center lg:justify-between"
+          :data-testid="`pool-slot-row-${slotId(slot)}`"
+        >
+          <div class="min-w-0 flex-1 space-y-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="truncate text-sm font-semibold text-highlighted">
+                {{ slotDisplayName(slot) }}
+              </span>
+              <code class="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted">
+                {{ slotId(slot) }}
+              </code>
+              <UBadge :color="slotStatusColor(slotStatus(slot))" variant="subtle" size="xs">
+                {{ slotStatusLabel(slotStatus(slot)) }}
+              </UBadge>
+              <UBadge v-if="slot.desktop_enabled" color="warning" variant="subtle" size="xs">
+                桌面运行中
+              </UBadge>
+              <UBadge v-if="slot.auth_status" :color="authStatusColor(slot.auth_status)" variant="outline" size="xs">
+                授权：{{ slot.auth_status }}
+              </UBadge>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+              <span class="inline-flex items-center gap-1">
+                <UIcon name="i-lucide-link" class="h-3.5 w-3.5" />
+                代理：{{ slotProxyLabel(slot) }}
+              </span>
+              <span v-if="slot.exit_ip" class="font-mono text-default">出口 IP：{{ slot.exit_ip }}</span>
+              <span v-if="slot.account_email">账号：{{ slot.account_email }}</span>
+              <span v-if="slot.last_probed_at" class="tabular-nums">探测于：{{ formatTeamDateTime(slot.last_probed_at) }}</span>
+            </div>
+
+            <!-- 5h & 7d Quota Bars -->
+            <div class="grid max-w-xl grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
+              <div class="space-y-1">
+                <div class="flex items-center justify-between text-xs tabular-nums">
+                  <span class="text-muted">5h 配额</span>
+                  <span class="font-medium text-highlighted">{{ formatQuotaPercent(quota5h(slot)) }}</span>
+                </div>
+                <div class="h-1.5 w-full overflow-hidden rounded-full bg-elevated">
+                  <div
+                    class="h-full rounded-full transition-[width,background-color]"
+                    :class="quotaBarClass(quota5h(slot).percent)"
+                    :style="{ width: `${clampPercent(quota5h(slot).percent)}%` }"
+                  />
+                </div>
+                <p v-if="quota5h(slot).resetAt" class="text-[11px] tabular-nums text-muted">
+                  重置：{{ formatTeamDateTime(quota5h(slot).resetAt!) }}
+                </p>
+              </div>
+
+              <div class="space-y-1">
+                <div class="flex items-center justify-between text-xs tabular-nums">
+                  <span class="text-muted">7d 配额</span>
+                  <span class="font-medium text-highlighted">{{ formatQuotaPercent(quota7d(slot)) }}</span>
+                </div>
+                <div class="h-1.5 w-full overflow-hidden rounded-full bg-elevated">
+                  <div
+                    class="h-full rounded-full transition-[width,background-color]"
+                    :class="quotaBarClass(quota7d(slot).percent)"
+                    :style="{ width: `${clampPercent(quota7d(slot).percent)}%` }"
+                  />
+                </div>
+                <p v-if="quota7d(slot).resetAt" class="text-[11px] tabular-nums text-muted">
+                  重置：{{ formatTeamDateTime(quota7d(slot).resetAt!) }}
+                </p>
+              </div>
+            </div>
+
+            <p v-if="slot.last_error" class="break-words text-xs text-error">
+              最近错误：{{ slot.last_error }}
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5 lg:shrink-0 lg:justify-end">
+            <UButton
+              v-if="isSlotRunning(slot)"
+              color="neutral"
+              variant="outline"
+              size="xs"
+              icon="i-lucide-circle-pause"
+              label="停止"
+              :loading="isSlotBusy(slotId(slot), 'power')"
+              @click="handleStopSlot(slot)"
+            />
+            <UButton
+              v-else
+              color="primary"
+              variant="outline"
+              size="xs"
+              icon="i-lucide-circle-check"
+              label="启动"
+              :loading="isSlotBusy(slotId(slot), 'power')"
+              @click="handleStartSlot(slot)"
+            />
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="xs"
+              icon="i-lucide-activity"
+              label="探测 5h/7d"
+              :loading="isSlotBusy(slotId(slot), 'probe')"
+              @click="handleProbeSlot(slot)"
+            />
+            <UButton
+              :color="slot.desktop_enabled ? 'warning' : 'neutral'"
+              variant="outline"
+              size="xs"
+              icon="i-lucide-square-terminal"
+              :label="slot.desktop_enabled ? '关闭桌面' : '打开桌面'"
+              :loading="isSlotBusy(slotId(slot), 'desktop')"
+              @click="handleToggleSlotDesktop(slot)"
+            />
+            <UButton
+              color="primary"
+              variant="ghost"
+              size="xs"
+              icon="i-lucide-key-round"
+              label="继续上号"
+              @click="openResumeWizard(slot)"
+            />
+            <UButton
+              color="error"
+              variant="ghost"
+              size="xs"
+              icon="i-lucide-trash-2"
+              label="删除"
+              :loading="isSlotBusy(slotId(slot), 'delete')"
+              @click="confirmDeleteSlotTarget = slot"
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== Proxy Pool Section ==================== -->
+    <div class="surface-card overflow-hidden" data-testid="pool-proxies-card">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-default p-4 sm:px-5">
+        <div>
+          <h3 class="text-sm font-semibold text-highlighted">团队 SOCKS5 代理池</h3>
+          <p class="mt-0.5 text-xs text-muted">
+            严格执行 1 账号 : 1 代理隔离策略；已绑定槽位的代理需先删除对应槽位后才可移除。
+          </p>
+        </div>
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="xs"
+          :icon="importFormOpen ? 'i-lucide-circle-slash' : 'i-lucide-plus'"
+          :label="importFormOpen ? '收起导入' : '批量导入代理'"
+          data-testid="pool-toggle-import-proxy-btn"
+          @click="importFormOpen = !importFormOpen"
+        />
+      </div>
+
+      <form
+        v-if="importFormOpen"
+        class="space-y-3 border-b border-default bg-muted/25 p-4 sm:px-5"
+        @submit.prevent="handleImportProxies"
+      >
+        <UFormField
+          label="SOCKS5 代理列表（每行一条）"
+          hint="支持格式：socks5://user:pass@host:port 或 socks5://host:port"
+          required
+        >
+          <UTextarea
+            v-model="proxyImportText"
+            :rows="4"
+            placeholder="socks5://user:pass@1.2.3.4:1080&#10;socks5://user:pass@5.6.7.8:1080"
+            class="font-mono text-xs"
+            data-testid="pool-proxy-import-textarea"
+          />
+        </UFormField>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs text-muted">当前待导入：{{ parsedImportProxies.length }} 条</span>
+          <div class="flex items-center gap-2">
+            <UButton color="neutral" variant="ghost" size="xs" label="清空" @click="proxyImportText = ''" />
+            <UButton
+              type="submit"
+              color="primary"
+              size="xs"
+              icon="i-lucide-arrow-down-to-line"
+              label="确认导入"
+              :loading="importingProxies"
+              :disabled="parsedImportProxies.length === 0"
+              data-testid="pool-proxy-import-submit"
+            />
+          </div>
+        </div>
+      </form>
+
+      <div v-if="!proxies.length" class="p-6 text-center text-xs text-muted">
+        暂无团队代理。点击右上角“批量导入代理”添加 SOCKS5 代理，或在新增账号时直接导入单条代理。
+      </div>
+
+      <div v-else class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-gray-100 text-left text-xs dark:divide-dark-700">
+          <thead class="bg-muted/30 text-muted">
+            <tr>
+              <th class="px-4 py-2.5 font-medium sm:px-5">代理 ID / 节点</th>
+              <th class="px-4 py-2.5 font-medium">出口 IP / 状态</th>
+              <th class="px-4 py-2.5 font-medium">绑定状态</th>
+              <th class="px-4 py-2.5 text-right font-medium sm:px-5">操作</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
+            <tr v-for="proxy in proxies" :key="proxy.id" :data-testid="`pool-proxy-row-${proxy.id}`">
+              <td class="px-4 py-3 sm:px-5">
+                <div class="flex flex-col gap-0.5">
+                  <span class="font-mono text-highlighted">{{ maskProxyUrl(proxy) }}</span>
+                  <span class="text-[11px] text-muted">
+                    ID: {{ proxy.id }}
+                    <template v-if="proxy.label || proxy.name"> · {{ proxy.label || proxy.name }}</template>
+                  </span>
+                </div>
+              </td>
+              <td class="px-4 py-3">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <UBadge :color="proxyHealthColor(proxy)" variant="subtle" size="xs">
+                    {{ proxy.status || proxy.health || '未知' }}
+                  </UBadge>
+                  <span v-if="proxy.exit_ip" class="font-mono text-default">{{ proxy.exit_ip }}</span>
+                  <span v-if="proxy.latency_ms != null" class="tabular-nums text-muted">{{ proxy.latency_ms }}ms</span>
+                </div>
+              </td>
+              <td class="px-4 py-3">
+                <UBadge v-if="proxyBoundVmId(proxy)" color="info" variant="subtle" size="xs">
+                  已绑定 {{ proxyBoundVmId(proxy) }}
+                </UBadge>
+                <UBadge v-else color="success" variant="outline" size="xs">
+                  空闲可用
+                </UBadge>
+              </td>
+              <td class="px-4 py-3 text-right sm:px-5">
+                <UButton
+                  v-if="!proxyBoundVmId(proxy)"
+                  color="error"
+                  variant="ghost"
+                  size="xs"
+                  icon="i-lucide-trash-2"
+                  label="删除"
+                  :loading="deletingProxyId === proxy.id"
+                  @click="confirmDeleteProxyTarget = proxy"
+                />
+                <span v-else class="text-muted">—</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ==================== Add / Onboard Claude Account Wizard ==================== -->
+    <BaseDialog
+      content-class="team-dialog"
+      :show="wizardOpen"
+      :title="wizardTitle"
+      width="extra-wide"
+      placement="right"
+      :close-on-click-outside="false"
+      @close="closeWizard"
+    >
+      <div class="space-y-5">
+        <!-- Stepper -->
+        <ol class="grid grid-cols-3 gap-2">
+          <li
+            v-for="step in wizardSteps"
+            :key="step.index"
+            class="flex items-center gap-2 rounded-xl border px-3 py-2 text-xs transition-colors"
+            :class="wizardStep === step.index
+              ? 'border-primary-500 bg-primary-50/70 text-primary-800 dark:bg-primary-900/30 dark:text-primary-200'
+              : wizardStep > step.index
+                ? 'border-emerald-300 bg-emerald-50/60 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
+                : 'border-default bg-muted/25 text-muted'"
+          >
+            <span
+              class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold"
+              :class="wizardStep === step.index
+                ? 'bg-primary text-white'
+                : wizardStep > step.index
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-elevated text-muted'"
+            >
+              {{ step.index }}
+            </span>
+            <span class="truncate font-medium">{{ step.label }}</span>
+          </li>
+        </ol>
+
+        <!-- Step 1: Create Slot & 1:1 Proxy -->
+        <form v-if="wizardStep === 1" id="pool-create-slot-form" class="space-y-4" @submit.prevent="handleCreateSlot">
+          <UAlert
+            color="info"
+            variant="subtle"
+            icon="i-lucide-shield"
+            title="1:1 代理隔离说明"
+            description="每个 Claude 账号必须绑定独立 SOCKS5 代理。若绑定或入池失败，系统会自动回滚已创建的槽位。"
+          />
+
+          <UFormField label="槽位名称（可选）" hint="留空时由系统自动生成">
+            <UInput
+              v-model.trim="createForm.name"
+              placeholder="例如：claude-team-slot-1"
+              maxlength="64"
+              data-testid="wizard-slot-name-input"
+            />
+          </UFormField>
+
+          <UFormField label="代理分配方式" required>
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <button
+                v-for="mode in proxyModeChoices"
+                :key="mode.value"
+                type="button"
+                class="rounded-xl border p-3 text-left text-xs transition-colors"
+                :class="createForm.mode === mode.value
+                  ? 'border-primary-500 bg-primary-50/60 text-highlighted dark:bg-primary-900/25'
+                  : 'border-default bg-transparent text-muted hover:bg-muted/40'"
+                @click="createForm.mode = mode.value"
+              >
+                <p class="font-semibold text-highlighted">{{ mode.title }}</p>
+                <p class="mt-1 leading-5 text-muted">{{ mode.desc }}</p>
+              </button>
+            </div>
+          </UFormField>
+
+          <div v-if="createForm.mode === 'auto'">
+            <UAlert
+              v-if="freeProxies.length > 0"
+              color="success"
+              variant="subtle"
+              icon="i-lucide-circle-check"
+              :title="`当前代理池有 ${freeProxies.length} 条空闲代理可供自动分配`"
+            />
+            <UAlert
+              v-else
+              color="warning"
+              variant="subtle"
+              icon="i-lucide-triangle-alert"
+              title="代理池暂无空闲代理"
+              description="请切换到“新导入 SOCKS5 代理”或先在外部批量导入代理后再创建槽位。"
+            />
+          </div>
+
+          <UFormField v-else-if="createForm.mode === 'specific'" label="选择空闲代理" required>
+            <Select
+              v-model="createForm.proxyId"
+              :options="freeProxyOptions"
+              searchable
+              placeholder="请选择一条空闲 SOCKS5 代理"
+              empty-text="暂无空闲代理"
+            />
+          </UFormField>
+
+          <UFormField
+            v-else
+            label="SOCKS5 代理地址"
+            hint="格式：socks5://user:pass@host:port"
+            required
+          >
+            <UInput
+              v-model.trim="createForm.proxyUrl"
+              placeholder="socks5://user:pass@1.2.3.4:1080"
+              class="font-mono text-xs"
+              data-testid="wizard-proxy-url-input"
+            />
+          </UFormField>
+
+          <UAlert v-if="wizardError" color="error" variant="subtle" icon="i-lucide-circle-alert" :description="wizardError" />
+        </form>
+
+        <!-- Step 2: Native vm2api Onboarding -->
+        <div v-else-if="wizardStep === 2 && activeSlot" class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-default bg-muted/25 px-4 py-3">
+            <div class="min-w-0">
+              <p class="text-sm font-semibold text-highlighted">
+                当前槽位：{{ slotDisplayName(activeSlot) }}
+                <code class="ml-1.5 rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-muted">{{ activeVmId }}</code>
+              </p>
+              <p class="mt-0.5 text-xs text-muted">代理：{{ slotProxyLabel(activeSlot) }}</p>
+            </div>
+            <div class="flex items-center gap-3">
+              <USwitch
+                :model-value="desktopState.enabled"
+                :disabled="desktopToggling"
+                label="浏览器桌面"
+                data-testid="wizard-desktop-toggle"
+                @update:model-value="handleWizardDesktopToggle"
+              />
+              <UBadge :color="desktopState.enabled ? 'warning' : 'neutral'" variant="subtle" size="xs">
+                {{ desktopToggling ? '切换中...' : desktopState.enabled ? '已开启' : '已关闭' }}
+              </UBadge>
+            </div>
+          </div>
+
+          <!-- Embedded Desktop Panel -->
+          <div v-if="desktopState.enabled" class="space-y-2 rounded-xl border border-amber-300 bg-amber-50/40 p-3 dark:border-amber-800 dark:bg-amber-950/20">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <UBadge :color="desktopWsBadgeColor" variant="subtle" size="xs">
+                  {{ desktopWsStatusText }}
+                </UBadge>
+                <span v-if="desktopRfbBanner" class="font-mono text-muted">{{ desktopRfbBanner }}</span>
+                <span v-if="desktopBytesReceived > 0" class="tabular-nums text-muted">
+                  已接收 {{ formatBytes(desktopBytesReceived) }}
+                </span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <UButton
+                  color="neutral"
+                  variant="outline"
+                  size="xs"
+                  icon="i-lucide-refresh-cw"
+                  label="重连"
+                  @click="connectDesktopWs"
+                />
+                <UButton
+                  color="neutral"
+                  variant="outline"
+                  size="xs"
+                  icon="i-lucide-copy"
+                  label="复制 WS 地址"
+                  @click="copyDesktopWsUrl"
+                />
+                <UButton
+                  v-if="desktopExternalUrl"
+                  color="primary"
+                  variant="outline"
+                  size="xs"
+                  icon="i-lucide-arrow-up-right"
+                  label="新窗口打开桌面"
+                  @click="openExternalUrl(desktopExternalUrl)"
+                />
+                <UButton
+                  color="warning"
+                  size="xs"
+                  label="关闭桌面释放内存"
+                  :loading="desktopToggling"
+                  @click="handleWizardDesktopToggle(false)"
+                />
+              </div>
+            </div>
+
+            <iframe
+              v-if="desktopExternalUrl"
+              :src="desktopExternalUrl"
+              class="h-80 w-full rounded-lg border border-default bg-black"
+              title="vm2api 浏览器桌面"
+              allow="clipboard-read; clipboard-write"
+            />
+            <div v-else class="relative overflow-hidden rounded-lg border border-default bg-slate-950">
+              <canvas
+                ref="desktopCanvasRef"
+                class="block h-64 w-full object-contain"
+                width="1024"
+                height="576"
+              />
+              <div
+                v-if="desktopWsState !== 'connected' || !desktopHasImageFrame"
+                class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/85 p-4 text-center text-xs text-slate-200"
+              >
+                <UIcon name="i-lucide-square-terminal" class="h-7 w-7 text-amber-300" />
+                <p class="font-medium">
+                  <template v-if="desktopWsState === 'connected'">
+                    浏览器桌面 RFB WebSocket 已连接，等待画面帧...
+                  </template>
+                  <template v-else-if="desktopWsState === 'connecting'">
+                    正在连接 vm2api 浏览器桌面 WebSocket...
+                  </template>
+                  <template v-else-if="desktopWsState === 'error'">
+                    桌面 WebSocket 连接异常，请确认槽位已启动或点击“重连”。
+                  </template>
+                  <template v-else>
+                    桌面通道未连接，可点击“重连”或复制 WS 地址接入 noVNC 客户端。
+                  </template>
+                </p>
+                <p class="max-w-lg text-[11px] leading-5 text-slate-400">
+                  路径：<code class="font-mono text-slate-200">/api/team-pool/teams/{{ teamId }}/slots/{{ activeVmId }}/desktop/ws</code>
+                  （鉴权 token 已自动附带）
+                </p>
+              </div>
+            </div>
+
+            <p class="text-xs font-medium text-amber-800 dark:text-amber-200">
+              提示：浏览器桌面会额外占用容器内存，完成 Claude 登录后请务必立即关闭桌面（上线初始化就绪后也会自动关闭）。
+            </p>
+          </div>
+
+          <!-- 3 Auth Mode Tabs -->
+          <div class="rounded-xl border border-default overflow-hidden">
+            <div class="flex flex-wrap border-b border-default bg-muted/30" role="tablist">
+              <button
+                v-for="tab in authModeTabs"
+                :key="tab.key"
+                type="button"
+                role="tab"
+                :aria-selected="authMode === tab.key"
+                class="border-b-2 px-4 py-2.5 text-xs font-medium transition-colors"
+                :class="authMode === tab.key
+                  ? 'border-primary-500 bg-white text-primary-700 dark:bg-dark-800 dark:text-primary-300'
+                  : 'border-transparent text-muted hover:text-highlighted'"
+                @click="switchAuthMode(tab.key)"
+              >
+                {{ tab.label }}
+              </button>
+            </div>
+
+            <div class="p-4">
+              <!-- Mode 1: PKCE OAuth Link -->
+              <div v-if="authMode === 'pkce'" class="space-y-4">
+                <p class="text-xs leading-5 text-muted">
+                  生成原生 Claude OAuth (PKCE) 授权链接，在本地或上方浏览器桌面完成授权后，将回调 URL 或 <code class="font-mono">code#state</code> 粘贴回下方提交。
+                </p>
+                <div class="flex flex-wrap items-center gap-2">
+                  <UButton
+                    color="primary"
+                    size="sm"
+                    icon="i-lucide-link"
+                    label="生成授权链接"
+                    :loading="generatingOAuth"
+                    @click="handleGenerateOAuthURL"
+                  />
+                  <UButton
+                    v-if="oauthUrl"
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                    icon="i-lucide-copy"
+                    label="复制链接"
+                    @click="copyToClipboard(oauthUrl, '已复制授权链接')"
+                  />
+                  <UButton
+                    v-if="oauthUrl"
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                    icon="i-lucide-arrow-up-right"
+                    label="新窗口打开"
+                    @click="openExternalUrl(oauthUrl)"
+                  />
+                </div>
+
+                <div v-if="oauthUrl" class="rounded-lg border border-default bg-muted/40 p-3">
+                  <code class="block break-all font-mono text-xs text-default">{{ oauthUrl }}</code>
+                </div>
+
+                <UFormField label="回调 URL 或 code#state" required>
+                  <UTextarea
+                    v-model.trim="oauthCallbackInput"
+                    :rows="3"
+                    class="font-mono text-xs"
+                    placeholder="粘贴完整的回调 URL 或 code#state 字符串"
+                    data-testid="wizard-oauth-code-input"
+                  />
+                </UFormField>
+
+                <div class="flex justify-end">
+                  <UButton
+                    color="primary"
+                    size="sm"
+                    icon="i-lucide-check"
+                    label="提交授权码"
+                    :loading="exchangingOAuth"
+                    :disabled="!oauthCallbackInput"
+                    data-testid="wizard-oauth-exchange-btn"
+                    @click="handleExchangeOAuthCode"
+                  />
+                </div>
+              </div>
+
+              <!-- Mode 2: Claude Code Interactive Shell -->
+              <div v-else-if="authMode === 'shell'" class="space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 text-xs">
+                    <UBadge :color="shellWsBadgeColor" variant="subtle" size="xs">
+                      {{ shellWsStatusText }}
+                    </UBadge>
+                    <span class="text-muted">连接槽位内交互式终端执行 Claude Code 登录，并在下方粘贴授权码。</span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <UButton
+                      v-if="shellWsState !== 'connected'"
+                      color="primary"
+                      size="xs"
+                      icon="i-lucide-square-terminal"
+                      label="连接终端"
+                      @click="connectShellWs"
+                    />
+                    <UButton
+                      v-else
+                      color="warning"
+                      variant="outline"
+                      size="xs"
+                      label="断开终端"
+                      @click="disconnectShellWs"
+                    />
+                    <UButton
+                      v-if="shellWsState === 'connected'"
+                      color="neutral"
+                      variant="outline"
+                      size="xs"
+                      label="发送 Ctrl+C"
+                      @click="sendShellRaw('\x03')"
+                    />
+                    <UButton
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      label="清屏"
+                      @click="shellOutput = ''"
+                    />
+                  </div>
+                </div>
+
+                <pre
+                  ref="shellOutputRef"
+                  class="h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-default bg-slate-950 p-3 font-mono text-xs leading-5 text-emerald-100"
+                >{{ shellOutput || '点击“连接终端”建立 WebSocket 会话...' }}</pre>
+
+                <form class="flex flex-col gap-2 sm:flex-row" @submit.prevent="handleSendShellLine">
+                  <UInput
+                    v-model="shellInput"
+                    class="flex-1 font-mono text-xs"
+                    placeholder="输入命令或粘贴 code#state 后回车发送"
+                    :disabled="shellWsState !== 'connected'"
+                    data-testid="wizard-shell-input"
+                  />
+                  <UButton
+                    type="submit"
+                    color="primary"
+                    size="sm"
+                    label="发送"
+                    :disabled="shellWsState !== 'connected'"
+                  />
+                </form>
+              </div>
+
+              <!-- Mode 3: Cookie / Setup Token -->
+              <div v-else class="space-y-4">
+                <p class="text-xs leading-5 text-muted">
+                  直接粘贴 Claude Session Cookie（<code class="font-mono">sk-ant-sid...</code>）或 Setup Token（<code class="font-mono">sk-ant-oat01-...</code>）。
+                </p>
+
+                <UFormField label="凭证内容" required>
+                  <UTextarea
+                    v-model.trim="credentialInput"
+                    :rows="4"
+                    class="font-mono text-xs"
+                    placeholder="sk-ant-sid01-... 或 sk-ant-oat01-..."
+                    data-testid="wizard-credential-input"
+                  />
+                </UFormField>
+
+                <div v-if="detectedCredentialLabel" class="flex items-center gap-2 text-xs">
+                  <span class="text-muted">识别类型：</span>
+                  <UBadge color="info" variant="subtle" size="xs">{{ detectedCredentialLabel }}</UBadge>
+                </div>
+
+                <UFormField label="备注 / 邮箱（可选）">
+                  <UInput v-model.trim="credentialNote" placeholder="例如：team-claude-01@example.com" />
+                </UFormField>
+
+                <div class="flex justify-end">
+                  <UButton
+                    color="primary"
+                    size="sm"
+                    icon="i-lucide-arrow-up-from-line"
+                    label="导入凭证"
+                    :loading="importingCredential"
+                    :disabled="!credentialInput"
+                    data-testid="wizard-credential-submit"
+                    @click="handleImportCredential"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <UAlert v-if="wizardError" color="error" variant="subtle" icon="i-lucide-circle-alert" :description="wizardError" />
+          <UAlert v-if="wizardSuccess" color="success" variant="subtle" icon="i-lucide-check-circle-2" :description="wizardSuccess" />
+        </div>
+
+        <!-- Step 3: Bootstrap Initialization -->
+        <div v-else-if="wizardStep === 3 && activeSlot" class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-default bg-muted/25 px-4 py-3">
+            <div class="space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <p class="text-sm font-semibold text-highlighted">上线初始化：{{ slotDisplayName(activeSlot) }}</p>
+                <UBadge :color="bootstrapStatusColor" variant="subtle" size="xs">
+                  {{ bootstrapStatusLabel }}
+                </UBadge>
+              </div>
+              <p class="text-xs text-muted">
+                初始化完成后将自动加入团队专属号池，并自动关闭浏览器桌面以节省内存。
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <UButton
+                color="neutral"
+                variant="outline"
+                size="xs"
+                icon="i-lucide-refresh-cw"
+                label="立即查询"
+                :loading="pollingBootstrap"
+                @click="fetchBootstrapStatus(true)"
+              />
+              <UButton
+                color="primary"
+                size="xs"
+                icon="i-lucide-rotate-ccw"
+                label="触发初始化"
+                :loading="triggeringBootstrap"
+                data-testid="wizard-trigger-bootstrap-btn"
+                @click="handleTriggerBootstrap"
+              />
+            </div>
+          </div>
+
+          <div v-if="bootstrapStatus?.progress != null" class="space-y-1">
+            <div class="flex justify-between text-xs tabular-nums text-muted">
+              <span>初始化进度</span>
+              <span>{{ Math.round(bootstrapStatus.progress) }}%</span>
+            </div>
+            <div class="h-2 w-full overflow-hidden rounded-full bg-elevated">
+              <div
+                class="h-full rounded-full bg-primary transition-[width]"
+                :style="{ width: `${clampPercent(bootstrapStatus.progress)}%` }"
+              />
+            </div>
+          </div>
+
+          <div v-if="bootstrapStatus?.steps?.length" class="divide-y divide-gray-100 rounded-xl border border-default dark:divide-dark-700">
+            <div
+              v-for="(step, idx) in bootstrapStatus.steps"
+              :key="step.key || step.name || idx"
+              class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs"
+            >
+              <div class="min-w-0">
+                <p class="font-medium text-highlighted">{{ step.label || step.name || step.key }}</p>
+                <p v-if="step.error || step.message" class="mt-0.5 text-muted">{{ step.error || step.message }}</p>
+              </div>
+              <UBadge :color="slotStatusColor(step.status)" variant="subtle" size="xs">
+                {{ step.status || 'pending' }}
+              </UBadge>
+            </div>
+          </div>
+
+          <UAlert
+            v-if="isBootstrapReady"
+            color="success"
+            variant="subtle"
+            icon="i-lucide-check-circle-2"
+            title="上线初始化已完成"
+            description="该 Claude 账号已就绪并加入本团队专属号池；浏览器桌面已自动关闭以节省内存。"
+          />
+          <UAlert
+            v-else-if="bootstrapErrorText"
+            color="error"
+            variant="subtle"
+            icon="i-lucide-circle-alert"
+            title="初始化失败"
+            :description="bootstrapErrorText"
+          />
+          <UAlert
+            v-else
+            color="info"
+            variant="subtle"
+            icon="i-lucide-circle-pause"
+            title="正在等待初始化完成"
+            :description="bootstrapStatus?.message || '页面每 3 秒自动轮询初始化状态，也可以点击“触发初始化”手动启动。'"
+          />
+        </div>
+      </div>
+
+      <template #footer>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <UButton
+              v-if="wizardStep === 3 && activeSlot"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              label="返回授权步骤"
+              @click="goToWizardStep(2)"
+            />
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <UButton color="neutral" variant="outline" size="sm" label="关闭" @click="closeWizard" />
+            <UButton
+              v-if="wizardStep === 1"
+              type="submit"
+              form="pool-create-slot-form"
+              color="primary"
+              size="sm"
+              label="创建槽位并进入上号"
+              :loading="creatingSlot"
+              :disabled="!canSubmitCreateSlot"
+              data-testid="wizard-create-slot-submit"
+            />
+            <UButton
+              v-else-if="wizardStep === 2"
+              color="primary"
+              size="sm"
+              icon="i-lucide-arrow-right"
+              label="前往上线初始化"
+              @click="goToWizardStep(3)"
+            />
+            <UButton
+              v-else
+              color="primary"
+              size="sm"
+              icon="i-lucide-check"
+              label="完成"
+              @click="closeWizard"
+            />
+          </div>
+        </div>
+      </template>
+    </BaseDialog>
+
+    <!-- Confirm Delete Slot -->
+    <ConfirmDialog
+      :show="Boolean(confirmDeleteSlotTarget)"
+      title="删除 Claude 账号槽位"
+      :message="confirmDeleteSlotTarget ? `确定删除槽位「${slotDisplayName(confirmDeleteSlotTarget)}」吗？对应的容器将被销毁，绑定的代理将释放回代理池。` : ''"
+      :danger="true"
+      @confirm="handleConfirmDeleteSlot"
+      @cancel="confirmDeleteSlotTarget = null"
+    />
+
+    <!-- Confirm Delete Proxy -->
+    <ConfirmDialog
+      :show="Boolean(confirmDeleteProxyTarget)"
+      title="删除代理"
+      :message="confirmDeleteProxyTarget ? `确定删除代理「${maskProxyUrl(confirmDeleteProxyTarget)}」吗？` : ''"
+      :danger="true"
+      @confirm="handleConfirmDeleteProxy"
+      @cancel="confirmDeleteProxyTarget = null"
+    />
+  </section>
+</template>
+
+<script setup lang="ts">
+import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
+import UAlert from '@/components/teams/Alert.vue'
+import UBadge from '@/components/teams/Badge.vue'
+import UButton from '@/components/teams/Button.vue'
+import UFormField from '@/components/teams/FormField.vue'
+import UIcon from '@/components/teams/Icon.vue'
+import UInput from '@/components/teams/Input.vue'
+import USwitch from '@/components/teams/Switch.vue'
+import UTextarea from '@/components/teams/Textarea.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import Select, { type SelectOption } from '@/components/common/Select.vue'
+import { useAppStore } from '@/stores/app'
+import { useClipboard } from '@/composables/useClipboard'
+import { extractTeamErrorMessage, formatTeamDateTime } from '@/utils/teamFormat'
+import {
+  teamPoolAPI,
+  type CreateTeamPoolSlotRequest,
+  type TeamPoolBootstrapStatus,
+  type TeamPoolDesktopState,
+  type TeamPoolInfo,
+  type TeamPoolProxy,
+  type TeamPoolQuotaWindow,
+  type TeamPoolSlot,
+} from '@/api/teamPool'
+
+const props = defineProps<{
+  teamId: number
+  teamName?: string
+}>()
+
+const emit = defineEmits<{
+  (e: 'pool-updated'): void
+}>()
+
+const appStore = useAppStore()
+const { copyToClipboard } = useClipboard()
+
+// ==================== Core State ====================
+const loading = ref(false)
+const refreshing = ref(false)
+const loadError = ref('')
+const pool = ref<TeamPoolInfo | null>(null)
+const proxies = ref<TeamPoolProxy[]>([])
+const slots = ref<TeamPoolSlot[]>([])
+
+let loadSeq = 0
+let isUnmounted = false
+
+const slotBusyMap = reactive<Record<string, Record<string, boolean>>>({})
+
+function setSlotBusy(vmId: string, action: string, busy: boolean): void {
+  if (!slotBusyMap[vmId]) slotBusyMap[vmId] = {}
+  slotBusyMap[vmId][action] = busy
+}
+
+function isSlotBusy(vmId: string, action: string): boolean {
+  return Boolean(slotBusyMap[vmId]?.[action])
+}
+
+// ==================== Derived Helpers ====================
+function slotId(slot: TeamPoolSlot): string {
+  return String(slot.vm_id || slot.id || '')
+}
+
+function slotDisplayName(slot: TeamPoolSlot): string {
+  return slot.name || slot.label || slotId(slot)
+}
+
+function slotStatus(slot: TeamPoolSlot): string {
+  return String(slot.status || slot.state || slot.phase || 'unknown').toLowerCase()
+}
+
+function isSlotRunning(slot: TeamPoolSlot): boolean {
+  const s = slotStatus(slot)
+  return s === 'running' || s === 'active' || s === 'online' || s === 'ready'
+}
+
+const onlineSlotsCount = computed(() => {
+  if (typeof pool.value?.online_slots === 'number' && !slots.value.length) {
+    return pool.value.online_slots
+  }
+  return slots.value.filter(isSlotRunning).length
+})
+
+const totalSlotsCount = computed(() => {
+  if (slots.value.length > 0) return slots.value.length
+  return typeof pool.value?.total_slots === 'number' ? pool.value.total_slots : 0
+})
+
+function proxyBoundVmId(proxy: TeamPoolProxy): string {
+  return String(proxy.bound_vm_id || proxy.vm_id || '').trim()
+}
+
+const freeProxies = computed(() => proxies.value.filter((p) => !proxyBoundVmId(p)))
+
+const freeProxyOptions = computed<SelectOption[]>(() =>
+  freeProxies.value.map((p) => ({
+    value: p.id,
+    label: `${maskProxyUrl(p)}${p.exit_ip ? ` · ${p.exit_ip}` : ''}`,
+  })),
+)
+
+function maskProxyUrl(proxy: TeamPoolProxy): string {
+  const raw = proxy.url || proxy.proxy_url || ''
+  if (raw) {
+    try {
+      const parsed = new URL(raw)
+      const auth = parsed.username ? '***@' : ''
+      return `${parsed.protocol}//${auth}${parsed.host}`
+    } catch {
+      return raw.replace(/\/\/[^@/]+@/, '//***@')
+    }
+  }
+  if (proxy.host) {
+    const scheme = proxy.scheme || proxy.protocol || 'socks5'
+    return `${scheme}://${proxy.host}${proxy.port ? `:${proxy.port}` : ''}`
+  }
+  return proxy.label || proxy.name || proxy.id
+}
+
+function slotProxyLabel(slot: TeamPoolSlot): string {
+  if (slot.proxy_label) return slot.proxy_label
+  if (slot.proxy_url) {
+    return slot.proxy_url.replace(/\/\/[^@/]+@/, '//***@')
+  }
+  if (slot.proxy_id) {
+    const found = proxies.value.find((p) => p.id === slot.proxy_id)
+    return found ? maskProxyUrl(found) : `代理 #${slot.proxy_id}`
+  }
+  return '未绑定'
+}
+
+interface NormalizedQuota {
+  percent: number | null
+  resetAt: string | null
+}
+
+function normalizeQuota(raw: TeamPoolQuotaWindow | number | null | undefined, fallbackReset?: string | null): NormalizedQuota {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const pct = raw > 0 && raw <= 1 ? raw * 100 : raw
+    return { percent: pct, resetAt: fallbackReset || null }
+  }
+  if (raw && typeof raw === 'object') {
+    let pct: number | null = null
+    if (typeof raw.used_percent === 'number' && Number.isFinite(raw.used_percent)) {
+      pct = raw.used_percent
+    } else if (typeof raw.percent === 'number' && Number.isFinite(raw.percent)) {
+      pct = raw.percent
+    } else if (typeof raw.utilization === 'number' && Number.isFinite(raw.utilization)) {
+      pct = raw.utilization > 0 && raw.utilization <= 1 ? raw.utilization * 100 : raw.utilization
+    } else if (typeof raw.remaining_percent === 'number' && Number.isFinite(raw.remaining_percent)) {
+      pct = Math.max(0, 100 - raw.remaining_percent)
+    }
+    return {
+      percent: pct,
+      resetAt: raw.reset_at || raw.resets_at || fallbackReset || null,
+    }
+  }
+  return { percent: null, resetAt: fallbackReset || null }
+}
+
+function quota5h(slot: TeamPoolSlot): NormalizedQuota {
+  return normalizeQuota(slot.quota_5h ?? slot.utilization_5h ?? null, slot.reset_5h_at)
+}
+
+function quota7d(slot: TeamPoolSlot): NormalizedQuota {
+  return normalizeQuota(slot.quota_7d ?? slot.utilization_7d ?? null, slot.reset_7d_at)
+}
+
+function clampPercent(value: number | null): number {
+  if (value == null || !Number.isFinite(value)) return 0
+  return Math.max(0, Math.min(100, value))
+}
+
+function formatQuotaPercent(quota: NormalizedQuota): string {
+  if (quota.percent == null || !Number.isFinite(quota.percent)) return '—'
+  return `${Math.round(clampPercent(quota.percent))}%`
+}
+
+function quotaBarClass(percent: number | null): string {
+  if (percent == null) return 'bg-gray-300 dark:bg-dark-600'
+  if (percent >= 90) return 'bg-red-500'
+  if (percent >= 75) return 'bg-amber-500'
+  return 'bg-primary'
+}
+
+function poolStatusColor(status?: string): string {
+  switch (String(status || '').toLowerCase()) {
+    case 'active':
+      return 'success'
+    case 'pending':
+      return 'warning'
+    case 'error':
+      return 'error'
+    default:
+      return 'neutral'
+  }
+}
+
+function poolStatusLabel(status?: string): string {
+  switch (String(status || '').toLowerCase()) {
+    case 'active':
+      return '已就绪'
+    case 'pending':
+      return '初始化中'
+    case 'error':
+      return '异常'
+    default:
+      return status || '未知'
+  }
+}
+
+function slotStatusColor(status: string | undefined): string {
+  switch (String(status || '').toLowerCase()) {
+    case 'running':
+    case 'active':
+    case 'online':
+    case 'ready':
+    case 'completed':
+      return 'success'
+    case 'starting':
+    case 'provisioning':
+    case 'pending':
+    case 'stopping':
+      return 'warning'
+    case 'error':
+    case 'failed':
+      return 'error'
+    default:
+      return 'neutral'
+  }
+}
+
+function slotStatusLabel(status: string): string {
+  const map: Record<string, string> = {
+    running: '运行中',
+    active: '运行中',
+    online: '在线',
+    ready: '就绪',
+    stopped: '已停止',
+    starting: '启动中',
+    stopping: '停止中',
+    provisioning: '创建中',
+    pending: '待处理',
+    error: '异常',
+    failed: '失败',
+  }
+  return map[status] || status || '未知'
+}
+
+function authStatusColor(status: string): string {
+  const s = status.toLowerCase()
+  if (s === 'authenticated' || s === 'active' || s === 'ready' || s === 'ok') return 'success'
+  if (s === 'pending' || s === 'unauthenticated') return 'warning'
+  if (s === 'error' || s === 'expired' || s === 'failed') return 'error'
+  return 'neutral'
+}
+
+function proxyHealthColor(proxy: TeamPoolProxy): string {
+  const s = String(proxy.status || proxy.health || '').toLowerCase()
+  if (s === 'healthy' || s === 'ok' || s === 'online' || s === 'active' || s === 'free') return 'success'
+  if (s === 'error' || s === 'unhealthy' || s === 'failed' || s === 'dead') return 'error'
+  return 'neutral'
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+function openExternalUrl(url: string): void {
+  if (!url) return
+  window.open(url, '_blank', 'noopener,noreferrer')
+}
+
+// ==================== Load Data ====================
+async function refreshAll(): Promise<void> {
+  if (!props.teamId) return
+  const seq = ++loadSeq
+  const isInitial = !pool.value && !slots.value.length && !proxies.value.length
+  if (isInitial) loading.value = true
+  else refreshing.value = true
+  loadError.value = ''
+
+  try {
+    const [poolRes, proxiesRes, slotsRes] = await Promise.allSettled([
+      teamPoolAPI.getPool(props.teamId),
+      teamPoolAPI.listProxies(props.teamId),
+      teamPoolAPI.listSlots(props.teamId),
+    ])
+    if (isUnmounted || seq !== loadSeq) return
+
+    if (poolRes.status === 'fulfilled') {
+      pool.value = poolRes.value
+    }
+    if (proxiesRes.status === 'fulfilled') {
+      proxies.value = proxiesRes.value
+    }
+    if (slotsRes.status === 'fulfilled') {
+      slots.value = slotsRes.value
+      // Keep activeSlot synced if wizard is open
+      if (activeSlot.value) {
+        const currentId = slotId(activeSlot.value)
+        const updated = slots.value.find((s) => slotId(s) === currentId)
+        if (updated) activeSlot.value = updated
+      }
+    }
+
+    const errors = [poolRes, proxiesRes, slotsRes]
+      .filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+      .map((r) => extractTeamErrorMessage(r.reason, '请求失败'))
+
+    if (errors.length === 3) {
+      loadError.value = errors[0]
+    } else if (errors.length > 0 && poolRes.status === 'rejected') {
+      loadError.value = errors[0]
+    }
+  } finally {
+    if (seq === loadSeq) {
+      loading.value = false
+      refreshing.value = false
+    }
+  }
+}
+
+async function refreshSlotAndPool(vmId: string): Promise<void> {
+  try {
+    const updated = await teamPoolAPI.getSlot(props.teamId, vmId)
+    const idx = slots.value.findIndex((s) => slotId(s) === vmId)
+    if (idx >= 0) slots.value[idx] = updated
+    if (activeSlot.value && slotId(activeSlot.value) === vmId) {
+      activeSlot.value = updated
+    }
+  } catch {
+    await refreshAll()
+  }
+}
+
+// ==================== Proxy Pool Actions ====================
+const importFormOpen = ref(false)
+const proxyImportText = ref('')
+const importingProxies = ref(false)
+const confirmDeleteProxyTarget = ref<TeamPoolProxy | null>(null)
+const deletingProxyId = ref('')
+
+const parsedImportProxies = computed(() =>
+  proxyImportText.value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith('#')),
+)
+
+async function handleImportProxies(): Promise<void> {
+  if (importingProxies.value || parsedImportProxies.value.length === 0) return
+  importingProxies.value = true
+  try {
+    const res = await teamPoolAPI.importProxies(props.teamId, parsedImportProxies.value)
+    const importedCount = res?.imported ?? res?.items?.length ?? res?.proxies?.length ?? parsedImportProxies.value.length
+    const failedCount = res?.failed ?? res?.errors?.length ?? 0
+    if (failedCount > 0) {
+      appStore.showWarning(`已导入 ${importedCount} 条代理，${failedCount} 条失败`)
+    } else {
+      appStore.showSuccess(`已导入 ${importedCount} 条 SOCKS5 代理`)
+    }
+    proxyImportText.value = ''
+    importFormOpen.value = false
+    await refreshAll()
+  } catch (err) {
+    appStore.showError(extractTeamErrorMessage(err, '批量导入代理失败'))
+  } finally {
+    importingProxies.value = false
+  }
+}
+
+async function handleConfirmDeleteProxy(): Promise<void> {
+  const target = confirmDeleteProxyTarget.value
+  if (!target) return
+  confirmDeleteProxyTarget.value = null
+  deletingProxyId.value = target.id
+  try {
+    await teamPoolAPI.deleteProxy(props.teamId, target.id)
+    appStore.showSuccess('已删除代理')
+    proxies.value = proxies.value.filter((p) => p.id !== target.id)
+  } catch (err) {
+    appStore.showError(extractTeamErrorMessage(err, '删除代理失败'))
+  } finally {
+    deletingProxyId.value = ''
+  }
+}
+
+// ==================== Slot Row Actions ====================
+const confirmDeleteSlotTarget = ref<TeamPoolSlot | null>(null)
+
+async function handleStartSlot(slot: TeamPoolSlot): Promise<void> {
+  const vmId = slotId(slot)
+  setSlotBusy(vmId, 'power', true)
+  try {
+    await teamPoolAPI.startSlot(props.teamId, vmId)
+    appStore.showSuccess(`已发起启动槽位 ${slotDisplayName(slot)}`)
+    await refreshSlotAndPool(vmId)
+  } catch (err) {
+    appStore.showError(extractTeamErrorMessage(err, '启动槽位失败'))
+  } finally {
+    setSlotBusy(vmId, 'power', false)
+  }
+}
+
+async function handleStopSlot(slot: TeamPoolSlot): Promise<void> {
+  const vmId = slotId(slot)
+  setSlotBusy(vmId, 'power', true)
+  try {
+    await teamPoolAPI.stopSlot(props.teamId, vmId)
+    appStore.showSuccess(`已停止槽位 ${slotDisplayName(slot)}`)
+    await refreshSlotAndPool(vmId)
+  } catch (err) {
+    appStore.showError(extractTeamErrorMessage(err, '停止槽位失败'))
+  } finally {
+    setSlotBusy(vmId, 'power', false)
+  }
+}
+
+async function handleProbeSlot(slot: TeamPoolSlot): Promise<void> {
+  const vmId = slotId(slot)
+  setSlotBusy(vmId, 'probe', true)
+  try {
+    const res = await teamPoolAPI.probeSlot(props.teamId, vmId)
+    if (res?.slot) {
+      const idx = slots.value.findIndex((s) => slotId(s) === vmId)
+      if (idx >= 0) slots.value[idx] = res.slot
+    } else {
+      await refreshSlotAndPool(vmId)
+    }
+    appStore.showSuccess(res?.message || `已完成 ${slotDisplayName(slot)} 的 5h/7d 探测`)
+  } catch (err) {
+    appStore.showError(extractTeamErrorMessage(err, '探测槽位失败'))
+  } finally {
+    setSlotBusy(vmId, 'probe', false)
+  }
+}
+
+async function handleToggleSlotDesktop(slot: TeamPoolSlot): Promise<void> {
+  const vmId = slotId(slot)
+  const next = !slot.desktop_enabled
+  setSlotBusy(vmId, 'desktop', true)
+  try {
+    const res = await teamPoolAPI.setDesktop(props.teamId, vmId, next)
+    slot.desktop_enabled = Boolean(res?.enabled ?? next)
+    slot.desktop_url = res?.novnc_url || res?.url || null
+    if (slot.desktop_enabled) {
+      appStore.showSuccess('浏览器桌面已开启，请在完成后及时关闭以释放内存')
+      openResumeWizard(slot)
+    } else {
+      appStore.showSuccess('浏览器桌面已关闭')
+      if (activeSlot.value && slotId(activeSlot.value) === vmId) {
+        desktopState.enabled = false
+        disconnectDesktopWs()
+      }
+    }
+  } catch (err) {
+    appStore.showError(extractTeamErrorMessage(err, next ? '开启浏览器桌面失败' : '关闭浏览器桌面失败'))
+  } finally {
+    setSlotBusy(vmId, 'desktop', false)
+  }
+}
+
+async function handleConfirmDeleteSlot(): Promise<void> {
+  const target = confirmDeleteSlotTarget.value
+  if (!target) return
+  confirmDeleteSlotTarget.value = null
+  const vmId = slotId(target)
+  setSlotBusy(vmId, 'delete', true)
+  try {
+    await teamPoolAPI.deleteSlot(props.teamId, vmId)
+    appStore.showSuccess(`已删除槽位 ${slotDisplayName(target)}`)
+    if (activeSlot.value && slotId(activeSlot.value) === vmId) {
+      closeWizard()
+    }
+    await refreshAll()
+    emit('pool-updated')
+  } catch (err) {
+    appStore.showError(extractTeamErrorMessage(err, '删除槽位失败'))
+  } finally {
+    setSlotBusy(vmId, 'delete', false)
+  }
+}
+
+// ==================== Add / Onboard Wizard ====================
+type ProxyModeChoice = 'auto' | 'specific' | 'import'
+type AuthMode = 'pkce' | 'shell' | 'credential'
+
+const wizardOpen = ref(false)
+const wizardStep = ref<1 | 2 | 3>(1)
+const wizardError = ref('')
+const wizardSuccess = ref('')
+const activeSlot = ref<TeamPoolSlot | null>(null)
+const activeVmId = computed(() => (activeSlot.value ? slotId(activeSlot.value) : ''))
+
+const wizardSteps = [
+  { index: 1 as const, label: '建槽与 1:1 代理' },
+  { index: 2 as const, label: '原生授权上号' },
+  { index: 3 as const, label: '上线初始化' },
+]
+
+const wizardTitle = computed(() => {
+  if (wizardStep.value === 1) return '新增 Claude 账号'
+  if (activeSlot.value) return `账号授权上号 · ${slotDisplayName(activeSlot.value)}`
+  return '账号授权上号'
+})
+
+const proxyModeChoices: Array<{ value: ProxyModeChoice; title: string; desc: string }> = [
+  { value: 'auto', title: '从空闲代理池自动分配', desc: '自动挑选一条未绑定的团队代理。' },
+  { value: 'specific', title: '指定空闲代理', desc: '手动选择某一条空闲 SOCKS5 代理。' },
+  { value: 'import', title: '新导入 SOCKS5 代理', desc: '创建前导入并探测新代理。' },
+]
+
+const authModeTabs: Array<{ key: AuthMode; label: string }> = [
+  { key: 'pkce', label: '授权链接 (PKCE)' },
+  { key: 'shell', label: 'Claude Code 授权' },
+  { key: 'credential', label: 'Cookie / Setup Token' },
+]
+
+const createForm = reactive<{
+  name: string
+  mode: ProxyModeChoice
+  proxyId: string | null
+  proxyUrl: string
+}>({
+  name: '',
+  mode: 'auto',
+  proxyId: null,
+  proxyUrl: '',
+})
+const creatingSlot = ref(false)
+
+const canSubmitCreateSlot = computed(() => {
+  if (createForm.mode === 'auto') return freeProxies.value.length > 0
+  if (createForm.mode === 'specific') return Boolean(createForm.proxyId)
+  return createForm.proxyUrl.trim().length > 0
+})
+
+function resetWizardTransientState(): void {
+  wizardError.value = ''
+  wizardSuccess.value = ''
+  oauthUrl.value = ''
+  oauthCallbackInput.value = ''
+  credentialInput.value = ''
+  credentialNote.value = ''
+  shellOutput.value = ''
+  shellInput.value = ''
+  bootstrapStatus.value = null
+  desktopState.enabled = false
+  desktopState.url = null
+  desktopState.novnc_url = null
+}
+
+function openCreateWizard(): void {
+  stopBootstrapPolling()
+  disconnectDesktopWs()
+  disconnectShellWs()
+  resetWizardTransientState()
+  activeSlot.value = null
+  wizardStep.value = 1
+  createForm.name = ''
+  createForm.mode = freeProxies.value.length > 0 ? 'auto' : 'import'
+  createForm.proxyId = freeProxies.value[0]?.id ?? null
+  createForm.proxyUrl = ''
+  wizardOpen.value = true
+}
+
+async function openResumeWizard(slot: TeamPoolSlot): Promise<void> {
+  stopBootstrapPolling()
+  disconnectDesktopWs()
+  disconnectShellWs()
+  resetWizardTransientState()
+  activeSlot.value = slot
+  authMode.value = 'pkce'
+  wizardStep.value = 2
+  wizardOpen.value = true
+  await syncDesktopState(slotId(slot))
+}
+
+function closeWizard(): void {
+  stopBootstrapPolling()
+  disconnectDesktopWs()
+  disconnectShellWs()
+  wizardOpen.value = false
+  wizardError.value = ''
+  wizardSuccess.value = ''
+}
+
+function goToWizardStep(step: 1 | 2 | 3): void {
+  wizardError.value = ''
+  wizardSuccess.value = ''
+  wizardStep.value = step
+  if (step === 3 && activeVmId.value) {
+    disconnectShellWs()
+    startBootstrapPolling()
+  } else {
+    stopBootstrapPolling()
+  }
+}
+
+async function handleCreateSlot(): Promise<void> {
+  if (creatingSlot.value || !canSubmitCreateSlot.value) return
+  wizardError.value = ''
+  creatingSlot.value = true
+
+  const req: CreateTeamPoolSlotRequest = {
+    proxy_mode: createForm.mode === 'import' ? 'import' : 'pool',
+  }
+  if (createForm.name.trim()) req.name = createForm.name.trim()
+  if (createForm.mode === 'specific' && createForm.proxyId) {
+    req.proxy_id = createForm.proxyId
+  } else if (createForm.mode === 'import') {
+    req.proxy_url = createForm.proxyUrl.trim()
+  }
+
+  try {
+    const created = await teamPoolAPI.createSlot(props.teamId, req)
+    activeSlot.value = created
+    appStore.showSuccess(`已创建槽位 ${slotDisplayName(created)}`)
+    await refreshAll()
+    emit('pool-updated')
+    wizardStep.value = 2
+    authMode.value = 'pkce'
+    if (slotId(created)) {
+      await syncDesktopState(slotId(created))
+    }
+  } catch (err) {
+    wizardError.value = extractTeamErrorMessage(err, '创建槽位失败')
+  } finally {
+    creatingSlot.value = false
+  }
+}
+
+// ==================== Step 2: Desktop Viewer ====================
+const desktopState = reactive<TeamPoolDesktopState>({
+  enabled: false,
+  url: null,
+  novnc_url: null,
+})
+const desktopToggling = ref(false)
+const desktopCanvasRef = ref<HTMLCanvasElement | null>(null)
+const desktopWsState = ref<'idle' | 'connecting' | 'connected' | 'closed' | 'error'>('idle')
+const desktopRfbBanner = ref('')
+const desktopBytesReceived = ref(0)
+const desktopHasImageFrame = ref(false)
+let desktopWs: WebSocket | null = null
+
+const desktopExternalUrl = computed(() => desktopState.novnc_url || desktopState.url || '')
+
+const desktopWsBadgeColor = computed(() => {
+  if (desktopWsState.value === 'connected') return 'success'
+  if (desktopWsState.value === 'connecting') return 'warning'
+  if (desktopWsState.value === 'error') return 'error'
+  return 'neutral'
+})
+
+const desktopWsStatusText = computed(() => {
+  switch (desktopWsState.value) {
+    case 'connected':
+      return '桌面已连接'
+    case 'connecting':
+      return '连接中...'
+    case 'error':
+      return '连接异常'
+    case 'closed':
+      return '已断开'
+    default:
+      return '未连接'
+  }
+})
+
+async function syncDesktopState(vmId: string): Promise<void> {
+  try {
+    const state = await teamPoolAPI.getDesktop(props.teamId, vmId)
+    desktopState.enabled = Boolean(state?.enabled)
+    desktopState.url = state?.url || null
+    desktopState.novnc_url = state?.novnc_url || null
+    if (desktopState.enabled && !desktopExternalUrl.value) {
+      connectDesktopWs()
+    }
+  } catch {
+    desktopState.enabled = Boolean(activeSlot.value?.desktop_enabled)
+    desktopState.url = activeSlot.value?.desktop_url || null
+    if (desktopState.enabled && !desktopExternalUrl.value) {
+      connectDesktopWs()
+    }
+  }
+}
+
+async function handleWizardDesktopToggle(enabled: boolean): Promise<void> {
+  const vmId = activeVmId.value
+  if (!vmId || desktopToggling.value) return
+  desktopToggling.value = true
+  wizardError.value = ''
+  try {
+    const state = await teamPoolAPI.setDesktop(props.teamId, vmId, enabled)
+    desktopState.enabled = Boolean(state?.enabled ?? enabled)
+    desktopState.url = state?.url || null
+    desktopState.novnc_url = state?.novnc_url || null
+    if (activeSlot.value) {
+      activeSlot.value.desktop_enabled = desktopState.enabled
+      activeSlot.value.desktop_url = desktopExternalUrl.value || null
+    }
+    if (desktopState.enabled) {
+      if (!desktopExternalUrl.value) {
+        await nextTick()
+        connectDesktopWs()
+      }
+      appStore.showSuccess('浏览器桌面已开启，登录后请记得关闭以节省内存')
+    } else {
+      disconnectDesktopWs()
+      appStore.showSuccess('浏览器桌面已关闭')
+    }
+  } catch (err) {
+    wizardError.value = extractTeamErrorMessage(err, enabled ? '开启浏览器桌面失败' : '关闭浏览器桌面失败')
+  } finally {
+    desktopToggling.value = false
+  }
+}
+
+function disconnectDesktopWs(): void {
+  if (desktopWs) {
+    try {
+      desktopWs.onopen = null
+      desktopWs.onmessage = null
+      desktopWs.onerror = null
+      desktopWs.onclose = null
+      desktopWs.close()
+    } catch {
+      // ignore close errors
+    }
+    desktopWs = null
+  }
+  desktopWsState.value = 'idle'
+  desktopRfbBanner.value = ''
+  desktopBytesReceived.value = 0
+  desktopHasImageFrame.value = false
+}
+
+function connectDesktopWs(): void {
+  const vmId = activeVmId.value
+  if (!vmId || typeof WebSocket === 'undefined') return
+  disconnectDesktopWs()
+  desktopWsState.value = 'connecting'
+
+  const url = teamPoolAPI.desktopWsUrl(props.teamId, vmId)
+  let socket: WebSocket
+  try {
+    socket = new WebSocket(url)
+    socket.binaryType = 'arraybuffer'
+  } catch {
+    desktopWsState.value = 'error'
+    return
+  }
+  desktopWs = socket
+  let handshakeSent = false
+  const decoder = new TextDecoder()
+
+  socket.onopen = () => {
+    if (desktopWs !== socket) return
+    desktopWsState.value = 'connected'
+  }
+
+  socket.onmessage = (event) => {
+    if (desktopWs !== socket) return
+    if (event.data instanceof ArrayBuffer) {
+      desktopBytesReceived.value += event.data.byteLength
+      const bytes = new Uint8Array(event.data)
+
+      // Detect RFB protocol version handshake banner (e.g. "RFB 003.008\n")
+      if (!handshakeSent && bytes.length >= 12) {
+        const prefix = decoder.decode(bytes.subarray(0, 12))
+        if (prefix.startsWith('RFB ')) {
+          desktopRfbBanner.value = prefix.trim()
+          handshakeSent = true
+          try {
+            socket.send(new TextEncoder().encode('RFB 003.008\n'))
+          } catch {
+            // ignore
+          }
+          return
+        }
+      }
+
+      // If server streams raw PNG/JPEG frames, render them directly onto canvas
+      const isPng = bytes.length > 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+      const isJpeg = bytes.length > 2 && bytes[0] === 0xff && bytes[1] === 0xd8
+      if ((isPng || isJpeg) && desktopCanvasRef.value) {
+        const blob = new Blob([bytes], { type: isPng ? 'image/png' : 'image/jpeg' })
+        const img = new Image()
+        const objectUrl = URL.createObjectURL(blob)
+        img.onload = () => {
+          const canvas = desktopCanvasRef.value
+          if (canvas) {
+            const ctx = canvas.getContext('2d')
+            if (ctx) {
+              canvas.width = img.width
+              canvas.height = img.height
+              ctx.drawImage(img, 0, 0)
+              desktopHasImageFrame.value = true
+            }
+          }
+          URL.revokeObjectURL(objectUrl)
+        }
+        img.onerror = () => URL.revokeObjectURL(objectUrl)
+        img.src = objectUrl
+      }
+    }
+  }
+
+  socket.onerror = () => {
+    if (desktopWs !== socket) return
+    desktopWsState.value = 'error'
+  }
+
+  socket.onclose = () => {
+    if (desktopWs !== socket) return
+    desktopWs = null
+    if (desktopWsState.value !== 'error') {
+      desktopWsState.value = 'closed'
+    }
+  }
+}
+
+async function copyDesktopWsUrl(): Promise<void> {
+  if (!activeVmId.value) return
+  await copyToClipboard(teamPoolAPI.desktopWsUrl(props.teamId, activeVmId.value), '已复制桌面 WebSocket 地址')
+}
+
+// ==================== Step 2: Auth Modes ====================
+const authMode = ref<AuthMode>('pkce')
+
+function switchAuthMode(next: AuthMode): void {
+  authMode.value = next
+  wizardError.value = ''
+  wizardSuccess.value = ''
+  if (next !== 'shell') {
+    disconnectShellWs()
+  }
+}
+
+// Mode 1: PKCE OAuth
+const generatingOAuth = ref(false)
+const exchangingOAuth = ref(false)
+const oauthUrl = ref('')
+const oauthCallbackInput = ref('')
+
+async function handleGenerateOAuthURL(): Promise<void> {
+  const vmId = activeVmId.value
+  if (!vmId || generatingOAuth.value) return
+  generatingOAuth.value = true
+  wizardError.value = ''
+  wizardSuccess.value = ''
+  try {
+    const res = await teamPoolAPI.generateOAuthURL(props.teamId, vmId)
+    oauthUrl.value = res?.url || res?.auth_url || res?.authorize_url || ''
+    if (!oauthUrl.value) {
+      wizardError.value = '接口未返回有效的授权链接'
+    }
+  } catch (err) {
+    wizardError.value = extractTeamErrorMessage(err, '生成授权链接失败')
+  } finally {
+    generatingOAuth.value = false
+  }
+}
+
+async function handleExchangeOAuthCode(): Promise<void> {
+  const vmId = activeVmId.value
+  const code = oauthCallbackInput.value.trim()
+  if (!vmId || !code || exchangingOAuth.value) return
+  exchangingOAuth.value = true
+  wizardError.value = ''
+  wizardSuccess.value = ''
+  try {
+    const res = await teamPoolAPI.exchangeOAuthCode(props.teamId, vmId, code)
+    wizardSuccess.value = res?.message || '授权码校验成功，正在进入上线初始化'
+    appStore.showSuccess('授权成功')
+    emit('pool-updated')
+    goToWizardStep(3)
+  } catch (err) {
+    wizardError.value = extractTeamErrorMessage(err, '提交授权码失败')
+  } finally {
+    exchangingOAuth.value = false
+  }
+}
+
+// Mode 2: Interactive Shell
+const shellOutputRef = ref<HTMLElement | null>(null)
+const shellOutput = ref('')
+const shellInput = ref('')
+const shellWsState = ref<'idle' | 'connecting' | 'connected' | 'closed' | 'error'>('idle')
+let shellWs: WebSocket | null = null
+
+const shellWsBadgeColor = computed(() => {
+  if (shellWsState.value === 'connected') return 'success'
+  if (shellWsState.value === 'connecting') return 'warning'
+  if (shellWsState.value === 'error') return 'error'
+  return 'neutral'
+})
+
+const shellWsStatusText = computed(() => {
+  switch (shellWsState.value) {
+    case 'connected':
+      return '终端已连接'
+    case 'connecting':
+      return '连接中...'
+    case 'error':
+      return '连接异常'
+    case 'closed':
+      return '已断开'
+    default:
+      return '未连接'
+  }
+})
+
+function appendShellText(text: string): void {
+  const maxLen = 24000
+  const combined = shellOutput.value + text
+  shellOutput.value = combined.length > maxLen ? combined.slice(combined.length - maxLen) : combined
+  void nextTick(() => {
+    if (shellOutputRef.value) {
+      shellOutputRef.value.scrollTop = shellOutputRef.value.scrollHeight
+    }
+  })
+}
+
+function disconnectShellWs(): void {
+  if (shellWs) {
+    try {
+      shellWs.onopen = null
+      shellWs.onmessage = null
+      shellWs.onerror = null
+      shellWs.onclose = null
+      shellWs.close()
+    } catch {
+      // ignore close errors
+    }
+    shellWs = null
+  }
+  shellWsState.value = 'idle'
+}
+
+function connectShellWs(): void {
+  const vmId = activeVmId.value
+  if (!vmId || typeof WebSocket === 'undefined') return
+  disconnectShellWs()
+  shellWsState.value = 'connecting'
+  const url = teamPoolAPI.shellWsUrl(props.teamId, vmId)
+  let socket: WebSocket
+  try {
+    socket = new WebSocket(url)
+    socket.binaryType = 'arraybuffer'
+  } catch {
+    shellWsState.value = 'error'
+    appendShellText('\n[错误] 无法创建 WebSocket 连接\n')
+    return
+  }
+  shellWs = socket
+  const decoder = new TextDecoder()
+
+  socket.onopen = () => {
+    if (shellWs !== socket) return
+    shellWsState.value = 'connected'
+    appendShellText('[已连接 vm2api 交互终端]\n')
+  }
+
+  socket.onmessage = (event) => {
+    if (shellWs !== socket) return
+    if (typeof event.data === 'string') {
+      appendShellText(event.data)
+    } else if (event.data instanceof ArrayBuffer) {
+      appendShellText(decoder.decode(new Uint8Array(event.data), { stream: true }))
+    }
+  }
+
+  socket.onerror = () => {
+    if (shellWs !== socket) return
+    shellWsState.value = 'error'
+    appendShellText('\n[错误] 终端连接异常\n')
+  }
+
+  socket.onclose = () => {
+    if (shellWs !== socket) return
+    shellWs = null
+    if (shellWsState.value !== 'error') {
+      shellWsState.value = 'closed'
+      appendShellText('\n[终端连接已断开]\n')
+    }
+  }
+}
+
+function sendShellRaw(data: string): void {
+  if (!shellWs || shellWs.readyState !== WebSocket.OPEN) return
+  shellWs.send(data)
+}
+
+function handleSendShellLine(): void {
+  if (!shellWs || shellWs.readyState !== WebSocket.OPEN) return
+  const line = shellInput.value
+  shellInput.value = ''
+  shellWs.send(`${line}\n`)
+}
+
+// Mode 3: Cookie / Setup Token
+const credentialInput = ref('')
+const credentialNote = ref('')
+const importingCredential = ref(false)
+
+const detectedCredentialType = computed<'session_key' | 'setup_token' | 'cookie'>(() => {
+  const val = credentialInput.value.trim()
+  if (val.startsWith('sk-ant-oat')) return 'setup_token'
+  if (val.startsWith('sk-ant-sid')) return 'session_key'
+  return 'cookie'
+})
+
+const detectedCredentialLabel = computed(() => {
+  const val = credentialInput.value.trim()
+  if (!val) return ''
+  if (val.startsWith('sk-ant-oat')) return 'Setup Token (sk-ant-oat...)'
+  if (val.startsWith('sk-ant-sid')) return 'Session Cookie (sk-ant-sid...)'
+  return '自定义 Cookie / Token'
+})
+
+async function handleImportCredential(): Promise<void> {
+  const vmId = activeVmId.value
+  const value = credentialInput.value.trim()
+  if (!vmId || !value || importingCredential.value) return
+  importingCredential.value = true
+  wizardError.value = ''
+  wizardSuccess.value = ''
+  const kind = detectedCredentialType.value
+  try {
+    const res = await teamPoolAPI.importCredential(props.teamId, vmId, {
+      credential: value,
+      type: kind,
+      credential_type: kind,
+      ...(kind === 'session_key' ? { session_key: value, cookie: value } : {}),
+      ...(kind === 'setup_token' ? { setup_token: value, token: value } : {}),
+      ...(credentialNote.value ? { note: credentialNote.value } : {}),
+    })
+    wizardSuccess.value = res?.message || '凭证导入成功，正在进入上线初始化'
+    appStore.showSuccess('凭证已导入')
+    credentialInput.value = ''
+    emit('pool-updated')
+    goToWizardStep(3)
+  } catch (err) {
+    wizardError.value = extractTeamErrorMessage(err, '导入凭证失败')
+  } finally {
+    importingCredential.value = false
+  }
+}
+
+// ==================== Step 3: Bootstrap Polling ====================
+const bootstrapStatus = ref<TeamPoolBootstrapStatus | null>(null)
+const pollingBootstrap = ref(false)
+const triggeringBootstrap = ref(false)
+let bootstrapPollTimer: ReturnType<typeof setInterval> | null = null
+
+const isBootstrapReady = computed(() => {
+  const bs = bootstrapStatus.value
+  if (!bs) return false
+  const s = String(bs.status || bs.state || '').toLowerCase()
+  return Boolean(bs.ready || bs.completed || s === 'ready' || s === 'completed' || s === 'active')
+})
+
+const bootstrapErrorText = computed(() => {
+  const bs = bootstrapStatus.value
+  if (!bs) return ''
+  const s = String(bs.status || bs.state || '').toLowerCase()
+  if (s === 'error' || s === 'failed') {
+    return bs.error || bs.last_error || bs.message || '初始化流程返回失败状态'
+  }
+  return ''
+})
+
+const bootstrapStatusColor = computed(() => {
+  if (isBootstrapReady.value) return 'success'
+  if (bootstrapErrorText.value) return 'error'
+  return 'warning'
+})
+
+const bootstrapStatusLabel = computed(() => {
+  if (isBootstrapReady.value) return '已完成'
+  if (bootstrapErrorText.value) return '失败'
+  const raw = String(bootstrapStatus.value?.status || bootstrapStatus.value?.state || '').toLowerCase()
+  if (raw === 'running') return '初始化中'
+  return raw || '待完成'
+})
+
+function stopBootstrapPolling(): void {
+  if (bootstrapPollTimer) {
+    clearInterval(bootstrapPollTimer)
+    bootstrapPollTimer = null
+  }
+}
+
+function startBootstrapPolling(): void {
+  stopBootstrapPolling()
+  void fetchBootstrapStatus(false)
+  bootstrapPollTimer = setInterval(() => {
+    if (!wizardOpen.value || wizardStep.value !== 3 || !activeVmId.value) {
+      stopBootstrapPolling()
+      return
+    }
+    void fetchBootstrapStatus(false)
+  }, 3000)
+}
+
+async function fetchBootstrapStatus(manual: boolean): Promise<void> {
+  const vmId = activeVmId.value
+  if (!vmId || (pollingBootstrap.value && !manual)) return
+  pollingBootstrap.value = true
+  try {
+    const res = await teamPoolAPI.getBootstrap(props.teamId, vmId)
+    if (isUnmounted) return
+    bootstrapStatus.value = res
+    if (isBootstrapReady.value) {
+      stopBootstrapPolling()
+      if (desktopState.enabled) {
+        desktopState.enabled = false
+        disconnectDesktopWs()
+      }
+      if (activeSlot.value) {
+        activeSlot.value.desktop_enabled = false
+      }
+      await refreshAll()
+      emit('pool-updated')
+    } else if (bootstrapErrorText.value) {
+      stopBootstrapPolling()
+    }
+  } catch (err) {
+    if (manual) {
+      appStore.showError(extractTeamErrorMessage(err, '查询初始化状态失败'))
+    }
+  } finally {
+    pollingBootstrap.value = false
+  }
+}
+
+async function handleTriggerBootstrap(): Promise<void> {
+  const vmId = activeVmId.value
+  if (!vmId || triggeringBootstrap.value) return
+  triggeringBootstrap.value = true
+  try {
+    const res = await teamPoolAPI.triggerBootstrap(props.teamId, vmId)
+    bootstrapStatus.value = res
+    appStore.showSuccess('已触发上线初始化')
+    if (!isBootstrapReady.value) {
+      startBootstrapPolling()
+    } else {
+      desktopState.enabled = false
+      disconnectDesktopWs()
+      await refreshAll()
+      emit('pool-updated')
+    }
+  } catch (err) {
+    appStore.showError(extractTeamErrorMessage(err, '触发初始化失败'))
+  } finally {
+    triggeringBootstrap.value = false
+  }
+}
+
+// ==================== Lifecycle ====================
+watch(
+  () => props.teamId,
+  () => {
+    closeWizard()
+    pool.value = null
+    proxies.value = []
+    slots.value = []
+    void refreshAll()
+  },
+  { immediate: true },
+)
+
+onUnmounted(() => {
+  isUnmounted = true
+  stopBootstrapPolling()
+  disconnectDesktopWs()
+  disconnectShellWs()
+})
+</script>

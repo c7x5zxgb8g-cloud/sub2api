@@ -314,6 +314,7 @@ type RateLimitCacheInvalidator interface {
 type APIKeyService struct {
 	AppOAuth                  *AppOAuthService
 	teams                     *TeamService
+	teamExclusivePools        *TeamExclusivePoolService
 	subsites                  *SubsiteService
 	groupPolicy               APIKeyGroupPolicy
 	groupAntiDistillation     *GroupAntiDistillationService
@@ -523,10 +524,36 @@ func (s *APIKeyService) incrementAPIKeyErrorCount(ctx context.Context, userID in
 	_ = s.cache.IncrementCreateAttemptCount(ctx, userID)
 }
 
+// SetTeamExclusivePools attaches the optional team exclusive pool service.
+func (s *APIKeyService) SetTeamExclusivePools(svc *TeamExclusivePoolService) {
+	if s == nil {
+		return
+	}
+	s.teamExclusivePools = svc
+}
+
 // canUserBindGroup 检查用户是否可以绑定指定分组
+// 对于团队专属号池分组：仅允许对应团队的在职成员在绑定该团队的 Key 上下文中使用（个人 Key 与其他团队均禁止）
 // 对于订阅类型分组：检查用户是否有有效订阅
 // 对于标准类型分组：使用原有的 AllowedGroups 和 IsExclusive 逻辑
 func (s *APIKeyService) canUserBindGroup(ctx context.Context, user *User, group *Group) bool {
+	if user == nil || group == nil {
+		return false
+	}
+	if s.teamExclusivePools != nil {
+		ownerTeamID, isTeamPool, err := s.teamExclusivePools.GetTeamIDByGroupID(ctx, group.ID)
+		if err != nil {
+			return false
+		}
+		if isTeamPool {
+			teamID := teamIDFromKeyContext(ctx)
+			if teamID == nil || *teamID != ownerTeamID {
+				return false
+			}
+			active, err := s.teamExclusivePools.IsActiveTeamMember(ctx, ownerTeamID, user.ID)
+			return err == nil && active
+		}
+	}
 	if user.SubsiteID != nil {
 		groups, err := s.subsiteGroupsForUser(ctx, user)
 		if err != nil {
@@ -1323,20 +1350,58 @@ func (s *APIKeyService) GetAvailableGroups(ctx context.Context, userID int64) ([
 	}
 
 	// 获取用户的所有有效订阅
-	activeSubscriptions, err := s.userSubRepo.ListActiveByUserID(ctx, userID)
-	if err != nil {
-		return nil, fmt.Errorf("list active subscriptions: %w", err)
+	subscribedGroupIDs := make(map[int64]bool)
+	if s.userSubRepo != nil {
+		activeSubscriptions, err := s.userSubRepo.ListActiveByUserID(ctx, userID)
+		if err != nil {
+			return nil, fmt.Errorf("list active subscriptions: %w", err)
+		}
+		for _, sub := range activeSubscriptions {
+			subscribedGroupIDs[sub.GroupID] = true
+		}
 	}
 
-	// 构建订阅分组 ID 集合
-	subscribedGroupIDs := make(map[int64]bool)
-	for _, sub := range activeSubscriptions {
-		subscribedGroupIDs[sub.GroupID] = true
+	var allTeamGroups map[int64]int64
+	allowedTeamGroups := make(map[int64]bool)
+	if s.teamExclusivePools != nil {
+		allTeamGroups, err = s.teamExclusivePools.GetAllTeamExclusiveGroupIDs(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list team exclusive groups: %w", err)
+		}
+		if teamID := teamIDFromKeyContext(ctx); teamID != nil {
+			active, err := s.teamExclusivePools.IsActiveTeamMember(ctx, *teamID, userID)
+			if err != nil {
+				return nil, fmt.Errorf("check team membership: %w", err)
+			}
+			if active {
+				gid, found, err := s.teamExclusivePools.GetGroupIDByTeamID(ctx, *teamID)
+				if err != nil {
+					return nil, fmt.Errorf("get team exclusive group: %w", err)
+				}
+				if found {
+					allowedTeamGroups[gid] = true
+				}
+			}
+		} else if isChannelDisplayAllTeams(ctx) {
+			gids, err := s.teamExclusivePools.GetActiveGroupIDsForUser(ctx, userID)
+			if err != nil {
+				return nil, fmt.Errorf("list active team groups for user: %w", err)
+			}
+			for _, gid := range gids {
+				allowedTeamGroups[gid] = true
+			}
+		}
 	}
 
 	// 过滤出用户有权限的分组
 	availableGroups := make([]Group, 0)
 	for _, group := range allGroups {
+		if _, isTeamPool := allTeamGroups[group.ID]; isTeamPool {
+			if allowedTeamGroups[group.ID] {
+				availableGroups = append(availableGroups, group)
+			}
+			continue
+		}
 		if siteGroups != nil {
 			if _, ok := siteGroups[group.ID]; !ok || group.IsSubscriptionType() {
 				continue

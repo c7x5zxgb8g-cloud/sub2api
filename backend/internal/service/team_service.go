@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/mail"
 	"strings"
@@ -29,6 +30,15 @@ type TeamService struct {
 	authCache      APIKeyAuthCacheInvalidator
 	settingService *SettingService
 	hooks          TeamPlatformHooks
+	exclusivePools *TeamExclusivePoolService
+}
+
+// SetExclusivePools attaches the optional team exclusive pool coordinator.
+func (s *TeamService) SetExclusivePools(svc *TeamExclusivePoolService) {
+	if s == nil {
+		return
+	}
+	s.exclusivePools = svc
 }
 
 func NewTeamService(
@@ -305,6 +315,16 @@ func (s *TeamService) CreateTeam(ctx context.Context, ownerUserID int64, req Cre
 		return nil, err
 	}
 
+	if s.exclusivePools != nil {
+		poolSvc := s.exclusivePools
+		tid, tname := team.ID, team.Name
+		go func() {
+			notifyCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			poolSvc.NotifyEnsurePool(notifyCtx, tid, tname)
+		}()
+	}
+
 	return buildTeamDetail(team, member, 1), nil
 }
 
@@ -477,6 +497,18 @@ func (s *TeamService) UpdateTeam(ctx context.Context, teamID, actorUserID int64,
 	}
 	if (statusChanged || limitChanged) && s.hooks != nil {
 		s.hooks.OnTeamBalanceOrStatusChanged(ctx, teamID)
+	}
+	if repoIn.Name != nil && updated != nil && s.exclusivePools != nil {
+		if err := s.exclusivePools.SyncTeamExclusiveNames(ctx, teamID, updated.Name); err != nil {
+			slog.Warn("team_exclusive_pool_sync_names_failed", "team_id", teamID, "error", err)
+		}
+		poolSvc := s.exclusivePools
+		newName := updated.Name
+		go func() {
+			notifyCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			poolSvc.NotifyRenamePool(notifyCtx, teamID, newName)
+		}()
 	}
 	return updated, nil
 }

@@ -238,6 +238,14 @@ func (s *APIKeyService) lookupTeamCredential(ctx context.Context, raw string) (*
 	u := *k.User
 	u.Team = t
 	u.Balance = t.Balance
+	if s.teamExclusivePools != nil {
+		if gid, found, err := s.teamExclusivePools.GetGroupIDByTeamID(ctx, *k.TeamID); err == nil && found {
+			allowed := make([]int64, len(u.AllowedGroups), len(u.AllowedGroups)+1)
+			copy(allowed, u.AllowedGroups)
+			allowed = append(allowed, gid)
+			u.AllowedGroups = allowed
+		}
+	}
 	k.User = &u
 	if k.Group != nil && k.Group.IsSubscriptionType() {
 		return nil, ErrTeamSubscriptionNotSupported

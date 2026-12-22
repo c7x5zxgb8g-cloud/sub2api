@@ -13,8 +13,9 @@ import type { Group } from '@/types'
  * - Subscription groups: user has active subscription
  * @returns List of available groups
  */
-export async function getAvailable(): Promise<Group[]> {
-  const { data } = await apiClient.get<Group[]>('/groups/available')
+export async function getAvailable(teamId?: number): Promise<Group[]> {
+  const params = teamId && teamId > 0 ? { team_id: teamId } : undefined
+  const { data } = await apiClient.get<Group[]>('/groups/available', { params })
   return data
 }
 

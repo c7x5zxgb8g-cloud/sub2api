@@ -63,6 +63,13 @@ func normalizeAPIKeyGroupIDs(primary *int64, ids []int64) ([]int64, error) {
 	return append([]int64(nil), ids...), nil
 }
 
+func keyTeamContext(ctx context.Context, key *APIKey) context.Context {
+	if key != nil && key.TeamID != nil && *key.TeamID > 0 {
+		return WithTeamKeyContext(ctx, *key.TeamID)
+	}
+	return ctx
+}
+
 func (s *APIKeyService) validateAPIKeyGroups(ctx context.Context, user *User, ids []int64) error {
 	for _, id := range ids {
 		group, err := s.groupRepo.GetByID(ctx, id)
@@ -111,7 +118,8 @@ func (s *APIKeyService) PinAPIKeyGroup(ctx context.Context, key *APIKey, id int6
 	if err != nil {
 		return nil, err
 	}
-	if key.User == nil || !group.IsActive() || !s.canUserBindGroup(ctx, key.User, group) {
+	keyCtx := keyTeamContext(ctx, key)
+	if key.User == nil || !group.IsActive() || !s.canUserBindGroup(keyCtx, key.User, group) {
 		return nil, ErrGroupNotAllowed
 	}
 	selected, err := s.apiKeyWithGroup(ctx, key, group)
@@ -154,6 +162,7 @@ func (s *APIKeyService) BillingGroups(ctx context.Context, key *APIKey) ([]*APIK
 	if policyErr != nil {
 		return nil, policyErr
 	}
+	keyCtx := keyTeamContext(ctx, key)
 	var out []*APIKey
 	for _, id := range key.ConfiguredGroupIDs() {
 		group, err := s.groupRepo.GetByIDLite(ctx, id)
@@ -163,7 +172,7 @@ func (s *APIKeyService) BillingGroups(ctx context.Context, key *APIKey) ([]*APIK
 		if err != nil {
 			return nil, err
 		}
-		if !s.canUserBindGroup(ctx, key.User, group) {
+		if !s.canUserBindGroup(keyCtx, key.User, group) {
 			continue
 		}
 		copyKey := *key
@@ -218,7 +227,7 @@ func (s *APIKeyService) ModelListingGroups(ctx context.Context, key *APIKey, acc
 			if sub == nil || !sub.IsActive() {
 				continue
 			}
-		} else if !key.User.CanBindGroup(id, group.IsExclusive) {
+		} else if !s.canUserBindGroup(keyTeamContext(ctx, key), key.User, group) {
 			continue
 		}
 		candidate, err := s.apiKeyWithGroup(ctx, key, group)
@@ -288,7 +297,7 @@ func (s *APIKeyService) SelectRequestGroup(ctx context.Context, key *APIKey, mod
 				}
 			}
 		} else {
-			if !key.User.CanBindGroup(id, group.IsExclusive) {
+			if !s.canUserBindGroup(keyTeamContext(ctx, key), key.User, group) {
 				continue
 			}
 		}
