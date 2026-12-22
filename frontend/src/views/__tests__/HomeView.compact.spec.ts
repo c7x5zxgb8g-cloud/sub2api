@@ -220,11 +220,15 @@ describe('HomeView compact mode', () => {
       'hunyuan',
       'mimo',
     ]) {
-      expect(domestic.find(`[data-testid="provider-card-${id}"]`).exists()).toBe(true)
+      const card = domestic.find(`[data-testid="provider-card-${id}"]`)
+      expect(card.exists()).toBe(true)
+      expect(card.find('svg').exists()).toBe(true)
     }
 
     for (const id of ['claude', 'gpt', 'gemini', 'grok', 'antigravity']) {
-      expect(global.find(`[data-testid="provider-card-${id}"]`).exists()).toBe(true)
+      const card = global.find(`[data-testid="provider-card-${id}"]`)
+      expect(card.exists()).toBe(true)
+      expect(card.find('svg').exists()).toBe(true)
     }
 
     expect(domestic.findAll('button').length).toBe(0)

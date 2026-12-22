@@ -2,11 +2,15 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
+import PlatformIcon from '@/components/common/PlatformIcon.vue'
+import type { GroupPlatform } from '@/types'
 
 type ProtocolId = 'claude' | 'openai' | 'gemini' | 'domestic'
 
 interface ProtocolSpec {
   id: ProtocolId
+  platform: GroupPlatform
+  iconClass: string
   tabKey: string
   label: string
   method: string
@@ -49,6 +53,8 @@ const protocols = computed<ProtocolSpec[]>(() => {
   return [
     {
       id: 'claude',
+      platform: 'anthropic',
+      iconClass: 'text-[#D97757] dark:text-[#E59277]',
       tabKey: 'home.enterprise.workbench.tabs.claude',
       label: 'Claude',
       method: 'POST',
@@ -146,6 +152,8 @@ const protocols = computed<ProtocolSpec[]>(() => {
     },
     {
       id: 'openai',
+      platform: 'openai',
+      iconClass: 'text-[#1D1D1D] dark:text-[#F5F5F2]',
       tabKey: 'home.enterprise.workbench.tabs.openai',
       label: 'OpenAI',
       method: 'POST',
@@ -218,6 +226,8 @@ const protocols = computed<ProtocolSpec[]>(() => {
     },
     {
       id: 'gemini',
+      platform: 'gemini',
+      iconClass: 'text-[#4285F4] dark:text-[#73A7FF]',
       tabKey: 'home.enterprise.workbench.tabs.gemini',
       label: 'Gemini',
       method: 'POST',
@@ -297,6 +307,8 @@ const protocols = computed<ProtocolSpec[]>(() => {
     },
     {
       id: 'domestic',
+      platform: 'deepseek',
+      iconClass: 'text-[#4D6BFE] dark:text-[#758EFF]',
       tabKey: 'home.enterprise.workbench.tabs.domestic',
       label: 'CN Models',
       method: 'POST',
@@ -485,7 +497,7 @@ onBeforeUnmount(() => {
           role="tab"
           :aria-selected="activeProtocol === spec.id"
           :data-testid="`workbench-tab-${spec.id}`"
-          class="relative whitespace-nowrap border-b-2 px-2 py-1.5 text-[11px] font-medium transition-colors sm:px-2.5 sm:text-xs"
+          class="relative inline-flex items-center gap-1 whitespace-nowrap border-b-2 px-1.5 py-1.5 text-[11px] font-medium transition-colors sm:gap-1.5 sm:px-2.5 sm:text-xs"
           :class="
             activeProtocol === spec.id
               ? 'border-[#E86F2D] text-[#1D1D1D] dark:border-[#F07C3D] dark:text-[#F5F5F2]'
@@ -493,7 +505,8 @@ onBeforeUnmount(() => {
           "
           @click="selectProtocol(spec.id)"
         >
-          {{ t(spec.tabKey) }}
+          <PlatformIcon :platform="spec.platform" size="xs" :class="spec.iconClass" />
+          <span>{{ t(spec.tabKey) }}</span>
         </button>
       </div>
     </div>

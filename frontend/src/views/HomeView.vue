@@ -469,9 +469,10 @@
               >
                 <div class="flex items-center justify-between gap-2">
                   <div
-                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-[#E7E5E0] bg-[#F9F8F6] font-mono text-[11px] font-semibold tracking-wider text-[#1D1D1D] dark:border-[#26292E] dark:bg-[#1B1E23] dark:text-[#F5F5F2]"
+                    class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[#E7E5E0] bg-[#F9F8F6] dark:border-[#26292E] dark:bg-[#1B1E23]"
+                    :class="provider.iconClass"
                   >
-                    {{ provider.mark }}
+                    <PlatformIcon :platform="provider.platform" size="lg" />
                   </div>
                   <span
                     class="inline-flex shrink-0 items-center gap-1.5 font-mono text-[10px] font-medium text-[#C24E12] dark:text-[#F07C3D]"
@@ -532,9 +533,10 @@
               >
                 <div class="flex items-center justify-between gap-2">
                   <div
-                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-[#E7E5E0] bg-[#F9F8F6] font-mono text-[11px] font-semibold tracking-wider text-[#1D1D1D] dark:border-[#26292E] dark:bg-[#1B1E23] dark:text-[#F5F5F2]"
+                    class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[#E7E5E0] bg-[#F9F8F6] dark:border-[#26292E] dark:bg-[#1B1E23]"
+                    :class="provider.iconClass"
                   >
-                    {{ provider.mark }}
+                    <PlatformIcon :platform="provider.platform" size="lg" />
                   </div>
                   <span
                     class="inline-flex shrink-0 items-center gap-1.5 font-mono text-[10px] font-medium text-[#C24E12] dark:text-[#F07C3D]"
@@ -833,6 +835,8 @@ import BrandLogo from '@/components/common/BrandLogo.vue'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import EnterpriseApiWorkbench from '@/components/landing/EnterpriseApiWorkbench.vue'
 import Icon from '@/components/icons/Icon.vue'
+import PlatformIcon from '@/components/common/PlatformIcon.vue'
+import type { GroupPlatform } from '@/types'
 import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 
@@ -920,24 +924,44 @@ const capabilityItems = [
   { key: 'billingAudit', icon: 'chart' as const },
 ]
 
-const domesticProviders = [
-  { id: 'deepseek', mark: 'DS', protocol: '/v1/chat/completions' },
-  { id: 'qwen', mark: 'QW', protocol: '/v1/chat/completions' },
-  { id: 'kimi', mark: 'KM', protocol: '/v1/chat/completions' },
-  { id: 'zhipu', mark: 'ZP', protocol: '/v1/chat/completions' },
-  { id: 'minimax', mark: 'MM', protocol: '/v1/chat/completions' },
-  { id: 'doubao', mark: 'DB', protocol: '/v1/chat/completions' },
-  { id: 'hunyuan', mark: 'HY', protocol: '/v1/chat/completions' },
-  { id: 'mimo', mark: 'MI', protocol: '/v1/chat/completions' },
-] as const
+interface EcosystemProvider {
+  id:
+    | 'deepseek'
+    | 'qwen'
+    | 'kimi'
+    | 'zhipu'
+    | 'minimax'
+    | 'doubao'
+    | 'hunyuan'
+    | 'mimo'
+    | 'claude'
+    | 'gpt'
+    | 'gemini'
+    | 'grok'
+    | 'antigravity'
+  platform: GroupPlatform
+  iconClass: string
+  protocol: string
+}
 
-const globalProviders = [
-  { id: 'claude', mark: 'CL', protocol: '/v1/messages' },
-  { id: 'gpt', mark: 'OA', protocol: '/v1/responses' },
-  { id: 'gemini', mark: 'GM', protocol: '/v1beta/models' },
-  { id: 'grok', mark: 'GK', protocol: '/v1/chat/completions' },
-  { id: 'antigravity', mark: 'AG', protocol: 'Unified Pool' },
-] as const
+const domesticProviders: EcosystemProvider[] = [
+  { id: 'deepseek', platform: 'deepseek', iconClass: 'text-[#4D6BFE] dark:text-[#758EFF]', protocol: '/v1/chat/completions' },
+  { id: 'qwen', platform: 'qwen', iconClass: 'text-[#615CED] dark:text-[#8E8AF6]', protocol: '/v1/chat/completions' },
+  { id: 'kimi', platform: 'kimi', iconClass: 'text-[#1D1D1D] dark:text-[#F5F5F2]', protocol: '/v1/chat/completions' },
+  { id: 'zhipu', platform: 'zhipu', iconClass: 'text-[#3859FF] dark:text-[#6E86FF]', protocol: '/v1/chat/completions' },
+  { id: 'minimax', platform: 'minimax', iconClass: 'text-[#E8506B] dark:text-[#F4748B]', protocol: '/v1/chat/completions' },
+  { id: 'doubao', platform: 'doubao', iconClass: 'text-[#3370FF] dark:text-[#6895FF]', protocol: '/v1/chat/completions' },
+  { id: 'hunyuan', platform: 'hunyuan', iconClass: 'text-[#006EFF] dark:text-[#4D9BFF]', protocol: '/v1/chat/completions' },
+  { id: 'mimo', platform: 'mimo', iconClass: 'text-[#FF6900] dark:text-[#FF8533]', protocol: '/v1/chat/completions' },
+]
+
+const globalProviders: EcosystemProvider[] = [
+  { id: 'claude', platform: 'anthropic', iconClass: 'text-[#D97757] dark:text-[#E59277]', protocol: '/v1/messages' },
+  { id: 'gpt', platform: 'openai', iconClass: 'text-[#1D1D1D] dark:text-[#F5F5F2]', protocol: '/v1/responses' },
+  { id: 'gemini', platform: 'gemini', iconClass: 'text-[#4285F4] dark:text-[#73A7FF]', protocol: '/v1beta/models' },
+  { id: 'grok', platform: 'grok', iconClass: 'text-[#1D1D1D] dark:text-[#F5F5F2]', protocol: '/v1/chat/completions' },
+  { id: 'antigravity', platform: 'antigravity', iconClass: 'text-[#E86F2D] dark:text-[#F07C3D]', protocol: 'Unified Pool' },
+]
 
 const comparisonRows = ['pricing', 'models', 'management', 'stability', 'control'] as const
 
