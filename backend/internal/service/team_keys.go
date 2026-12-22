@@ -239,10 +239,10 @@ func (s *APIKeyService) lookupTeamCredential(ctx context.Context, raw string) (*
 	u.Team = t
 	u.Balance = t.Balance
 	if s.teamExclusivePools != nil {
-		if gid, found, err := s.teamExclusivePools.GetGroupIDByTeamID(ctx, *k.TeamID); err == nil && found {
-			allowed := make([]int64, len(u.AllowedGroups), len(u.AllowedGroups)+1)
+		if gids, err := s.teamExclusivePools.GetGroupIDsByTeamID(ctx, *k.TeamID); err == nil && len(gids) > 0 {
+			allowed := make([]int64, len(u.AllowedGroups), len(u.AllowedGroups)+len(gids))
 			copy(allowed, u.AllowedGroups)
-			allowed = append(allowed, gid)
+			allowed = append(allowed, gids...)
 			u.AllowedGroups = allowed
 		}
 	}

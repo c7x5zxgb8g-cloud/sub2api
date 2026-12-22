@@ -25,6 +25,7 @@ func scanTeamExclusivePool(row interface{ Scan(dest ...any) error }) (*service.T
 	var groupID, channelID, accountID sql.NullInt64
 	if err := row.Scan(
 		&rec.TeamID,
+		&rec.Platform,
 		&groupID,
 		&channelID,
 		&accountID,
@@ -53,17 +54,51 @@ func scanTeamExclusivePool(row interface{ Scan(dest ...any) error }) (*service.T
 	return &rec, nil
 }
 
-func (r *teamExclusivePoolRepository) GetByTeamID(ctx context.Context, teamID int64) (*service.TeamExclusivePool, error) {
+func (r *teamExclusivePoolRepository) ListByTeamID(ctx context.Context, teamID int64) ([]service.TeamExclusivePool, error) {
+	if r == nil || r.db == nil || teamID <= 0 {
+		return []service.TeamExclusivePool{}, nil
+	}
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT team_id, platform, exclusive_group_id, channel_id, account_id,
+		        vm2api_owner_id, vm2api_pool_id, vm2api_api_key_id,
+		        status, last_error, created_at, updated_at
+		   FROM team_exclusive_pools
+		  WHERE team_id = $1
+		  ORDER BY CASE platform
+		           WHEN 'anthropic' THEN 1
+		           WHEN 'openai' THEN 2
+		           WHEN 'gemini' THEN 3
+		           ELSE 9
+		           END, platform ASC`,
+		teamID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]service.TeamExclusivePool, 0)
+	for rows.Next() {
+		rec, err := scanTeamExclusivePool(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *rec)
+	}
+	return out, rows.Err()
+}
+
+func (r *teamExclusivePoolRepository) GetByTeamIDAndPlatform(ctx context.Context, teamID int64, platform string) (*service.TeamExclusivePool, error) {
 	if r == nil || r.db == nil || teamID <= 0 {
 		return nil, service.ErrTeamExclusivePoolNotFound
 	}
 	row := r.db.QueryRowContext(ctx,
-		`SELECT team_id, exclusive_group_id, channel_id, account_id,
+		`SELECT team_id, platform, exclusive_group_id, channel_id, account_id,
 		        vm2api_owner_id, vm2api_pool_id, vm2api_api_key_id,
 		        status, last_error, created_at, updated_at
 		   FROM team_exclusive_pools
-		  WHERE team_id = $1`,
-		teamID,
+		  WHERE team_id = $1 AND platform = $2`,
+		teamID, platform,
 	)
 	rec, err := scanTeamExclusivePool(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -91,12 +126,12 @@ func (r *teamExclusivePoolRepository) Upsert(ctx context.Context, pool *service.
 	}
 	row := r.db.QueryRowContext(ctx,
 		`INSERT INTO team_exclusive_pools (
-		     team_id, exclusive_group_id, channel_id, account_id,
+		     team_id, platform, exclusive_group_id, channel_id, account_id,
 		     vm2api_owner_id, vm2api_pool_id, vm2api_api_key_id,
 		     status, last_error, created_at, updated_at
 		 )
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), NOW())
-		 ON CONFLICT (team_id) DO UPDATE SET
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), NOW())
+		 ON CONFLICT (team_id, platform) DO UPDATE SET
 		     exclusive_group_id = EXCLUDED.exclusive_group_id,
 		     channel_id = EXCLUDED.channel_id,
 		     account_id = EXCLUDED.account_id,
@@ -106,10 +141,11 @@ func (r *teamExclusivePoolRepository) Upsert(ctx context.Context, pool *service.
 		     status = EXCLUDED.status,
 		     last_error = EXCLUDED.last_error,
 		     updated_at = NOW()
-		 RETURNING team_id, exclusive_group_id, channel_id, account_id,
+		 RETURNING team_id, platform, exclusive_group_id, channel_id, account_id,
 		           vm2api_owner_id, vm2api_pool_id, vm2api_api_key_id,
 		           status, last_error, created_at, updated_at`,
 		pool.TeamID,
+		pool.Platform,
 		groupID,
 		channelID,
 		accountID,
@@ -200,24 +236,32 @@ func (r *teamExclusivePoolRepository) GetTeamIDByGroupID(ctx context.Context, gr
 	return teamID, true, nil
 }
 
-func (r *teamExclusivePoolRepository) GetGroupIDByTeamID(ctx context.Context, teamID int64) (int64, bool, error) {
+func (r *teamExclusivePoolRepository) GetGroupIDsByTeamID(ctx context.Context, teamID int64) ([]int64, error) {
 	if r == nil || r.db == nil || teamID <= 0 {
-		return 0, false, nil
+		return nil, nil
 	}
-	var groupID sql.NullInt64
-	err := r.db.QueryRowContext(ctx,
+	rows, err := r.db.QueryContext(ctx,
 		`SELECT exclusive_group_id
 		   FROM team_exclusive_pools
-		  WHERE team_id = $1`,
+		  WHERE team_id = $1
+		    AND exclusive_group_id IS NOT NULL
+		  ORDER BY exclusive_group_id ASC`,
 		teamID,
-	).Scan(&groupID)
-	if errors.Is(err, sql.ErrNoRows) || !groupID.Valid {
-		return 0, false, nil
-	}
+	)
 	if err != nil {
-		return 0, false, err
+		return nil, err
 	}
-	return groupID.Int64, true, nil
+	defer func() { _ = rows.Close() }()
+
+	var out []int64
+	for rows.Next() {
+		var gid int64
+		if err := rows.Scan(&gid); err != nil {
+			return nil, err
+		}
+		out = append(out, gid)
+	}
+	return out, rows.Err()
 }
 
 func (r *teamExclusivePoolRepository) IsActiveTeamMember(ctx context.Context, teamID, userID int64) (bool, error) {
@@ -262,13 +306,32 @@ func truncateNameMaxRunes(s string, max int) string {
 	return string(runes[:max])
 }
 
-func fallbackTeamExclusiveName(name string, teamID int64) string {
-	suffix := fmt.Sprintf(" (#%d)", teamID)
+func composeNameWithSuffix(base, suffix string) string {
 	maxBase := 100 - len([]rune(suffix))
 	if maxBase < 1 {
-		maxBase = 1
+		return truncateNameMaxRunes(suffix, 100)
 	}
-	return truncateNameMaxRunes(name, maxBase) + suffix
+	return truncateNameMaxRunes(base, maxBase) + suffix
+}
+
+func fallbackTeamExclusiveName(name string, teamID int64) string {
+	return composeNameWithSuffix(name, fmt.Sprintf(" (#%d)", teamID))
+}
+
+func teamExclusiveGroupName(baseName, platform string) string {
+	label := service.TeamExclusivePoolPlatformLabel(platform)
+	if label == "" {
+		return truncateNameMaxRunes(baseName, 100)
+	}
+	return composeNameWithSuffix(baseName, " · "+label)
+}
+
+func fallbackTeamExclusiveGroupName(baseName string, teamID int64, platform string) string {
+	label := service.TeamExclusivePoolPlatformLabel(platform)
+	if label == "" {
+		return fallbackTeamExclusiveName(baseName, teamID)
+	}
+	return composeNameWithSuffix(baseName, fmt.Sprintf(" (#%d) · %s", teamID, label))
 }
 
 func (r *teamExclusivePoolRepository) SyncTeamExclusiveNames(ctx context.Context, teamID int64, newName string) error {
@@ -279,45 +342,57 @@ func (r *teamExclusivePoolRepository) SyncTeamExclusiveNames(ctx context.Context
 	if baseName == "" {
 		return nil
 	}
-	pool, err := r.GetByTeamID(ctx, teamID)
-	if errors.Is(err, service.ErrTeamExclusivePoolNotFound) {
-		return nil
-	}
+	pools, err := r.ListByTeamID(ctx, teamID)
 	if err != nil {
 		return err
 	}
-	fallback := fallbackTeamExclusiveName(baseName, teamID)
-	if pool.ExclusiveGroupID != nil && *pool.ExclusiveGroupID > 0 {
-		if _, err := r.db.ExecContext(ctx,
-			`UPDATE groups SET name = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL`,
-			baseName, *pool.ExclusiveGroupID,
-		); err != nil {
-			if isPGUniqueViolation(err) {
-				if _, err2 := r.db.ExecContext(ctx,
-					`UPDATE groups SET name = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL`,
-					fallback, *pool.ExclusiveGroupID,
-				); err2 != nil {
-					return err2
+	if len(pools) == 0 {
+		return nil
+	}
+
+	channelFallback := fallbackTeamExclusiveName(baseName, teamID)
+	updatedChannels := make(map[int64]struct{})
+
+	for _, pool := range pools {
+		if pool.ChannelID != nil && *pool.ChannelID > 0 {
+			chID := *pool.ChannelID
+			if _, done := updatedChannels[chID]; !done {
+				if _, err := r.db.ExecContext(ctx,
+					`UPDATE channels SET name = $1, updated_at = NOW() WHERE id = $2`,
+					baseName, chID,
+				); err != nil {
+					if isPGUniqueViolation(err) {
+						if _, err2 := r.db.ExecContext(ctx,
+							`UPDATE channels SET name = $1, updated_at = NOW() WHERE id = $2`,
+							channelFallback, chID,
+						); err2 != nil {
+							return err2
+						}
+					} else {
+						return err
+					}
 				}
-			} else {
-				return err
+				updatedChannels[chID] = struct{}{}
 			}
 		}
-	}
-	if pool.ChannelID != nil && *pool.ChannelID > 0 {
-		if _, err := r.db.ExecContext(ctx,
-			`UPDATE channels SET name = $1, updated_at = NOW() WHERE id = $2`,
-			baseName, *pool.ChannelID,
-		); err != nil {
-			if isPGUniqueViolation(err) {
-				if _, err2 := r.db.ExecContext(ctx,
-					`UPDATE channels SET name = $1, updated_at = NOW() WHERE id = $2`,
-					fallback, *pool.ChannelID,
-				); err2 != nil {
-					return err2
+
+		if pool.ExclusiveGroupID != nil && *pool.ExclusiveGroupID > 0 {
+			groupName := teamExclusiveGroupName(baseName, pool.Platform)
+			groupFallback := fallbackTeamExclusiveGroupName(baseName, teamID, pool.Platform)
+			if _, err := r.db.ExecContext(ctx,
+				`UPDATE groups SET name = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL`,
+				groupName, *pool.ExclusiveGroupID,
+			); err != nil {
+				if isPGUniqueViolation(err) {
+					if _, err2 := r.db.ExecContext(ctx,
+						`UPDATE groups SET name = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL`,
+						groupFallback, *pool.ExclusiveGroupID,
+					); err2 != nil {
+						return err2
+					}
+				} else {
+					return err
 				}
-			} else {
-				return err
 			}
 		}
 	}

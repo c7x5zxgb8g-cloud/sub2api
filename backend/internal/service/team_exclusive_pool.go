@@ -19,11 +19,44 @@ const (
 	TeamExclusivePoolStatusPending = "pending"
 	TeamExclusivePoolStatusActive  = "active"
 	TeamExclusivePoolStatusError   = "error"
+
+	TeamExclusivePoolPlatformAnthropic = "anthropic"
+	TeamExclusivePoolPlatformOpenAI    = "openai"
+	TeamExclusivePoolPlatformGemini    = "gemini"
 )
 
 var (
 	ErrTeamExclusivePoolNotFound = infraerrors.NotFound("TEAM_EXCLUSIVE_POOL_NOT_FOUND", "team exclusive pool not found")
 )
+
+// NormalizeTeamExclusivePoolPlatform validates and normalizes a pool platform name.
+// Empty input defaults to "anthropic".
+func NormalizeTeamExclusivePoolPlatform(platform string) (string, error) {
+	p := strings.ToLower(strings.TrimSpace(platform))
+	if p == "" {
+		return TeamExclusivePoolPlatformAnthropic, nil
+	}
+	switch p {
+	case TeamExclusivePoolPlatformAnthropic, TeamExclusivePoolPlatformOpenAI, TeamExclusivePoolPlatformGemini:
+		return p, nil
+	default:
+		return "", infraerrors.BadRequest("INVALID_POOL_PLATFORM", "platform must be anthropic, openai, or gemini")
+	}
+}
+
+// TeamExclusivePoolPlatformLabel returns the display suffix for a platform's exclusive group.
+func TeamExclusivePoolPlatformLabel(platform string) string {
+	switch strings.ToLower(strings.TrimSpace(platform)) {
+	case TeamExclusivePoolPlatformAnthropic:
+		return "Claude"
+	case TeamExclusivePoolPlatformOpenAI:
+		return "Codex"
+	case TeamExclusivePoolPlatformGemini:
+		return "Gemini"
+	default:
+		return strings.TrimSpace(platform)
+	}
+}
 
 type channelDisplayAllTeamsContext struct{}
 
@@ -46,9 +79,10 @@ func isChannelDisplayAllTeams(ctx context.Context) bool {
 	return v
 }
 
-// TeamExclusivePool maps a sub2api team to its exclusive group/channel/account and vm2api pool.
+// TeamExclusivePool maps a (team_id, platform) pair to its exclusive group/channel/account and vm2api pool.
 type TeamExclusivePool struct {
 	TeamID           int64     `json:"team_id"`
+	Platform         string    `json:"platform"`
 	ExclusiveGroupID *int64    `json:"exclusive_group_id,omitempty"`
 	ChannelID        *int64    `json:"channel_id,omitempty"`
 	AccountID        *int64    `json:"account_id,omitempty"`
@@ -63,12 +97,13 @@ type TeamExclusivePool struct {
 
 // TeamExclusivePoolRepository manages persistence for team_exclusive_pools.
 type TeamExclusivePoolRepository interface {
-	GetByTeamID(ctx context.Context, teamID int64) (*TeamExclusivePool, error)
+	ListByTeamID(ctx context.Context, teamID int64) ([]TeamExclusivePool, error)
+	GetByTeamIDAndPlatform(ctx context.Context, teamID int64, platform string) (*TeamExclusivePool, error)
 	Upsert(ctx context.Context, pool *TeamExclusivePool) (*TeamExclusivePool, error)
 	GetActiveGroupIDsForUser(ctx context.Context, userID int64) ([]int64, error)
 	GetAllTeamExclusiveGroupIDs(ctx context.Context) (map[int64]int64, error)
 	GetTeamIDByGroupID(ctx context.Context, groupID int64) (int64, bool, error)
-	GetGroupIDByTeamID(ctx context.Context, teamID int64) (int64, bool, error)
+	GetGroupIDsByTeamID(ctx context.Context, teamID int64) ([]int64, error)
 	IsActiveTeamMember(ctx context.Context, teamID, userID int64) (bool, error)
 	SyncTeamExclusiveNames(ctx context.Context, teamID int64, newName string) error
 }
@@ -93,14 +128,35 @@ func NewTeamExclusivePoolService(repo TeamExclusivePoolRepository) *TeamExclusiv
 	}
 }
 
-func (s *TeamExclusivePoolService) GetByTeamID(ctx context.Context, teamID int64) (*TeamExclusivePool, error) {
+func (s *TeamExclusivePoolService) ListByTeamID(ctx context.Context, teamID int64) ([]TeamExclusivePool, error) {
 	if s == nil || s.repo == nil {
 		return nil, ErrServiceUnavailable
 	}
 	if teamID <= 0 {
 		return nil, infraerrors.BadRequest("INVALID_TEAM_ID", "invalid team_id")
 	}
-	return s.repo.GetByTeamID(ctx, teamID)
+	pools, err := s.repo.ListByTeamID(ctx, teamID)
+	if err != nil {
+		return nil, err
+	}
+	if pools == nil {
+		pools = []TeamExclusivePool{}
+	}
+	return pools, nil
+}
+
+func (s *TeamExclusivePoolService) GetByTeamIDAndPlatform(ctx context.Context, teamID int64, platform string) (*TeamExclusivePool, error) {
+	if s == nil || s.repo == nil {
+		return nil, ErrServiceUnavailable
+	}
+	if teamID <= 0 {
+		return nil, infraerrors.BadRequest("INVALID_TEAM_ID", "invalid team_id")
+	}
+	normPlatform, err := NormalizeTeamExclusivePoolPlatform(platform)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.GetByTeamIDAndPlatform(ctx, teamID, normPlatform)
 }
 
 func (s *TeamExclusivePoolService) Upsert(ctx context.Context, pool *TeamExclusivePool) (*TeamExclusivePool, error) {
@@ -110,7 +166,12 @@ func (s *TeamExclusivePoolService) Upsert(ctx context.Context, pool *TeamExclusi
 	if pool == nil || pool.TeamID <= 0 {
 		return nil, infraerrors.BadRequest("INVALID_TEAM_ID", "invalid team_id")
 	}
+	normPlatform, err := NormalizeTeamExclusivePoolPlatform(pool.Platform)
+	if err != nil {
+		return nil, err
+	}
 	cp := *pool
+	cp.Platform = normPlatform
 	cp.Status = strings.ToLower(strings.TrimSpace(cp.Status))
 	if cp.Status == "" {
 		cp.Status = TeamExclusivePoolStatusPending
@@ -147,11 +208,11 @@ func (s *TeamExclusivePoolService) GetTeamIDByGroupID(ctx context.Context, group
 	return s.repo.GetTeamIDByGroupID(ctx, groupID)
 }
 
-func (s *TeamExclusivePoolService) GetGroupIDByTeamID(ctx context.Context, teamID int64) (int64, bool, error) {
+func (s *TeamExclusivePoolService) GetGroupIDsByTeamID(ctx context.Context, teamID int64) ([]int64, error) {
 	if s == nil || s.repo == nil || teamID <= 0 {
-		return 0, false, nil
+		return nil, nil
 	}
-	return s.repo.GetGroupIDByTeamID(ctx, teamID)
+	return s.repo.GetGroupIDsByTeamID(ctx, teamID)
 }
 
 func (s *TeamExclusivePoolService) IsActiveTeamMember(ctx context.Context, teamID, userID int64) (bool, error) {

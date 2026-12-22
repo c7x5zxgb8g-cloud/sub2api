@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"sync"
 	"testing"
 	"time"
@@ -52,9 +53,14 @@ func (r *teamPoolTestSubRepo) ListActiveByUserID(context.Context, int64) ([]User
 	return nil, nil
 }
 
+type teamPoolKey struct {
+	teamID   int64
+	platform string
+}
+
 type memTeamExclusivePoolRepo struct {
 	mu           sync.Mutex
-	pools        map[int64]*TeamExclusivePool
+	pools        map[teamPoolKey]*TeamExclusivePool
 	teamActive   map[int64]bool
 	memberStatus map[int64]map[int64]string // teamID -> userID -> status ("active"|"suspended"|"removed")
 	syncedNames  map[int64]string
@@ -62,7 +68,7 @@ type memTeamExclusivePoolRepo struct {
 
 func newMemTeamExclusivePoolRepo() *memTeamExclusivePoolRepo {
 	return &memTeamExclusivePoolRepo{
-		pools:        make(map[int64]*TeamExclusivePool),
+		pools:        make(map[teamPoolKey]*TeamExclusivePool),
 		teamActive:   make(map[int64]bool),
 		memberStatus: make(map[int64]map[int64]string),
 		syncedNames:  make(map[int64]string),
@@ -78,10 +84,42 @@ func (r *memTeamExclusivePoolRepo) setMember(teamID, userID int64, status string
 	r.memberStatus[teamID][userID] = status
 }
 
-func (r *memTeamExclusivePoolRepo) GetByTeamID(_ context.Context, teamID int64) (*TeamExclusivePool, error) {
+func platformSortRank(p string) int {
+	switch p {
+	case TeamExclusivePoolPlatformAnthropic:
+		return 1
+	case TeamExclusivePoolPlatformOpenAI:
+		return 2
+	case TeamExclusivePoolPlatformGemini:
+		return 3
+	default:
+		return 9
+	}
+}
+
+func (r *memTeamExclusivePoolRepo) ListByTeamID(_ context.Context, teamID int64) ([]TeamExclusivePool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	p, ok := r.pools[teamID]
+	out := make([]TeamExclusivePool, 0)
+	for k, p := range r.pools {
+		if k.teamID == teamID {
+			out = append(out, *p)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		ri, rj := platformSortRank(out[i].Platform), platformSortRank(out[j].Platform)
+		if ri != rj {
+			return ri < rj
+		}
+		return out[i].Platform < out[j].Platform
+	})
+	return out, nil
+}
+
+func (r *memTeamExclusivePoolRepo) GetByTeamIDAndPlatform(_ context.Context, teamID int64, platform string) (*TeamExclusivePool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p, ok := r.pools[teamPoolKey{teamID: teamID, platform: platform}]
 	if !ok {
 		return nil, ErrTeamExclusivePoolNotFound
 	}
@@ -93,14 +131,18 @@ func (r *memTeamExclusivePoolRepo) Upsert(_ context.Context, pool *TeamExclusive
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	cp := *pool
+	if cp.Platform == "" {
+		cp.Platform = TeamExclusivePoolPlatformAnthropic
+	}
+	key := teamPoolKey{teamID: cp.TeamID, platform: cp.Platform}
 	now := time.Now()
-	if existing, ok := r.pools[pool.TeamID]; ok {
+	if existing, ok := r.pools[key]; ok {
 		cp.CreatedAt = existing.CreatedAt
 	} else {
 		cp.CreatedAt = now
 	}
 	cp.UpdatedAt = now
-	r.pools[pool.TeamID] = &cp
+	r.pools[key] = &cp
 	out := cp
 	return &out, nil
 }
@@ -109,14 +151,15 @@ func (r *memTeamExclusivePoolRepo) GetActiveGroupIDsForUser(_ context.Context, u
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var out []int64
-	for teamID, pool := range r.pools {
-		if !r.teamActive[teamID] || pool.ExclusiveGroupID == nil {
+	for key, pool := range r.pools {
+		if !r.teamActive[key.teamID] || pool.ExclusiveGroupID == nil {
 			continue
 		}
-		if r.memberStatus[teamID][userID] == TeamMemberStatusActive {
+		if r.memberStatus[key.teamID][userID] == TeamMemberStatusActive {
 			out = append(out, *pool.ExclusiveGroupID)
 		}
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out, nil
 }
 
@@ -124,9 +167,9 @@ func (r *memTeamExclusivePoolRepo) GetAllTeamExclusiveGroupIDs(context.Context) 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := make(map[int64]int64)
-	for teamID, pool := range r.pools {
+	for key, pool := range r.pools {
 		if pool.ExclusiveGroupID != nil {
-			out[*pool.ExclusiveGroupID] = teamID
+			out[*pool.ExclusiveGroupID] = key.teamID
 		}
 	}
 	return out, nil
@@ -135,22 +178,25 @@ func (r *memTeamExclusivePoolRepo) GetAllTeamExclusiveGroupIDs(context.Context) 
 func (r *memTeamExclusivePoolRepo) GetTeamIDByGroupID(_ context.Context, groupID int64) (int64, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for teamID, pool := range r.pools {
+	for key, pool := range r.pools {
 		if pool.ExclusiveGroupID != nil && *pool.ExclusiveGroupID == groupID {
-			return teamID, true, nil
+			return key.teamID, true, nil
 		}
 	}
 	return 0, false, nil
 }
 
-func (r *memTeamExclusivePoolRepo) GetGroupIDByTeamID(_ context.Context, teamID int64) (int64, bool, error) {
+func (r *memTeamExclusivePoolRepo) GetGroupIDsByTeamID(_ context.Context, teamID int64) ([]int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	pool, ok := r.pools[teamID]
-	if !ok || pool.ExclusiveGroupID == nil {
-		return 0, false, nil
+	var out []int64
+	for key, pool := range r.pools {
+		if key.teamID == teamID && pool.ExclusiveGroupID != nil {
+			out = append(out, *pool.ExclusiveGroupID)
+		}
 	}
-	return *pool.ExclusiveGroupID, true, nil
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out, nil
 }
 
 func (r *memTeamExclusivePoolRepo) IsActiveTeamMember(_ context.Context, teamID, userID int64) (bool, error) {
@@ -179,9 +225,13 @@ func groupIDsOf(groups []Group) []int64 {
 
 func TestTeamExclusivePoolIsolation(t *testing.T) {
 	const (
-		publicGroupID = int64(1)
-		teamAGroupID  = int64(101)
-		teamBGroupID  = int64(102)
+		publicGroupID      = int64(1)
+		teamAClaudeGroupID = int64(101)
+		teamACodexGroupID  = int64(102)
+		teamBClaudeGroupID = int64(201)
+
+		sharedChannelAID = int64(501)
+		sharedChannelBID = int64(502)
 
 		teamAID = int64(10)
 		teamBID = int64(20)
@@ -191,32 +241,47 @@ func TestTeamExclusivePoolIsolation(t *testing.T) {
 		nonMemberUserID = int64(1003)
 	)
 
-	groupA := Group{ID: teamAGroupID, Name: "Team A Pool", Platform: PlatformAnthropic, Status: StatusActive, IsExclusive: true, SubscriptionType: SubscriptionTypeStandard}
-	groupB := Group{ID: teamBGroupID, Name: "Team B Pool", Platform: PlatformAnthropic, Status: StatusActive, IsExclusive: true, SubscriptionType: SubscriptionTypeStandard}
+	groupAClaude := Group{ID: teamAClaudeGroupID, Name: "Team A · Claude", Platform: PlatformAnthropic, Status: StatusActive, IsExclusive: true, SubscriptionType: SubscriptionTypeStandard}
+	groupACodex := Group{ID: teamACodexGroupID, Name: "Team A · Codex", Platform: PlatformOpenAI, Status: StatusActive, IsExclusive: true, SubscriptionType: SubscriptionTypeStandard}
+	groupBClaude := Group{ID: teamBClaudeGroupID, Name: "Team B · Claude", Platform: PlatformAnthropic, Status: StatusActive, IsExclusive: true, SubscriptionType: SubscriptionTypeStandard}
 	groupPub := Group{ID: publicGroupID, Name: "Public Pool", Platform: PlatformAnthropic, Status: StatusActive, IsExclusive: false, SubscriptionType: SubscriptionTypeStandard}
 
 	poolRepo := newMemTeamExclusivePoolRepo()
 	poolRepo.teamActive[teamAID] = true
 	poolRepo.teamActive[teamBID] = true
-	gA, gB := teamAGroupID, teamBGroupID
-	_, err := poolRepo.Upsert(context.Background(), &TeamExclusivePool{TeamID: teamAID, ExclusiveGroupID: &gA, Status: TeamExclusivePoolStatusActive})
+
+	gAClaude, gACodex, gBClaude := teamAClaudeGroupID, teamACodexGroupID, teamBClaudeGroupID
+	chA, chB := sharedChannelAID, sharedChannelBID
+	_, err := poolRepo.Upsert(context.Background(), &TeamExclusivePool{
+		TeamID: teamAID, Platform: TeamExclusivePoolPlatformAnthropic,
+		ExclusiveGroupID: &gAClaude, ChannelID: &chA, Status: TeamExclusivePoolStatusActive,
+	})
 	require.NoError(t, err)
-	_, err = poolRepo.Upsert(context.Background(), &TeamExclusivePool{TeamID: teamBID, ExclusiveGroupID: &gB, Status: TeamExclusivePoolStatusActive})
+	_, err = poolRepo.Upsert(context.Background(), &TeamExclusivePool{
+		TeamID: teamAID, Platform: TeamExclusivePoolPlatformOpenAI,
+		ExclusiveGroupID: &gACodex, ChannelID: &chA, Status: TeamExclusivePoolStatusActive,
+	})
+	require.NoError(t, err)
+	_, err = poolRepo.Upsert(context.Background(), &TeamExclusivePool{
+		TeamID: teamBID, Platform: TeamExclusivePoolPlatformAnthropic,
+		ExclusiveGroupID: &gBClaude, ChannelID: &chB, Status: TeamExclusivePoolStatusActive,
+	})
 	require.NoError(t, err)
 
 	poolRepo.setMember(teamAID, memberAUserID, TeamMemberStatusActive)
 	poolRepo.setMember(teamAID, memberABUserID, TeamMemberStatusActive)
 	poolRepo.setMember(teamBID, memberABUserID, TeamMemberStatusActive)
 
-	// Deliberately put teamAGroupID in memberA's personal AllowedGroups to prove strict isolation still blocks personal keys.
+	// Deliberately put Team A's anthropic + openai exclusive group IDs in personal AllowedGroups
+	// to prove strict isolation still blocks personal keys and non-members for BOTH platforms.
 	users := &teamPoolTestUserRepo{
 		users: map[int64]*User{
-			memberAUserID:   {ID: memberAUserID, Status: StatusActive, AllowedGroups: []int64{teamAGroupID}},
+			memberAUserID:   {ID: memberAUserID, Status: StatusActive, AllowedGroups: []int64{teamAClaudeGroupID, teamACodexGroupID}},
 			memberABUserID:  {ID: memberABUserID, Status: StatusActive},
-			nonMemberUserID: {ID: nonMemberUserID, Status: StatusActive, AllowedGroups: []int64{teamAGroupID}},
+			nonMemberUserID: {ID: nonMemberUserID, Status: StatusActive, AllowedGroups: []int64{teamAClaudeGroupID, teamACodexGroupID}},
 		},
 	}
-	groups := &teamPoolTestGroupRepo{groups: []Group{groupPub, groupA, groupB}}
+	groups := &teamPoolTestGroupRepo{groups: []Group{groupPub, groupAClaude, groupACodex, groupBClaude}}
 	poolSvc := NewTeamExclusivePoolService(poolRepo)
 
 	apiKeySvc := &APIKeyService{
@@ -226,88 +291,84 @@ func TestTeamExclusivePoolIsolation(t *testing.T) {
 		teamExclusivePools: poolSvc,
 	}
 
-	t.Run("(a) non-member cannot see or bind team exclusive group", func(t *testing.T) {
+	t.Run("(a) non-member cannot see or bind any platform exclusive group", func(t *testing.T) {
 		ctx := context.Background()
 		u := users.users[nonMemberUserID]
 
-		// Personal context
 		avail, err := apiKeySvc.GetAvailableGroups(ctx, nonMemberUserID)
 		require.NoError(t, err)
 		require.Equal(t, []int64{publicGroupID}, groupIDsOf(avail))
 
-		// Channel display context
 		availCh, err := apiKeySvc.GetAvailableGroups(WithChannelDisplayAllTeams(ctx), nonMemberUserID)
 		require.NoError(t, err)
 		require.Equal(t, []int64{publicGroupID}, groupIDsOf(availCh))
 
-		// Team A query context
 		availTeamA, err := apiKeySvc.GetAvailableGroups(WithTeamKeyContext(ctx, teamAID), nonMemberUserID)
 		require.NoError(t, err)
 		require.Equal(t, []int64{publicGroupID}, groupIDsOf(availTeamA))
 
-		// Bind checks
-		require.False(t, apiKeySvc.canUserBindGroup(ctx, u, &groupA))
-		require.False(t, apiKeySvc.canUserBindGroup(WithTeamKeyContext(ctx, teamAID), u, &groupA))
+		require.False(t, apiKeySvc.canUserBindGroup(ctx, u, &groupAClaude))
+		require.False(t, apiKeySvc.canUserBindGroup(ctx, u, &groupACodex))
+		require.False(t, apiKeySvc.canUserBindGroup(WithTeamKeyContext(ctx, teamAID), u, &groupAClaude))
+		require.False(t, apiKeySvc.canUserBindGroup(WithTeamKeyContext(ctx, teamAID), u, &groupACodex))
 		require.True(t, apiKeySvc.canUserBindGroup(ctx, u, &groupPub))
 	})
 
-	t.Run("(b) active member sees it in channel display and can bind in Team T key", func(t *testing.T) {
+	t.Run("(b) active member sees both anthropic and openai groups in channel display and can bind both in Team A key", func(t *testing.T) {
 		ctx := context.Background()
 		u := users.users[memberAUserID]
 
-		// Channel display includes Team A exclusive group + public group (not Team B)
 		availCh, err := apiKeySvc.GetAvailableGroups(WithChannelDisplayAllTeams(ctx), memberAUserID)
 		require.NoError(t, err)
-		require.Equal(t, []int64{publicGroupID, teamAGroupID}, groupIDsOf(availCh))
+		require.Equal(t, []int64{publicGroupID, teamAClaudeGroupID, teamACodexGroupID}, groupIDsOf(availCh))
 
-		// Team A key context includes Team A exclusive group + public group
 		teamACtx := WithTeamKeyContext(ctx, teamAID)
 		availTeamA, err := apiKeySvc.GetAvailableGroups(teamACtx, memberAUserID)
 		require.NoError(t, err)
-		require.Equal(t, []int64{publicGroupID, teamAGroupID}, groupIDsOf(availTeamA))
-		require.True(t, apiKeySvc.canUserBindGroup(teamACtx, u, &groupA))
+		require.Equal(t, []int64{publicGroupID, teamAClaudeGroupID, teamACodexGroupID}, groupIDsOf(availTeamA))
+		require.True(t, apiKeySvc.canUserBindGroup(teamACtx, u, &groupAClaude))
+		require.True(t, apiKeySvc.canUserBindGroup(teamACtx, u, &groupACodex))
 		require.True(t, apiKeySvc.canUserBindGroup(teamACtx, u, &groupPub))
+		require.False(t, apiKeySvc.canUserBindGroup(teamACtx, u, &groupBClaude))
 	})
 
-	t.Run("(c) personal key (team_id == nil) is rejected from binding Team T exclusive group", func(t *testing.T) {
+	t.Run("(c) personal key (team_id == nil) is rejected from binding both anthropic and openai exclusive groups", func(t *testing.T) {
 		ctx := context.Background()
 		u := users.users[memberAUserID]
 
-		// Personal available groups excludes ALL team exclusive groups
 		avail, err := apiKeySvc.GetAvailableGroups(ctx, memberAUserID)
 		require.NoError(t, err)
 		require.Equal(t, []int64{publicGroupID}, groupIDsOf(avail))
 
-		// Personal bind check is strictly rejected even though user.AllowedGroups contains teamAGroupID
-		require.False(t, apiKeySvc.canUserBindGroup(ctx, u, &groupA))
+		require.False(t, apiKeySvc.canUserBindGroup(ctx, u, &groupAClaude))
+		require.False(t, apiKeySvc.canUserBindGroup(ctx, u, &groupACodex))
 	})
 
-	t.Run("(d) Team B key is rejected from binding Team A exclusive group", func(t *testing.T) {
+	t.Run("(d) Team B key is rejected from binding both Team A anthropic and openai exclusive groups", func(t *testing.T) {
 		ctx := context.Background()
-		u := users.users[memberABUserID] // Active member of BOTH Team A and Team B
+		u := users.users[memberABUserID]
 
-		// Channel display shows BOTH Team A and Team B exclusive groups
+		// Channel display shows ALL active teams' platforms (Team A Claude + Codex, Team B Claude)
 		availCh, err := apiKeySvc.GetAvailableGroups(WithChannelDisplayAllTeams(ctx), memberABUserID)
 		require.NoError(t, err)
-		require.Equal(t, []int64{publicGroupID, teamAGroupID, teamBGroupID}, groupIDsOf(availCh))
+		require.Equal(t, []int64{publicGroupID, teamAClaudeGroupID, teamACodexGroupID, teamBClaudeGroupID}, groupIDsOf(availCh))
 
-		// Team B key context ONLY exposes Team B exclusive group (NOT Team A)
+		// Team B key context ONLY exposes Team B exclusive group
 		teamBCtx := WithTeamKeyContext(ctx, teamBID)
 		availTeamB, err := apiKeySvc.GetAvailableGroups(teamBCtx, memberABUserID)
 		require.NoError(t, err)
-		require.Equal(t, []int64{publicGroupID, teamBGroupID}, groupIDsOf(availTeamB))
+		require.Equal(t, []int64{publicGroupID, teamBClaudeGroupID}, groupIDsOf(availTeamB))
 
-		// Cross-team bind strictly forbidden
-		require.False(t, apiKeySvc.canUserBindGroup(teamBCtx, u, &groupA))
-		require.True(t, apiKeySvc.canUserBindGroup(teamBCtx, u, &groupB))
+		require.False(t, apiKeySvc.canUserBindGroup(teamBCtx, u, &groupAClaude))
+		require.False(t, apiKeySvc.canUserBindGroup(teamBCtx, u, &groupACodex))
+		require.True(t, apiKeySvc.canUserBindGroup(teamBCtx, u, &groupBClaude))
 	})
 
-	t.Run("(e) suspended or removed member immediately loses access", func(t *testing.T) {
+	t.Run("(e) suspended or removed member immediately loses access to both platforms", func(t *testing.T) {
 		ctx := context.Background()
 		u := users.users[memberAUserID]
 		teamACtx := WithTeamKeyContext(ctx, teamAID)
 
-		// Suspend memberA
 		poolRepo.setMember(teamAID, memberAUserID, TeamMemberStatusSuspended)
 
 		availCh, err := apiKeySvc.GetAvailableGroups(WithChannelDisplayAllTeams(ctx), memberAUserID)
@@ -317,11 +378,12 @@ func TestTeamExclusivePoolIsolation(t *testing.T) {
 		availTeamA, err := apiKeySvc.GetAvailableGroups(teamACtx, memberAUserID)
 		require.NoError(t, err)
 		require.Equal(t, []int64{publicGroupID}, groupIDsOf(availTeamA))
-		require.False(t, apiKeySvc.canUserBindGroup(teamACtx, u, &groupA))
+		require.False(t, apiKeySvc.canUserBindGroup(teamACtx, u, &groupAClaude))
+		require.False(t, apiKeySvc.canUserBindGroup(teamACtx, u, &groupACodex))
 
-		// Remove memberA
 		poolRepo.setMember(teamAID, memberAUserID, TeamMemberStatusRemoved)
-		require.False(t, apiKeySvc.canUserBindGroup(teamACtx, u, &groupA))
+		require.False(t, apiKeySvc.canUserBindGroup(teamACtx, u, &groupAClaude))
+		require.False(t, apiKeySvc.canUserBindGroup(teamACtx, u, &groupACodex))
 	})
 }
 
@@ -361,12 +423,61 @@ func TestTeamExclusivePoolNotifierAndUpsertValidation(t *testing.T) {
 	require.Equal(t, "Beta Team", gotBodies[1]["name"])
 	mu.Unlock()
 
-	// Upsert validation
+	// Status & platform validation
 	_, err := svc.Upsert(context.Background(), &TeamExclusivePool{TeamID: 42, Status: "invalid"})
 	require.Error(t, err)
 
-	saved, err := svc.Upsert(context.Background(), &TeamExclusivePool{TeamID: 42, VM2APIPoolID: "pool-42"})
+	_, err = svc.Upsert(context.Background(), &TeamExclusivePool{TeamID: 42, Platform: "unknown"})
+	require.Error(t, err)
+
+	// Default platform is "anthropic", default status is "pending"
+	chID := int64(700)
+	gClaude := int64(801)
+	gCodex := int64(802)
+	savedAnthropic, err := svc.Upsert(context.Background(), &TeamExclusivePool{
+		TeamID:           42,
+		ExclusiveGroupID: &gClaude,
+		ChannelID:        &chID,
+		VM2APIPoolID:     "pool-42-anthropic",
+	})
 	require.NoError(t, err)
-	require.Equal(t, TeamExclusivePoolStatusPending, saved.Status)
-	require.Equal(t, "pool-42", saved.VM2APIPoolID)
+	require.Equal(t, TeamExclusivePoolPlatformAnthropic, savedAnthropic.Platform)
+	require.Equal(t, TeamExclusivePoolStatusPending, savedAnthropic.Status)
+	require.Equal(t, "pool-42-anthropic", savedAnthropic.VM2APIPoolID)
+
+	// Upsert second platform sharing the same channel_id
+	savedOpenAI, err := svc.Upsert(context.Background(), &TeamExclusivePool{
+		TeamID:           42,
+		Platform:         TeamExclusivePoolPlatformOpenAI,
+		ExclusiveGroupID: &gCodex,
+		ChannelID:        &chID,
+		VM2APIPoolID:     "pool-42-openai",
+		Status:           TeamExclusivePoolStatusActive,
+	})
+	require.NoError(t, err)
+	require.Equal(t, TeamExclusivePoolPlatformOpenAI, savedOpenAI.Platform)
+	require.Equal(t, TeamExclusivePoolStatusActive, savedOpenAI.Status)
+
+	// ListByTeamID returns both in deterministic order
+	list, err := svc.ListByTeamID(context.Background(), 42)
+	require.NoError(t, err)
+	require.Len(t, list, 2)
+	require.Equal(t, TeamExclusivePoolPlatformAnthropic, list[0].Platform)
+	require.Equal(t, TeamExclusivePoolPlatformOpenAI, list[1].Platform)
+
+	// GetByTeamIDAndPlatform returns exact row or 404/400
+	gotCodex, err := svc.GetByTeamIDAndPlatform(context.Background(), 42, "openai")
+	require.NoError(t, err)
+	require.Equal(t, "pool-42-openai", gotCodex.VM2APIPoolID)
+
+	_, err = svc.GetByTeamIDAndPlatform(context.Background(), 42, "gemini")
+	require.ErrorIs(t, err, ErrTeamExclusivePoolNotFound)
+
+	_, err = svc.GetByTeamIDAndPlatform(context.Background(), 42, "bogus")
+	require.Error(t, err)
+
+	// GetGroupIDsByTeamID returns both group IDs
+	gids, err := svc.GetGroupIDsByTeamID(context.Background(), 42)
+	require.NoError(t, err)
+	require.Equal(t, []int64{gClaude, gCodex}, gids)
 }

@@ -1374,11 +1374,11 @@ func (s *APIKeyService) GetAvailableGroups(ctx context.Context, userID int64) ([
 				return nil, fmt.Errorf("check team membership: %w", err)
 			}
 			if active {
-				gid, found, err := s.teamExclusivePools.GetGroupIDByTeamID(ctx, *teamID)
+				gids, err := s.teamExclusivePools.GetGroupIDsByTeamID(ctx, *teamID)
 				if err != nil {
-					return nil, fmt.Errorf("get team exclusive group: %w", err)
+					return nil, fmt.Errorf("get team exclusive groups: %w", err)
 				}
-				if found {
+				for _, gid := range gids {
 					allowedTeamGroups[gid] = true
 				}
 			}

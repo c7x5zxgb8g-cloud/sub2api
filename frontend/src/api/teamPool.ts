@@ -31,23 +31,89 @@ function buildWsURL(path: string): string {
 // ==================== Types ====================
 
 export type TeamPoolStatus = 'pending' | 'active' | 'error' | string
+export type TeamPoolPlatformId = 'anthropic' | 'openai' | 'gemini'
+export type TeamPoolDataplane = 'wrap' | 'crag'
+export type TeamPoolRuntimeType = 'docker' | 'kvm' | 'host'
+
+export interface TeamPoolKernelInfo {
+  id: string
+  label?: string
+  name?: string
+  paid?: boolean
+  ready?: boolean
+  version?: string | null
+  release_tag?: string | null
+  description?: string | null
+  reason?: string | null
+}
+
+export interface TeamPoolCragCapability {
+  supported: boolean
+  ready: boolean
+  version?: string | null
+  release_tag?: string | null
+  state?: string | null
+  available_seats: number
+  total_slots: number
+  enabled_slots: number
+  allowed: boolean
+  reason?: string | null
+}
+
+export interface TeamPoolPlatformCapability {
+  id: TeamPoolPlatformId
+  label: string
+  ready: boolean
+  reason?: string | null
+  runtimes: string[]
+  kernels: string[]
+}
+
+export interface TeamPoolCapabilities {
+  vm2api_version?: string | null
+  allow_team_crag: boolean
+  kvm_ready: boolean
+  crag: TeamPoolCragCapability
+  kernels: TeamPoolKernelInfo[]
+  memory_options: string[]
+  platforms: TeamPoolPlatformCapability[]
+}
+
+export interface TeamPoolSubPool {
+  platform: TeamPoolPlatformId | string
+  label?: string
+  status: TeamPoolStatus
+  exclusive_group_id?: number | null
+  exclusive_group_name?: string
+  channel_id?: number | null
+  account_id?: number | null
+  vm2api_pool_id?: string
+  slot_count?: number
+  online_slot_count?: number
+  last_error?: string
+}
 
 export interface TeamPoolInfo {
   team_id: number
   team_name?: string
   status: TeamPoolStatus
-  exclusive_group_id?: number | null
-  exclusive_group_name?: string
   channel_id?: number | null
   channel_name?: string
+  exclusive_group_id?: number | null
+  exclusive_group_name?: string
   account_id?: number | null
   vm2api_owner_id?: string
   vm2api_pool_id?: string
   vm2api_api_key_id?: string
+  slot_count?: number
+  online_slot_count?: number
+  proxy_count?: number
+  free_proxy_count?: number
   online_slots?: number
   total_slots?: number
   free_proxies?: number
   total_proxies?: number
+  pools?: TeamPoolSubPool[]
   last_error?: string
   updated_at?: string
 }
@@ -101,22 +167,34 @@ export interface TeamPoolSlot {
   state?: string
   phase?: string
   owner_user_id?: string
-  platform?: string
+  platform?: TeamPoolPlatformId | string
+  dataplane?: TeamPoolDataplane | string | null
+  resolved_dataplane?: string | null
+  runtime_type?: TeamPoolRuntimeType | string | null
+  kernel?: string | null
+  credential_type?: string | null
+  account_email?: string | null
+  account_org?: string | null
+  account_plan?: string | null
+  desktop_supported?: boolean
+  desktop_enabled?: boolean
+  desktop_url?: string | null
   proxy_id?: string | null
   proxy_url?: string | null
   proxy_label?: string | null
   exit_ip?: string | null
-  desktop_enabled?: boolean
-  desktop_url?: string | null
-  account_email?: string | null
   auth_status?: string | null
   bootstrap_status?: string | null
   quota_5h?: TeamPoolQuotaWindow | number | null
   quota_7d?: TeamPoolQuotaWindow | number | null
   utilization_5h?: number | null
   utilization_7d?: number | null
+  reset_5h?: string | null
+  reset_7d?: string | null
   reset_5h_at?: string | null
   reset_7d_at?: string | null
+  schedulable?: boolean
+  unschedulable_reason?: string | null
   memory?: string | null
   last_error?: string | null
   last_probed_at?: string | null
@@ -127,9 +205,23 @@ export interface TeamPoolSlot {
 
 export interface CreateTeamPoolSlotRequest {
   name?: string
+  platform?: 'anthropic' | 'openai'
+  dataplane?: TeamPoolDataplane
+  runtime_type?: TeamPoolRuntimeType
+  memory?: string
   proxy_mode: 'pool' | 'import'
   proxy_id?: string
   proxy_url?: string
+}
+
+export interface TeamPoolKernelSwitchResult {
+  ok?: boolean
+  status?: string
+  dataplane?: string
+  resolved_dataplane?: string
+  kernel?: string
+  message?: string
+  slot?: TeamPoolSlot
 }
 
 export interface TeamPoolDesktopState {
@@ -162,7 +254,16 @@ export interface TeamPoolOAuthExchangeResult {
   bootstrap_triggered?: boolean
 }
 
-export type TeamPoolCredentialType = 'session_key' | 'setup_token' | 'cookie' | 'oauth' | string
+export type TeamPoolCredentialType =
+  | 'session_key'
+  | 'setup_token'
+  | 'cookie'
+  | 'console_api_key'
+  | 'auth_json'
+  | 'refresh_token'
+  | 'api_key'
+  | 'oauth'
+  | string
 
 export interface ImportCredentialPayload {
   credential?: string
@@ -170,6 +271,9 @@ export interface ImportCredentialPayload {
   cookie?: string
   session_key?: string
   setup_token?: string
+  auth_json?: string | Record<string, unknown>
+  refresh_token?: string
+  api_key?: string
   type?: TeamPoolCredentialType
   credential_type?: TeamPoolCredentialType
   email?: string
@@ -237,7 +341,15 @@ function cfg() {
   return { baseURL: getTeamPoolBaseURL() }
 }
 
-// ==================== Pool ====================
+// ==================== Capabilities & Pool ====================
+
+export async function getCapabilities(teamId: number): Promise<TeamPoolCapabilities> {
+  const { data } = await apiClient.get<TeamPoolCapabilities>(
+    `/teams/${teamId}/capabilities`,
+    cfg(),
+  )
+  return data
+}
 
 export async function getPool(teamId: number): Promise<TeamPoolInfo> {
   const { data } = await apiClient.get<TeamPoolInfo>(`/teams/${teamId}/pool`, cfg())
@@ -280,7 +392,25 @@ export async function getSlot(teamId: number, vmId: string): Promise<TeamPoolSlo
 }
 
 export async function createSlot(teamId: number, req: CreateTeamPoolSlotRequest): Promise<TeamPoolSlot> {
-  const { data } = await apiClient.post<TeamPoolSlot>(`/teams/${teamId}/slots`, req, cfg())
+  const payload: CreateTeamPoolSlotRequest = { ...req }
+  // vm2api rejects `dataplane` on OpenAI/Codex slot creation.
+  if (payload.platform === 'openai') {
+    delete payload.dataplane
+  }
+  const { data } = await apiClient.post<TeamPoolSlot>(`/teams/${teamId}/slots`, payload, cfg())
+  return data
+}
+
+export async function switchSlotKernel(
+  teamId: number,
+  vmId: string,
+  dataplane: TeamPoolDataplane,
+): Promise<TeamPoolKernelSwitchResult> {
+  const { data } = await apiClient.post<TeamPoolKernelSwitchResult>(
+    `/teams/${teamId}/slots/${encodeURIComponent(vmId)}/kernel-switch`,
+    { dataplane },
+    cfg(),
+  )
   return data
 }
 
@@ -411,6 +541,7 @@ export function shellWsUrl(teamId: number, vmId: string): string {
 }
 
 export const teamPoolAPI = {
+  getCapabilities,
   getPool,
   listProxies,
   importProxies,
@@ -418,6 +549,7 @@ export const teamPoolAPI = {
   listSlots,
   getSlot,
   createSlot,
+  switchSlotKernel,
   startSlot,
   stopSlot,
   probeSlot,

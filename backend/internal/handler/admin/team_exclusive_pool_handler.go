@@ -2,6 +2,7 @@ package admin
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -18,7 +19,14 @@ func NewTeamExclusivePoolHandler(svc *service.TeamExclusivePoolService) *TeamExc
 	return &TeamExclusivePoolHandler{service: svc}
 }
 
+type TeamExclusivePoolsSummaryResponse struct {
+	TeamID    int64                       `json:"team_id"`
+	ChannelID *int64                      `json:"channel_id"`
+	Pools     []service.TeamExclusivePool `json:"pools"`
+}
+
 type UpsertTeamExclusivePoolRequest struct {
+	Platform         string `json:"platform"`
 	ExclusiveGroupID *int64 `json:"exclusive_group_id"`
 	ChannelID        *int64 `json:"channel_id"`
 	AccountID        *int64 `json:"account_id"`
@@ -29,7 +37,8 @@ type UpsertTeamExclusivePoolRequest struct {
 	LastError        string `json:"last_error"`
 }
 
-// Get returns the team's exclusive pool mapping.
+// Get returns either a single platform's exclusive pool mapping (when ?platform= is provided)
+// or the team's multi-platform summary `{ team_id, channel_id, pools }`.
 // GET /api/v1/admin/teams/:id/exclusive-pool
 func (h *TeamExclusivePoolHandler) Get(c *gin.Context) {
 	teamID, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -37,15 +46,39 @@ func (h *TeamExclusivePoolHandler) Get(c *gin.Context) {
 		response.BadRequest(c, "Invalid team ID")
 		return
 	}
-	pool, err := h.service.GetByTeamID(c.Request.Context(), teamID)
+
+	rawPlatform := strings.TrimSpace(c.Query("platform"))
+	if rawPlatform != "" {
+		pool, err := h.service.GetByTeamIDAndPlatform(c.Request.Context(), teamID, rawPlatform)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		response.Success(c, pool)
+		return
+	}
+
+	pools, err := h.service.ListByTeamID(c.Request.Context(), teamID)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
-	response.Success(c, pool)
+	var channelID *int64
+	for i := range pools {
+		if pools[i].ChannelID != nil && *pools[i].ChannelID > 0 {
+			v := *pools[i].ChannelID
+			channelID = &v
+			break
+		}
+	}
+	response.Success(c, TeamExclusivePoolsSummaryResponse{
+		TeamID:    teamID,
+		ChannelID: channelID,
+		Pools:     pools,
+	})
 }
 
-// Upsert creates or updates the team's exclusive pool mapping.
+// Upsert creates or updates the team's exclusive pool mapping for a given platform (defaults to "anthropic").
 // PUT /api/v1/admin/teams/:id/exclusive-pool
 func (h *TeamExclusivePoolHandler) Upsert(c *gin.Context) {
 	teamID, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -60,6 +93,7 @@ func (h *TeamExclusivePoolHandler) Upsert(c *gin.Context) {
 	}
 	saved, err := h.service.Upsert(c.Request.Context(), &service.TeamExclusivePool{
 		TeamID:           teamID,
+		Platform:         req.Platform,
 		ExclusiveGroupID: req.ExclusiveGroupID,
 		ChannelID:        req.ChannelID,
 		AccountID:        req.AccountID,

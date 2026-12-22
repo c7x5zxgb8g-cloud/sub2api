@@ -12,28 +12,36 @@
               {{ poolStatusLabel(pool?.status) }}
             </UBadge>
             <UBadge
-              v-if="pool?.exclusive_group_id"
-              color="info"
-              variant="outline"
-              size="sm"
-              data-testid="pool-group-badge"
-            >
-              专属分组 #{{ pool.exclusive_group_id }}
-              <template v-if="pool.exclusive_group_name"> · {{ pool.exclusive_group_name }}</template>
-            </UBadge>
-            <UBadge
               v-if="pool?.channel_id"
               color="primary"
               variant="subtle"
               size="sm"
               data-testid="pool-channel-badge"
             >
-              专属渠道 #{{ pool.channel_id }}
+              共享渠道 #{{ pool.channel_id }}
               <template v-if="pool.channel_name"> · {{ pool.channel_name }}</template>
+            </UBadge>
+            <UBadge
+              v-if="capabilities?.vm2api_version"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              data-testid="pool-vm2api-version"
+            >
+              vm2api {{ formatVersion(capabilities.vm2api_version) }}
+            </UBadge>
+            <UBadge
+              v-if="capabilities"
+              :color="cragBadgeColor"
+              variant="subtle"
+              size="sm"
+              data-testid="pool-crag-badge"
+            >
+              {{ cragBadgeText }}
             </UBadge>
           </div>
           <p class="text-xs text-muted">
-            每个槽位独立绑定 1:1 SOCKS5 代理，使用原生 vm2api 流程完成授权上号。专属渠道仅对本团队成员可见。
+            每个账号槽位独立绑定 1:1 SOCKS5 代理，通过原生 vm2api 流程完成授权上号；多平台共享同一个团队专属渠道，仅对本团队成员可见。
           </p>
         </div>
 
@@ -53,7 +61,7 @@
             color="primary"
             size="sm"
             icon="i-lucide-plus"
-            label="新增 Claude 账号"
+            label="新增账号"
             data-testid="pool-add-slot-btn"
             @click="openCreateWizard"
           />
@@ -91,7 +99,7 @@
         icon="i-lucide-circle-pause"
         class="m-4 sm:mx-5"
         title="专属号池正在准备中"
-        description="系统正在为您创建独立的 vm2api 号池、专属分组与渠道，请稍后刷新查看状态。"
+        description="系统正在为您创建独立的 vm2api 号池、专属分组与共享渠道，请稍后刷新查看状态。"
       />
 
       <div class="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:px-5">
@@ -110,14 +118,37 @@
         <div class="rounded-xl border border-default bg-muted/30 px-3.5 py-3">
           <p class="text-xs text-muted">空闲代理</p>
           <p class="mt-1 text-lg font-semibold tabular-nums text-highlighted" data-testid="pool-free-proxy-count">
-            {{ freeProxies.length }}
+            {{ freeProxyCount }}
           </p>
         </div>
         <div class="rounded-xl border border-default bg-muted/30 px-3.5 py-3">
           <p class="text-xs text-muted">代理总数</p>
           <p class="mt-1 text-lg font-semibold tabular-nums text-highlighted">
-            {{ proxies.length }}
+            {{ totalProxyCount }}
           </p>
+        </div>
+      </div>
+
+      <!-- Platform Sub-pools Strip -->
+      <div
+        v-if="pool?.pools?.length"
+        class="flex flex-wrap items-center gap-2 border-t border-default bg-muted/20 px-4 py-2.5 sm:px-5"
+      >
+        <div
+          v-for="sub in pool.pools"
+          :key="sub.platform"
+          class="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-default bg-white/70 px-2.5 py-1 text-xs dark:bg-dark-800/70"
+        >
+          <span class="font-medium text-highlighted">{{ sub.label || platformShortLabel(sub.platform) }}</span>
+          <UBadge :color="poolStatusColor(sub.status)" variant="subtle" size="xs">
+            {{ poolStatusLabel(sub.status) }}
+          </UBadge>
+          <span v-if="sub.exclusive_group_id" class="tabular-nums text-muted">
+            分组 #{{ sub.exclusive_group_id }}
+          </span>
+          <span class="tabular-nums text-muted">
+            {{ sub.online_slot_count ?? countSlotsByPlatform(sub.platform, true) }}/{{ sub.slot_count ?? countSlotsByPlatform(sub.platform, false) }}
+          </span>
         </div>
       </div>
 
@@ -126,20 +157,55 @@
         class="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-default bg-muted/25 px-4 py-2.5 text-xs text-muted sm:px-5"
       >
         <span v-if="pool.vm2api_owner_id">租户标识：<code class="font-mono text-default">{{ pool.vm2api_owner_id }}</code></span>
-        <span v-if="pool.vm2api_pool_id">号池 ID：<code class="font-mono text-default">{{ pool.vm2api_pool_id }}</code></span>
+        <span v-if="pool.vm2api_pool_id">主号池 ID：<code class="font-mono text-default">{{ pool.vm2api_pool_id }}</code></span>
         <span v-if="pool.updated_at" class="tabular-nums">更新于：{{ formatTeamDateTime(pool.updated_at) }}</span>
       </div>
     </div>
 
-    <!-- ==================== Slot List ==================== -->
+    <!-- ==================== Platform Filter Pills + Slot List ==================== -->
     <div class="surface-card overflow-hidden" data-testid="pool-slots-card">
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-default p-4 sm:px-5">
-        <div>
-          <h3 class="text-sm font-semibold text-highlighted">Claude 账号槽位</h3>
-          <p class="mt-0.5 text-xs text-muted">
-            管理本团队专属的 vm2api 容器槽位、代理绑定与 5h / 7d 配额探测。
-          </p>
+        <div class="space-y-2">
+          <div>
+            <h3 class="text-sm font-semibold text-highlighted">专属账号槽位</h3>
+            <p class="mt-0.5 text-xs text-muted">
+              管理本团队的 Claude / Codex 容器槽位、推理内核热切换、代理绑定与 5h / 7d 配额探测。
+            </p>
+          </div>
+          <!-- Platform Filter Pills -->
+          <div class="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="按平台筛选槽位">
+            <button
+              v-for="pill in platformFilterPills"
+              :key="pill.id"
+              type="button"
+              role="tab"
+              :aria-selected="platformFilter === pill.id"
+              :title="pill.reason || undefined"
+              class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors"
+              :class="platformFilter === pill.id
+                ? 'border-primary-500 bg-primary-50 text-primary-800 dark:bg-primary-900/30 dark:text-primary-200'
+                : pill.ready
+                  ? 'border-default bg-transparent text-muted hover:bg-muted/40 hover:text-highlighted'
+                  : 'border-dashed border-default bg-muted/20 text-muted opacity-80'"
+              :data-testid="`pool-filter-${pill.id}`"
+              @click="platformFilter = pill.id"
+            >
+              <span>{{ pill.label }}</span>
+              <span
+                class="rounded-full px-1.5 py-0.5 text-[10px] tabular-nums"
+                :class="platformFilter === pill.id
+                  ? 'bg-primary-100 text-primary-800 dark:bg-primary-800/50 dark:text-primary-100'
+                  : 'bg-elevated text-muted'"
+              >
+                {{ pill.count }}
+              </span>
+              <UBadge v-if="!pill.ready" color="neutral" variant="outline" size="xs">
+                未就绪
+              </UBadge>
+            </button>
+          </div>
         </div>
+
         <UButton
           color="primary"
           variant="outline"
@@ -150,20 +216,31 @@
         />
       </div>
 
+      <UAlert
+        v-if="platformFilter === 'gemini' && geminiCapability && !geminiCapability.ready"
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        class="m-4 sm:mx-5"
+        title="Gemini 平台暂未就绪"
+        :description="geminiCapability.reason || '当前宿主未配置 Gemini 所需运行时或授权组件。'"
+      />
+
       <div v-if="loading && !slots.length" class="p-8 text-center text-sm text-muted" role="status">
         正在加载槽位列表...
       </div>
 
-      <div v-else-if="!slots.length" class="p-6">
-        <EmptyState title="尚未添加 Claude 账号">
+      <div v-else-if="!filteredSlots.length" class="p-6">
+        <EmptyState :title="platformFilter === 'all' ? '尚未添加账号槽位' : `暂无 ${platformShortLabel(platformFilter)} 槽位`">
           <template #icon><UIcon name="i-lucide-layers" class="h-9 w-9" /></template>
-          <p class="mt-1 text-xs text-muted">先准备空闲 SOCKS5 代理，再点击“新增 Claude 账号”创建槽位并完成授权。</p>
+          <p class="mt-1 text-xs text-muted">先准备空闲 SOCKS5 代理，再点击“新增账号”创建槽位并完成授权。</p>
           <UButton
+            v-if="platformFilter !== 'gemini' || geminiCapability?.ready"
             class="mt-3"
             color="primary"
             size="sm"
             icon="i-lucide-plus"
-            label="新增 Claude 账号"
+            label="新增账号"
             @click="openCreateWizard"
           />
         </EmptyState>
@@ -171,13 +248,13 @@
 
       <div v-else class="divide-y divide-gray-100 dark:divide-dark-700">
         <div
-          v-for="slot in slots"
+          v-for="slot in filteredSlots"
           :key="slotId(slot)"
           class="flex flex-col gap-4 p-4 sm:px-5 lg:flex-row lg:items-center lg:justify-between"
           :data-testid="`pool-slot-row-${slotId(slot)}`"
         >
           <div class="min-w-0 flex-1 space-y-2">
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
               <span class="truncate text-sm font-semibold text-highlighted">
                 {{ slotDisplayName(slot) }}
               </span>
@@ -187,11 +264,32 @@
               <UBadge :color="slotStatusColor(slotStatus(slot))" variant="subtle" size="xs">
                 {{ slotStatusLabel(slotStatus(slot)) }}
               </UBadge>
+              <UBadge :color="platformBadgeColor(slotPlatform(slot))" variant="subtle" size="xs">
+                {{ platformShortLabel(slotPlatform(slot)) }}
+              </UBadge>
+              <UBadge
+                v-if="slotKernelBadge(slot)"
+                :color="isSlotCrag(slot) ? 'primary' : 'neutral'"
+                variant="outline"
+                size="xs"
+                :data-testid="`pool-slot-kernel-${slotId(slot)}`"
+              >
+                内核：{{ slotKernelBadge(slot) }}
+              </UBadge>
+              <UBadge v-if="slot.runtime_type" color="neutral" variant="outline" size="xs">
+                {{ runtimeLabel(slot.runtime_type) }}
+              </UBadge>
+              <UBadge v-if="slot.account_plan" color="info" variant="subtle" size="xs">
+                {{ slot.account_plan }}
+              </UBadge>
+              <UBadge v-if="slot.credential_type" color="neutral" variant="subtle" size="xs">
+                {{ credentialTypeLabel(slot.credential_type) }}
+              </UBadge>
               <UBadge v-if="slot.desktop_enabled" color="warning" variant="subtle" size="xs">
                 桌面运行中
               </UBadge>
-              <UBadge v-if="slot.auth_status" :color="authStatusColor(slot.auth_status)" variant="outline" size="xs">
-                授权：{{ slot.auth_status }}
+              <UBadge v-if="slot.schedulable === false" color="error" variant="outline" size="xs">
+                不可调度
               </UBadge>
             </div>
 
@@ -202,6 +300,8 @@
               </span>
               <span v-if="slot.exit_ip" class="font-mono text-default">出口 IP：{{ slot.exit_ip }}</span>
               <span v-if="slot.account_email">账号：{{ slot.account_email }}</span>
+              <span v-if="slot.account_org">组织：{{ slot.account_org }}</span>
+              <span v-if="slot.auth_status">授权：{{ slot.auth_status }}</span>
               <span v-if="slot.last_probed_at" class="tabular-nums">探测于：{{ formatTeamDateTime(slot.last_probed_at) }}</span>
             </div>
 
@@ -242,6 +342,9 @@
               </div>
             </div>
 
+            <p v-if="slot.unschedulable_reason" class="break-words text-xs text-amber-700 dark:text-amber-300">
+              调度受限：{{ slot.unschedulable_reason }}
+            </p>
             <p v-if="slot.last_error" class="break-words text-xs text-error">
               最近错误：{{ slot.last_error }}
             </p>
@@ -278,6 +381,18 @@
               @click="handleProbeSlot(slot)"
             />
             <UButton
+              v-if="slotPlatform(slot) === 'anthropic'"
+              color="neutral"
+              variant="outline"
+              size="xs"
+              icon="i-lucide-rotate-ccw"
+              label="切内核"
+              :loading="isSlotBusy(slotId(slot), 'kernel')"
+              :data-testid="`pool-switch-kernel-${slotId(slot)}`"
+              @click="openKernelSwitchDialog(slot)"
+            />
+            <UButton
+              v-if="slot.desktop_supported !== false"
               :color="slot.desktop_enabled ? 'warning' : 'neutral'"
               variant="outline"
               size="xs"
@@ -425,7 +540,7 @@
       </div>
     </div>
 
-    <!-- ==================== Add / Onboard Claude Account Wizard ==================== -->
+    <!-- ==================== Add / Onboard Account Wizard ==================== -->
     <BaseDialog
       content-class="team-dialog"
       :show="wizardOpen"
@@ -462,20 +577,105 @@
           </li>
         </ol>
 
-        <!-- Step 1: Create Slot & 1:1 Proxy -->
+        <!-- Step 1: Dynamic Platform + Kernel + Runtime + Memory + 1:1 Proxy -->
         <form v-if="wizardStep === 1" id="pool-create-slot-form" class="space-y-4" @submit.prevent="handleCreateSlot">
           <UAlert
             color="info"
             variant="subtle"
             icon="i-lucide-shield"
             title="1:1 代理隔离说明"
-            description="每个 Claude 账号必须绑定独立 SOCKS5 代理。若绑定或入池失败，系统会自动回滚已创建的槽位。"
+            description="每个账号槽位必须绑定独立 SOCKS5 代理。若绑定或入池失败，系统会自动回滚已创建的槽位。"
           />
+
+          <!-- Platform Selector (driven by capabilities.platforms) -->
+          <UFormField label="目标平台" required>
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <button
+                v-for="plat in platformChoices"
+                :key="plat.id"
+                type="button"
+                :disabled="!plat.ready || plat.id === 'gemini'"
+                class="rounded-xl border p-3 text-left text-xs transition-colors"
+                :class="!plat.ready || plat.id === 'gemini'
+                  ? 'cursor-not-allowed border-dashed border-default bg-muted/25 text-muted opacity-70'
+                  : createForm.platform === plat.id
+                    ? 'border-primary-500 bg-primary-50/60 text-highlighted dark:bg-primary-900/25'
+                    : 'border-default bg-transparent text-muted hover:bg-muted/40'"
+                :data-testid="`wizard-platform-${plat.id}`"
+                @click="selectCreatePlatform(plat.id)"
+              >
+                <div class="flex items-center justify-between gap-1.5">
+                  <p class="font-semibold text-highlighted">{{ plat.label }}</p>
+                  <UBadge v-if="!plat.ready" color="neutral" variant="outline" size="xs">不可用</UBadge>
+                </div>
+                <p v-if="!plat.ready && plat.reason" class="mt-1 leading-5 text-muted">{{ plat.reason }}</p>
+                <p v-else class="mt-1 leading-5 text-muted">
+                  {{ plat.runtimes.length ? `支持运行时：${plat.runtimes.map(runtimeShortLabel).join(' / ')}` : '已就绪' }}
+                </p>
+              </button>
+            </div>
+          </UFormField>
+
+          <!-- Kernel / Dataplane Selector (Anthropic only, driven by capabilities.kernels + crag) -->
+          <UFormField v-if="createForm.platform === 'anthropic'" label="推理内核" required>
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                v-for="choice in anthropicKernelChoices"
+                :key="choice.id"
+                type="button"
+                :disabled="choice.disabled"
+                class="rounded-xl border p-3 text-left text-xs transition-colors"
+                :class="choice.disabled
+                  ? 'cursor-not-allowed border-dashed border-default bg-muted/25 text-muted opacity-75'
+                  : createForm.dataplane === choice.dataplane
+                    ? 'border-primary-500 bg-primary-50/60 text-highlighted dark:bg-primary-900/25'
+                    : 'border-default bg-transparent text-muted hover:bg-muted/40'"
+                :data-testid="`wizard-kernel-${choice.dataplane}`"
+                @click="selectCreateDataplane(choice.dataplane)"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-1.5">
+                  <p class="font-semibold text-highlighted">{{ choice.title }}</p>
+                  <UBadge :color="choice.badgeColor" variant="subtle" size="xs">
+                    {{ choice.badgeText }}
+                  </UBadge>
+                </div>
+                <p class="mt-1 leading-5 text-muted">{{ choice.desc }}</p>
+              </button>
+            </div>
+            <p v-if="cragUnavailableReason" class="mt-1.5 text-xs text-amber-700 dark:text-amber-300">
+              {{ cragUnavailableReason }}
+            </p>
+          </UFormField>
+
+          <!-- Dynamic Runtime & Memory Row -->
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <UFormField label="运行时环境" required>
+              <Select
+                v-model="createForm.runtimeType"
+                :options="availableRuntimeOptions"
+                :searchable="false"
+                data-testid="wizard-runtime-select"
+              />
+            </UFormField>
+
+            <UFormField
+              label="容器内存"
+              :hint="createForm.platform === 'anthropic' && createForm.dataplane === 'crag' ? 'CRAG 建议分配 2g 及以上内存' : '默认 1g'"
+              required
+            >
+              <Select
+                v-model="createForm.memory"
+                :options="memorySelectOptions"
+                :searchable="false"
+                data-testid="wizard-memory-select"
+              />
+            </UFormField>
+          </div>
 
           <UFormField label="槽位名称（可选）" hint="留空时由系统自动生成">
             <UInput
               v-model.trim="createForm.name"
-              placeholder="例如：claude-team-slot-1"
+              :placeholder="createForm.platform === 'openai' ? '例如：codex-team-slot-1' : '例如：claude-team-slot-1'"
               maxlength="64"
               data-testid="wizard-slot-name-input"
             />
@@ -544,17 +744,28 @@
           <UAlert v-if="wizardError" color="error" variant="subtle" icon="i-lucide-circle-alert" :description="wizardError" />
         </form>
 
-        <!-- Step 2: Native vm2api Onboarding -->
+        <!-- Step 2: Native vm2api Onboarding (platform & runtime aware) -->
         <div v-else-if="wizardStep === 2 && activeSlot" class="space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-default bg-muted/25 px-4 py-3">
             <div class="min-w-0">
-              <p class="text-sm font-semibold text-highlighted">
-                当前槽位：{{ slotDisplayName(activeSlot) }}
-                <code class="ml-1.5 rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-muted">{{ activeVmId }}</code>
-              </p>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <p class="text-sm font-semibold text-highlighted">
+                  当前槽位：{{ slotDisplayName(activeSlot) }}
+                </p>
+                <code class="rounded bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-muted">{{ activeVmId }}</code>
+                <UBadge :color="platformBadgeColor(activeSlotPlatform)" variant="subtle" size="xs">
+                  {{ platformShortLabel(activeSlotPlatform) }}
+                </UBadge>
+                <UBadge v-if="slotKernelBadge(activeSlot)" :color="isSlotCrag(activeSlot) ? 'primary' : 'neutral'" variant="outline" size="xs">
+                  {{ slotKernelBadge(activeSlot) }}
+                </UBadge>
+                <UBadge v-if="activeSlot.runtime_type" color="neutral" variant="outline" size="xs">
+                  {{ runtimeLabel(activeSlot.runtime_type) }}
+                </UBadge>
+              </div>
               <p class="mt-0.5 text-xs text-muted">代理：{{ slotProxyLabel(activeSlot) }}</p>
             </div>
-            <div class="flex items-center gap-3">
+            <div v-if="activeSlotDesktopSupported" class="flex items-center gap-3">
               <USwitch
                 :model-value="desktopState.enabled"
                 :disabled="desktopToggling"
@@ -568,8 +779,17 @@
             </div>
           </div>
 
-          <!-- Embedded Desktop Panel -->
-          <div v-if="desktopState.enabled" class="space-y-2 rounded-xl border border-amber-300 bg-amber-50/40 p-3 dark:border-amber-800 dark:bg-amber-950/20">
+          <UAlert
+            v-if="!activeSlotDesktopSupported"
+            color="info"
+            variant="subtle"
+            icon="i-lucide-circle-alert"
+            title="当前运行时不支持内置浏览器桌面"
+            description="内置浏览器桌面仅支持 Docker 运行时。请使用下方授权链接或 Token 模式，在与该槽位 SOCKS5 代理出口一致的外部浏览器中完成授权后粘贴回填。"
+          />
+
+          <!-- Embedded Desktop Panel (Docker only) -->
+          <div v-if="activeSlotDesktopSupported && desktopState.enabled" class="space-y-2 rounded-xl border border-amber-300 bg-amber-50/40 p-3 dark:border-amber-800 dark:bg-amber-950/20">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2 text-xs">
                 <UBadge :color="desktopWsBadgeColor" variant="subtle" size="xs">
@@ -657,12 +877,12 @@
             </div>
 
             <p class="text-xs font-medium text-amber-800 dark:text-amber-200">
-              提示：浏览器桌面会额外占用容器内存，完成 Claude 登录后请务必立即关闭桌面（上线初始化就绪后也会自动关闭）。
+              提示：浏览器桌面会额外占用容器内存，完成登录后请务必立即关闭桌面（上线初始化就绪后也会自动关闭）。
             </p>
           </div>
 
-          <!-- 3 Auth Mode Tabs -->
-          <div class="rounded-xl border border-default overflow-hidden">
+          <!-- Platform-aware Auth Mode Tabs -->
+          <div class="overflow-hidden rounded-xl border border-default">
             <div class="flex flex-wrap border-b border-default bg-muted/30" role="tablist">
               <button
                 v-for="tab in authModeTabs"
@@ -681,10 +901,15 @@
             </div>
 
             <div class="p-4">
-              <!-- Mode 1: PKCE OAuth Link -->
+              <!-- Mode 1: OAuth / PKCE Link -->
               <div v-if="authMode === 'pkce'" class="space-y-4">
                 <p class="text-xs leading-5 text-muted">
-                  生成原生 Claude OAuth (PKCE) 授权链接，在本地或上方浏览器桌面完成授权后，将回调 URL 或 <code class="font-mono">code#state</code> 粘贴回下方提交。
+                  <template v-if="activeSlotPlatform === 'openai'">
+                    生成 Codex (OpenAI) OAuth 授权链接，在浏览器完成授权后，将回调 URL 或 <code class="font-mono">code</code> 粘贴回下方提交。
+                  </template>
+                  <template v-else>
+                    生成原生 Claude OAuth (PKCE) 授权链接，在本地或上方浏览器桌面完成授权后，将回调 URL 或 <code class="font-mono">code#state</code> 粘贴回下方提交。
+                  </template>
                 </p>
                 <div class="flex flex-wrap items-center gap-2">
                   <UButton
@@ -719,12 +944,12 @@
                   <code class="block break-all font-mono text-xs text-default">{{ oauthUrl }}</code>
                 </div>
 
-                <UFormField label="回调 URL 或 code#state" required>
+                <UFormField :label="activeSlotPlatform === 'openai' ? '回调 URL 或授权码' : '回调 URL 或 code#state'" required>
                   <UTextarea
                     v-model.trim="oauthCallbackInput"
                     :rows="3"
                     class="font-mono text-xs"
-                    placeholder="粘贴完整的回调 URL 或 code#state 字符串"
+                    :placeholder="activeSlotPlatform === 'openai' ? '粘贴完整的回调 URL 或 code 字符串' : '粘贴完整的回调 URL 或 code#state 字符串'"
                     data-testid="wizard-oauth-code-input"
                   />
                 </UFormField>
@@ -743,7 +968,7 @@
                 </div>
               </div>
 
-              <!-- Mode 2: Claude Code Interactive Shell -->
+              <!-- Mode 2: Claude Code Interactive Shell (Anthropic only) -->
               <div v-else-if="authMode === 'shell'" class="space-y-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div class="flex items-center gap-2 text-xs">
@@ -810,18 +1035,23 @@
                 </form>
               </div>
 
-              <!-- Mode 3: Cookie / Setup Token -->
+              <!-- Mode 3: Credential Import (Platform-aware) -->
               <div v-else class="space-y-4">
                 <p class="text-xs leading-5 text-muted">
-                  直接粘贴 Claude Session Cookie（<code class="font-mono">sk-ant-sid...</code>）或 Setup Token（<code class="font-mono">sk-ant-oat01-...</code>）。
+                  <template v-if="activeSlotPlatform === 'openai'">
+                    直接粘贴 Codex <code class="font-mono">auth.json</code> 内容、Refresh Token 或 OpenAI API Key（<code class="font-mono">sk-...</code>）。
+                  </template>
+                  <template v-else>
+                    直接粘贴 Claude Session Cookie（<code class="font-mono">sk-ant-sid...</code>）、Setup Token（<code class="font-mono">sk-ant-oat01-...</code>）或 Console API Key（<code class="font-mono">sk-ant-api...</code>）。
+                  </template>
                 </p>
 
                 <UFormField label="凭证内容" required>
                   <UTextarea
                     v-model.trim="credentialInput"
-                    :rows="4"
+                    :rows="5"
                     class="font-mono text-xs"
-                    placeholder="sk-ant-sid01-... 或 sk-ant-oat01-..."
+                    :placeholder="activeSlotPlatform === 'openai' ? '粘贴 auth.json JSON 内容、refresh_token 或 sk-...' : 'sk-ant-sid01-... / sk-ant-oat01-... / sk-ant-api03-...'"
                     data-testid="wizard-credential-input"
                   />
                 </UFormField>
@@ -832,7 +1062,7 @@
                 </div>
 
                 <UFormField label="备注 / 邮箱（可选）">
-                  <UInput v-model.trim="credentialNote" placeholder="例如：team-claude-01@example.com" />
+                  <UInput v-model.trim="credentialNote" placeholder="例如：team-account-01@example.com" />
                 </UFormField>
 
                 <div class="flex justify-end">
@@ -926,7 +1156,7 @@
             variant="subtle"
             icon="i-lucide-check-circle-2"
             title="上线初始化已完成"
-            description="该 Claude 账号已就绪并加入本团队专属号池；浏览器桌面已自动关闭以节省内存。"
+            description="该账号已就绪并加入本团队专属号池；浏览器桌面已自动关闭以节省内存。"
           />
           <UAlert
             v-else-if="bootstrapErrorText"
@@ -967,7 +1197,7 @@
               form="pool-create-slot-form"
               color="primary"
               size="sm"
-              label="创建槽位并进入上号"
+              :label="createForm.platform === 'openai' ? '创建 Codex 槽位并进入上号' : '创建 Claude 槽位并进入上号'"
               :loading="creatingSlot"
               :disabled="!canSubmitCreateSlot"
               data-testid="wizard-create-slot-submit"
@@ -993,10 +1223,82 @@
       </template>
     </BaseDialog>
 
+    <!-- ==================== Kernel Switch Dialog (Anthropic hot switch) ==================== -->
+    <BaseDialog
+      content-class="team-dialog"
+      :show="Boolean(kernelSwitchTarget)"
+      :title="kernelSwitchTarget ? `切换推理内核 · ${slotDisplayName(kernelSwitchTarget)}` : '切换推理内核'"
+      width="normal"
+      @close="closeKernelSwitchDialog"
+    >
+      <div v-if="kernelSwitchTarget" class="space-y-4">
+        <p class="text-xs text-muted">
+          当前内核：
+          <UBadge :color="isSlotCrag(kernelSwitchTarget) ? 'primary' : 'neutral'" variant="subtle" size="xs">
+            {{ slotKernelBadge(kernelSwitchTarget) || '未知' }}
+          </UBadge>
+        </p>
+
+        <div class="grid grid-cols-1 gap-2">
+          <button
+            v-for="choice in switchKernelChoices"
+            :key="choice.dataplane"
+            type="button"
+            :disabled="choice.disabled"
+            class="rounded-xl border p-3 text-left text-xs transition-colors"
+            :class="choice.disabled
+              ? 'cursor-not-allowed border-dashed border-default bg-muted/25 text-muted opacity-75'
+              : kernelSwitchChoice === choice.dataplane
+                ? 'border-primary-500 bg-primary-50/60 text-highlighted dark:bg-primary-900/25'
+                : 'border-default bg-transparent text-muted hover:bg-muted/40'"
+            @click="kernelSwitchChoice = choice.dataplane"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-1.5">
+              <p class="font-semibold text-highlighted">{{ choice.title }}</p>
+              <UBadge :color="choice.badgeColor" variant="subtle" size="xs">
+                {{ choice.badgeText }}
+              </UBadge>
+            </div>
+            <p class="mt-1 leading-5 text-muted">{{ choice.desc }}</p>
+          </button>
+        </div>
+
+        <UAlert
+          v-if="cragUnavailableReason && kernelSwitchChoice === 'crag'"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-triangle-alert"
+          :description="cragUnavailableReason"
+        />
+        <UAlert
+          v-if="kernelSwitchError"
+          color="error"
+          variant="subtle"
+          icon="i-lucide-circle-alert"
+          :description="kernelSwitchError"
+        />
+      </div>
+
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <UButton color="neutral" variant="outline" size="sm" label="取消" @click="closeKernelSwitchDialog" />
+          <UButton
+            color="primary"
+            size="sm"
+            label="确认切换"
+            :loading="switchingKernel"
+            :disabled="!canConfirmKernelSwitch"
+            data-testid="pool-kernel-switch-confirm"
+            @click="handleConfirmKernelSwitch"
+          />
+        </div>
+      </template>
+    </BaseDialog>
+
     <!-- Confirm Delete Slot -->
     <ConfirmDialog
       :show="Boolean(confirmDeleteSlotTarget)"
-      title="删除 Claude 账号槽位"
+      title="删除账号槽位"
       :message="confirmDeleteSlotTarget ? `确定删除槽位「${slotDisplayName(confirmDeleteSlotTarget)}」吗？对应的容器将被销毁，绑定的代理将释放回代理池。` : ''"
       :danger="true"
       @confirm="handleConfirmDeleteSlot"
@@ -1036,10 +1338,15 @@ import {
   teamPoolAPI,
   type CreateTeamPoolSlotRequest,
   type TeamPoolBootstrapStatus,
+  type TeamPoolCapabilities,
+  type TeamPoolDataplane,
   type TeamPoolDesktopState,
   type TeamPoolInfo,
+  type TeamPoolPlatformCapability,
+  type TeamPoolPlatformId,
   type TeamPoolProxy,
   type TeamPoolQuotaWindow,
+  type TeamPoolRuntimeType,
   type TeamPoolSlot,
 } from '@/api/teamPool'
 
@@ -1059,9 +1366,11 @@ const { copyToClipboard } = useClipboard()
 const loading = ref(false)
 const refreshing = ref(false)
 const loadError = ref('')
+const capabilities = ref<TeamPoolCapabilities | null>(null)
 const pool = ref<TeamPoolInfo | null>(null)
 const proxies = ref<TeamPoolProxy[]>([])
 const slots = ref<TeamPoolSlot[]>([])
+const platformFilter = ref<'all' | TeamPoolPlatformId>('all')
 
 let loadSeq = 0
 let isUnmounted = false
@@ -1077,7 +1386,137 @@ function isSlotBusy(vmId: string, action: string): boolean {
   return Boolean(slotBusyMap[vmId]?.[action])
 }
 
-// ==================== Derived Helpers ====================
+// ==================== Capabilities & Derived Helpers ====================
+function formatVersion(version: string): string {
+  return version.startsWith('v') ? version : `v${version}`
+}
+
+const cragCap = computed(() => capabilities.value?.crag ?? null)
+
+const cragCanAllocate = computed(() => {
+  const c = cragCap.value
+  if (!c) return false
+  return Boolean(c.allowed && c.supported && c.ready && c.available_seats > 0)
+})
+
+const cragUnavailableReason = computed(() => {
+  const c = cragCap.value
+  if (!c) return ''
+  if (!c.allowed) return '当前团队策略未开启 CRAG 内核使用权限。'
+  if (!c.supported) return '当前宿主机环境不支持 CRAG 内核。'
+  if (c.state === 'unredeemed' || !c.ready) return 'CRAG 授权未兑换或尚未就绪，暂不可分配新槽位。'
+  if (c.available_seats <= 0) return `CRAG 可用席位已满（${c.enabled_slots}/${c.total_slots}），请释放席位或改用标准内核。`
+  return ''
+})
+
+const cragBadgeColor = computed(() => {
+  const c = cragCap.value
+  if (!c) return 'neutral'
+  if (!c.allowed || !c.supported) return 'neutral'
+  if (c.state === 'unredeemed' || !c.ready) return 'warning'
+  if (c.available_seats <= 0) return 'error'
+  return 'success'
+})
+
+const cragBadgeText = computed(() => {
+  const c = cragCap.value
+  if (!c) return 'CRAG 检测中'
+  const ver = c.version ? ` ${c.version}` : ''
+  if (!c.allowed) return `CRAG${ver} · 未开启`
+  if (!c.supported) return `CRAG · 不支持`
+  if (c.state === 'unredeemed' || !c.ready) return `CRAG${ver} · 未授权`
+  return `CRAG${ver} · 余 ${c.available_seats} 席`
+})
+
+const platformChoices = computed<TeamPoolPlatformCapability[]>(() => {
+  if (capabilities.value?.platforms?.length) {
+    return capabilities.value.platforms
+  }
+  return [
+    {
+      id: 'anthropic',
+      label: 'Claude (Anthropic)',
+      ready: true,
+      runtimes: ['docker'],
+      kernels: ['wrap'],
+    },
+    {
+      id: 'openai',
+      label: 'Codex (OpenAI)',
+      ready: true,
+      runtimes: ['docker'],
+      kernels: [],
+    },
+  ]
+})
+
+const geminiCapability = computed(() =>
+  platformChoices.value.find((p) => p.id === 'gemini') ?? null,
+)
+
+function slotPlatform(slot: TeamPoolSlot): TeamPoolPlatformId {
+  const raw = String(slot.platform || '').toLowerCase()
+  if (raw === 'openai' || raw === 'codex') return 'openai'
+  if (raw === 'gemini' || raw === 'google') return 'gemini'
+  return 'anthropic'
+}
+
+function platformShortLabel(platform: string): string {
+  const raw = String(platform || '').toLowerCase()
+  if (raw === 'all') return '全部'
+  if (raw === 'openai' || raw === 'codex') return 'Codex'
+  if (raw === 'gemini' || raw === 'google') return 'Gemini'
+  return 'Claude'
+}
+
+function platformBadgeColor(platform: string): string {
+  const raw = String(platform || '').toLowerCase()
+  if (raw === 'openai' || raw === 'codex') return 'success'
+  if (raw === 'gemini' || raw === 'google') return 'info'
+  return 'primary'
+}
+
+function runtimeShortLabel(runtime: string): string {
+  const r = runtime.toLowerCase()
+  if (r === 'docker') return 'Docker'
+  if (r === 'kvm') return 'KVM'
+  if (r === 'host') return 'Host'
+  return runtime
+}
+
+function runtimeLabel(runtime: string): string {
+  const r = runtime.toLowerCase()
+  if (r === 'docker') return 'Docker'
+  if (r === 'kvm') return 'KVM'
+  if (r === 'host') return 'Host'
+  return runtime
+}
+
+function runtimeOptionLabel(runtime: string): string {
+  const r = runtime.toLowerCase()
+  if (r === 'docker') return 'Docker（推荐，支持内置浏览器桌面）'
+  if (r === 'kvm') return 'KVM（完整虚拟机，需外部浏览器授权）'
+  if (r === 'host') return 'Host（宿主机直跑，需外部浏览器授权）'
+  return runtime
+}
+
+function credentialTypeLabel(raw: string): string {
+  const s = raw.toLowerCase()
+  const map: Record<string, string> = {
+    oauth: 'OAuth',
+    pkce: 'OAuth',
+    setup_token: 'Setup Token',
+    session_key: 'Session Cookie',
+    cookie: 'Cookie',
+    console: 'Console Key',
+    console_api_key: 'Console Key',
+    api_key: 'API Key',
+    auth_json: 'auth.json',
+    refresh_token: 'Refresh Token',
+  }
+  return map[s] || raw
+}
+
 function slotId(slot: TeamPoolSlot): string {
   return String(slot.vm_id || slot.id || '')
 }
@@ -1095,16 +1534,69 @@ function isSlotRunning(slot: TeamPoolSlot): boolean {
   return s === 'running' || s === 'active' || s === 'online' || s === 'ready'
 }
 
-const onlineSlotsCount = computed(() => {
-  if (typeof pool.value?.online_slots === 'number' && !slots.value.length) {
-    return pool.value.online_slots
+function isSlotCrag(slot: TeamPoolSlot): boolean {
+  const k = String(slot.resolved_dataplane || slot.dataplane || slot.kernel || '').toLowerCase()
+  return k.includes('crag')
+}
+
+function slotKernelBadge(slot: TeamPoolSlot): string {
+  const raw = String(slot.kernel || slot.resolved_dataplane || slot.dataplane || '').trim()
+  if (!raw) return ''
+  if (raw.toLowerCase() === 'wrap') return 'cli-node'
+  return raw
+}
+
+function countSlotsByPlatform(platform: string, onlineOnly: boolean): number {
+  const target = String(platform || '').toLowerCase()
+  return slots.value.filter((s) => {
+    if (slotPlatform(s) !== target) return false
+    return onlineOnly ? isSlotRunning(s) : true
+  }).length
+}
+
+const platformFilterPills = computed(() => {
+  const list: Array<{ id: 'all' | TeamPoolPlatformId; label: string; count: number; ready: boolean; reason?: string | null }> = [
+    { id: 'all', label: '全部', count: slots.value.length, ready: true },
+  ]
+  for (const plat of platformChoices.value) {
+    list.push({
+      id: plat.id,
+      label: platformShortLabel(plat.id),
+      count: countSlotsByPlatform(plat.id, false),
+      ready: plat.ready,
+      reason: plat.reason,
+    })
   }
-  return slots.value.filter(isSlotRunning).length
+  return list
+})
+
+const filteredSlots = computed(() => {
+  if (platformFilter.value === 'all') return slots.value
+  return slots.value.filter((s) => slotPlatform(s) === platformFilter.value)
+})
+
+const onlineSlotsCount = computed(() => {
+  if (slots.value.length > 0) return slots.value.filter(isSlotRunning).length
+  if (typeof pool.value?.online_slot_count === 'number') return pool.value.online_slot_count
+  return typeof pool.value?.online_slots === 'number' ? pool.value.online_slots : 0
 })
 
 const totalSlotsCount = computed(() => {
   if (slots.value.length > 0) return slots.value.length
+  if (typeof pool.value?.slot_count === 'number') return pool.value.slot_count
   return typeof pool.value?.total_slots === 'number' ? pool.value.total_slots : 0
+})
+
+const freeProxyCount = computed(() => {
+  if (proxies.value.length > 0) return freeProxies.value.length
+  if (typeof pool.value?.free_proxy_count === 'number') return pool.value.free_proxy_count
+  return typeof pool.value?.free_proxies === 'number' ? pool.value.free_proxies : 0
+})
+
+const totalProxyCount = computed(() => {
+  if (proxies.value.length > 0) return proxies.value.length
+  if (typeof pool.value?.proxy_count === 'number') return pool.value.proxy_count
+  return typeof pool.value?.total_proxies === 'number' ? pool.value.total_proxies : 0
 })
 
 function proxyBoundVmId(proxy: TeamPoolProxy): string {
@@ -1180,11 +1672,11 @@ function normalizeQuota(raw: TeamPoolQuotaWindow | number | null | undefined, fa
 }
 
 function quota5h(slot: TeamPoolSlot): NormalizedQuota {
-  return normalizeQuota(slot.quota_5h ?? slot.utilization_5h ?? null, slot.reset_5h_at)
+  return normalizeQuota(slot.quota_5h ?? slot.utilization_5h ?? null, slot.reset_5h || slot.reset_5h_at)
 }
 
 function quota7d(slot: TeamPoolSlot): NormalizedQuota {
-  return normalizeQuota(slot.quota_7d ?? slot.utilization_7d ?? null, slot.reset_7d_at)
+  return normalizeQuota(slot.quota_7d ?? slot.utilization_7d ?? null, slot.reset_7d || slot.reset_7d_at)
 }
 
 function clampPercent(value: number | null): number {
@@ -1268,14 +1760,6 @@ function slotStatusLabel(status: string): string {
   return map[status] || status || '未知'
 }
 
-function authStatusColor(status: string): string {
-  const s = status.toLowerCase()
-  if (s === 'authenticated' || s === 'active' || s === 'ready' || s === 'ok') return 'success'
-  if (s === 'pending' || s === 'unauthenticated') return 'warning'
-  if (s === 'error' || s === 'expired' || s === 'failed') return 'error'
-  return 'neutral'
-}
-
 function proxyHealthColor(proxy: TeamPoolProxy): string {
   const s = String(proxy.status || proxy.health || '').toLowerCase()
   if (s === 'healthy' || s === 'ok' || s === 'online' || s === 'active' || s === 'free') return 'success'
@@ -1304,13 +1788,17 @@ async function refreshAll(): Promise<void> {
   loadError.value = ''
 
   try {
-    const [poolRes, proxiesRes, slotsRes] = await Promise.allSettled([
+    const [capRes, poolRes, proxiesRes, slotsRes] = await Promise.allSettled([
+      teamPoolAPI.getCapabilities(props.teamId),
       teamPoolAPI.getPool(props.teamId),
       teamPoolAPI.listProxies(props.teamId),
       teamPoolAPI.listSlots(props.teamId),
     ])
     if (isUnmounted || seq !== loadSeq) return
 
+    if (capRes.status === 'fulfilled') {
+      capabilities.value = capRes.value
+    }
     if (poolRes.status === 'fulfilled') {
       pool.value = poolRes.value
     }
@@ -1319,7 +1807,6 @@ async function refreshAll(): Promise<void> {
     }
     if (slotsRes.status === 'fulfilled') {
       slots.value = slotsRes.value
-      // Keep activeSlot synced if wizard is open
       if (activeSlot.value) {
         const currentId = slotId(activeSlot.value)
         const updated = slots.value.find((s) => slotId(s) === currentId)
@@ -1505,6 +1992,128 @@ async function handleConfirmDeleteSlot(): Promise<void> {
   }
 }
 
+// ==================== Kernel Hot Switch Dialog ====================
+const kernelSwitchTarget = ref<TeamPoolSlot | null>(null)
+const kernelSwitchChoice = ref<TeamPoolDataplane>('wrap')
+const switchingKernel = ref(false)
+const kernelSwitchError = ref('')
+
+const standardKernelMeta = computed(() =>
+  capabilities.value?.kernels?.find((k) => k.id !== 'crag') ?? null,
+)
+const cragKernelMeta = computed(() =>
+  capabilities.value?.kernels?.find((k) => k.id === 'crag') ?? null,
+)
+
+interface KernelChoiceItem {
+  id: string
+  dataplane: TeamPoolDataplane
+  title: string
+  desc: string
+  badgeText: string
+  badgeColor: string
+  disabled: boolean
+}
+
+function buildKernelChoices(currentDataplane?: TeamPoolDataplane | null): KernelChoiceItem[] {
+  const std = standardKernelMeta.value
+  const crag = cragCap.value
+  const cragVer = crag?.version || cragKernelMeta.value?.version || ''
+  const stdTitle = std?.label || std?.name || std?.id || '标准内核'
+  const stdVer = std?.version ? ` ${formatVersion(std.version)}` : ''
+  const cragIsCurrent = currentDataplane === 'crag'
+  const cragDisabled = !cragIsCurrent && !cragCanAllocate.value
+
+  let cragBadge = '需授权'
+  let cragColor = 'warning'
+  if (!crag) {
+    cragBadge = '检测中'
+    cragColor = 'neutral'
+  } else if (!crag.allowed || !crag.supported) {
+    cragBadge = '不可用'
+    cragColor = 'neutral'
+  } else if (crag.state === 'unredeemed' || !crag.ready) {
+    cragBadge = '未授权'
+    cragColor = 'warning'
+  } else if (crag.available_seats <= 0) {
+    cragBadge = cragIsCurrent ? '当前使用中' : '席位已满'
+    cragColor = cragIsCurrent ? 'primary' : 'error'
+  } else {
+    cragBadge = `余 ${crag.available_seats} 席`
+    cragColor = 'success'
+  }
+
+  return [
+    {
+      id: std?.id || 'wrap',
+      dataplane: 'wrap',
+      title: `${stdTitle}${stdVer}`,
+      desc: std?.description || '默认免费标准内核，兼容日常 Claude 账号调用。',
+      badgeText: std?.paid ? '付费' : '免费',
+      badgeColor: 'success',
+      disabled: false,
+    },
+    {
+      id: 'crag',
+      dataplane: 'crag',
+      title: `CRAG${cragVer ? ` ${formatVersion(cragVer)}` : ''}`,
+      desc: cragKernelMeta.value?.description || '增强协议内核，建议搭配 2g 及以上内存。',
+      badgeText: cragBadge,
+      badgeColor: cragColor,
+      disabled: cragDisabled,
+    },
+  ]
+}
+
+const anthropicKernelChoices = computed(() => buildKernelChoices(null))
+
+const switchKernelChoices = computed(() =>
+  buildKernelChoices(kernelSwitchTarget.value && isSlotCrag(kernelSwitchTarget.value) ? 'crag' : 'wrap'),
+)
+
+const canConfirmKernelSwitch = computed(() => {
+  const target = kernelSwitchTarget.value
+  if (!target || switchingKernel.value) return false
+  const current: TeamPoolDataplane = isSlotCrag(target) ? 'crag' : 'wrap'
+  if (kernelSwitchChoice.value === current) return false
+  if (kernelSwitchChoice.value === 'crag' && !cragCanAllocate.value) return false
+  return true
+})
+
+function openKernelSwitchDialog(slot: TeamPoolSlot): void {
+  kernelSwitchError.value = ''
+  kernelSwitchTarget.value = slot
+  const current: TeamPoolDataplane = isSlotCrag(slot) ? 'crag' : 'wrap'
+  kernelSwitchChoice.value = current === 'crag' ? 'wrap' : (cragCanAllocate.value ? 'crag' : 'wrap')
+}
+
+function closeKernelSwitchDialog(): void {
+  if (switchingKernel.value) return
+  kernelSwitchTarget.value = null
+  kernelSwitchError.value = ''
+}
+
+async function handleConfirmKernelSwitch(): Promise<void> {
+  const target = kernelSwitchTarget.value
+  if (!target || !canConfirmKernelSwitch.value) return
+  const vmId = slotId(target)
+  switchingKernel.value = true
+  kernelSwitchError.value = ''
+  setSlotBusy(vmId, 'kernel', true)
+  try {
+    const res = await teamPoolAPI.switchSlotKernel(props.teamId, vmId, kernelSwitchChoice.value)
+    appStore.showSuccess(res?.message || `已将 ${slotDisplayName(target)} 切换至 ${kernelSwitchChoice.value === 'crag' ? 'CRAG' : '标准'} 内核`)
+    kernelSwitchTarget.value = null
+    await refreshAll()
+    emit('pool-updated')
+  } catch (err) {
+    kernelSwitchError.value = extractTeamErrorMessage(err, '切换推理内核失败')
+  } finally {
+    switchingKernel.value = false
+    setSlotBusy(vmId, 'kernel', false)
+  }
+}
+
 // ==================== Add / Onboard Wizard ====================
 type ProxyModeChoice = 'auto' | 'specific' | 'import'
 type AuthMode = 'pkce' | 'shell' | 'credential'
@@ -1515,15 +2124,21 @@ const wizardError = ref('')
 const wizardSuccess = ref('')
 const activeSlot = ref<TeamPoolSlot | null>(null)
 const activeVmId = computed(() => (activeSlot.value ? slotId(activeSlot.value) : ''))
+const activeSlotPlatform = computed<TeamPoolPlatformId>(() =>
+  activeSlot.value ? slotPlatform(activeSlot.value) : 'anthropic',
+)
+const activeSlotDesktopSupported = computed(() =>
+  activeSlot.value ? activeSlot.value.desktop_supported !== false : true,
+)
 
 const wizardSteps = [
-  { index: 1 as const, label: '建槽与 1:1 代理' },
+  { index: 1 as const, label: '配置与 1:1 代理' },
   { index: 2 as const, label: '原生授权上号' },
   { index: 3 as const, label: '上线初始化' },
 ]
 
 const wizardTitle = computed(() => {
-  if (wizardStep.value === 1) return '新增 Claude 账号'
+  if (wizardStep.value === 1) return '新增专属号池账号'
   if (activeSlot.value) return `账号授权上号 · ${slotDisplayName(activeSlot.value)}`
   return '账号授权上号'
 })
@@ -1534,18 +2149,34 @@ const proxyModeChoices: Array<{ value: ProxyModeChoice; title: string; desc: str
   { value: 'import', title: '新导入 SOCKS5 代理', desc: '创建前导入并探测新代理。' },
 ]
 
-const authModeTabs: Array<{ key: AuthMode; label: string }> = [
-  { key: 'pkce', label: '授权链接 (PKCE)' },
-  { key: 'shell', label: 'Claude Code 授权' },
-  { key: 'credential', label: 'Cookie / Setup Token' },
-]
+const authModeTabs = computed<Array<{ key: AuthMode; label: string }>>(() => {
+  if (activeSlotPlatform.value === 'openai') {
+    return [
+      { key: 'pkce', label: '授权链接 (OAuth)' },
+      { key: 'credential', label: 'Token · auth.json · API Key' },
+    ]
+  }
+  return [
+    { key: 'pkce', label: '授权链接 (PKCE)' },
+    { key: 'shell', label: 'Claude Code 授权' },
+    { key: 'credential', label: 'Cookie · Setup Token · Console Key' },
+  ]
+})
 
 const createForm = reactive<{
+  platform: 'anthropic' | 'openai'
+  dataplane: TeamPoolDataplane
+  runtimeType: TeamPoolRuntimeType
+  memory: string
   name: string
   mode: ProxyModeChoice
   proxyId: string | null
   proxyUrl: string
 }>({
+  platform: 'anthropic',
+  dataplane: 'wrap',
+  runtimeType: 'docker',
+  memory: '1g',
   name: '',
   mode: 'auto',
   proxyId: null,
@@ -1553,7 +2184,61 @@ const createForm = reactive<{
 })
 const creatingSlot = ref(false)
 
+const selectedPlatformCap = computed(() =>
+  platformChoices.value.find((p) => p.id === createForm.platform) ?? null,
+)
+
+const availableRuntimeOptions = computed<SelectOption[]>(() => {
+  const list = selectedPlatformCap.value?.runtimes?.length
+    ? selectedPlatformCap.value.runtimes
+    : ['docker']
+  return list.map((r) => ({
+    value: r,
+    label: runtimeOptionLabel(r),
+  }))
+})
+
+const memoryOptionsList = computed(() =>
+  capabilities.value?.memory_options?.length
+    ? capabilities.value.memory_options
+    : ['512m', '1g', '2g', '3g'],
+)
+
+const memorySelectOptions = computed<SelectOption[]>(() =>
+  memoryOptionsList.value.map((m) => ({
+    value: m,
+    label: m === '2g' && createForm.platform === 'anthropic' && createForm.dataplane === 'crag'
+      ? `${m}（CRAG 推荐）`
+      : m,
+  })),
+)
+
+function selectCreatePlatform(id: TeamPoolPlatformId): void {
+  if (id === 'gemini') return
+  createForm.platform = id
+  const cap = platformChoices.value.find((p) => p.id === id)
+  const runtimes = cap?.runtimes?.length ? cap.runtimes : ['docker']
+  if (!runtimes.includes(createForm.runtimeType)) {
+    createForm.runtimeType = runtimes[0] as TeamPoolRuntimeType
+  }
+  if (id === 'openai') {
+    createForm.dataplane = 'wrap'
+  }
+}
+
+function selectCreateDataplane(dataplane: TeamPoolDataplane): void {
+  if (dataplane === 'crag' && !cragCanAllocate.value) return
+  createForm.dataplane = dataplane
+  if (dataplane === 'crag' && createForm.memory === '1g' && memoryOptionsList.value.includes('2g')) {
+    createForm.memory = '2g'
+  }
+}
+
 const canSubmitCreateSlot = computed(() => {
+  if (selectedPlatformCap.value && !selectedPlatformCap.value.ready) return false
+  if (createForm.platform === 'anthropic' && createForm.dataplane === 'crag' && !cragCanAllocate.value) {
+    return false
+  }
   if (createForm.mode === 'auto') return freeProxies.value.length > 0
   if (createForm.mode === 'specific') return Boolean(createForm.proxyId)
   return createForm.proxyUrl.trim().length > 0
@@ -1581,6 +2266,15 @@ function openCreateWizard(): void {
   resetWizardTransientState()
   activeSlot.value = null
   wizardStep.value = 1
+  const defaultPlat: 'anthropic' | 'openai' =
+    platformFilter.value === 'openai' && platformChoices.value.some((p) => p.id === 'openai' && p.ready)
+      ? 'openai'
+      : 'anthropic'
+  createForm.platform = defaultPlat
+  createForm.dataplane = 'wrap'
+  const cap = platformChoices.value.find((p) => p.id === defaultPlat)
+  createForm.runtimeType = (cap?.runtimes?.[0] || 'docker') as TeamPoolRuntimeType
+  createForm.memory = memoryOptionsList.value.includes('1g') ? '1g' : memoryOptionsList.value[0]
   createForm.name = ''
   createForm.mode = freeProxies.value.length > 0 ? 'auto' : 'import'
   createForm.proxyId = freeProxies.value[0]?.id ?? null
@@ -1597,7 +2291,9 @@ async function openResumeWizard(slot: TeamPoolSlot): Promise<void> {
   authMode.value = 'pkce'
   wizardStep.value = 2
   wizardOpen.value = true
-  await syncDesktopState(slotId(slot))
+  if (slot.desktop_supported !== false) {
+    await syncDesktopState(slotId(slot))
+  }
 }
 
 function closeWizard(): void {
@@ -1627,7 +2323,13 @@ async function handleCreateSlot(): Promise<void> {
   creatingSlot.value = true
 
   const req: CreateTeamPoolSlotRequest = {
+    platform: createForm.platform,
+    runtime_type: createForm.runtimeType,
+    memory: createForm.memory,
     proxy_mode: createForm.mode === 'import' ? 'import' : 'pool',
+  }
+  if (createForm.platform === 'anthropic') {
+    req.dataplane = createForm.dataplane
   }
   if (createForm.name.trim()) req.name = createForm.name.trim()
   if (createForm.mode === 'specific' && createForm.proxyId) {
@@ -1644,7 +2346,7 @@ async function handleCreateSlot(): Promise<void> {
     emit('pool-updated')
     wizardStep.value = 2
     authMode.value = 'pkce'
-    if (slotId(created)) {
+    if (slotId(created) && created.desktop_supported !== false) {
       await syncDesktopState(slotId(created))
     }
   } catch (err) {
@@ -1693,6 +2395,7 @@ const desktopWsStatusText = computed(() => {
 })
 
 async function syncDesktopState(vmId: string): Promise<void> {
+  if (!activeSlotDesktopSupported.value) return
   try {
     const state = await teamPoolAPI.getDesktop(props.teamId, vmId)
     desktopState.enabled = Boolean(state?.enabled)
@@ -1712,7 +2415,7 @@ async function syncDesktopState(vmId: string): Promise<void> {
 
 async function handleWizardDesktopToggle(enabled: boolean): Promise<void> {
   const vmId = activeVmId.value
-  if (!vmId || desktopToggling.value) return
+  if (!vmId || desktopToggling.value || !activeSlotDesktopSupported.value) return
   desktopToggling.value = true
   wizardError.value = ''
   try {
@@ -1762,7 +2465,7 @@ function disconnectDesktopWs(): void {
 
 function connectDesktopWs(): void {
   const vmId = activeVmId.value
-  if (!vmId || typeof WebSocket === 'undefined') return
+  if (!vmId || !activeSlotDesktopSupported.value || typeof WebSocket === 'undefined') return
   disconnectDesktopWs()
   desktopWsState.value = 'connecting'
 
@@ -1790,7 +2493,6 @@ function connectDesktopWs(): void {
       desktopBytesReceived.value += event.data.byteLength
       const bytes = new Uint8Array(event.data)
 
-      // Detect RFB protocol version handshake banner (e.g. "RFB 003.008\n")
       if (!handshakeSent && bytes.length >= 12) {
         const prefix = decoder.decode(bytes.subarray(0, 12))
         if (prefix.startsWith('RFB ')) {
@@ -1805,7 +2507,6 @@ function connectDesktopWs(): void {
         }
       }
 
-      // If server streams raw PNG/JPEG frames, render them directly onto canvas
       const isPng = bytes.length > 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
       const isJpeg = bytes.length > 2 && bytes[0] === 0xff && bytes[1] === 0xd8
       if ((isPng || isJpeg) && desktopCanvasRef.value) {
@@ -1862,7 +2563,7 @@ function switchAuthMode(next: AuthMode): void {
   }
 }
 
-// Mode 1: PKCE OAuth
+// Mode 1: PKCE / OAuth
 const generatingOAuth = ref(false)
 const exchangingOAuth = ref(false)
 const oauthUrl = ref('')
@@ -2024,24 +2725,46 @@ function handleSendShellLine(): void {
   shellWs.send(`${line}\n`)
 }
 
-// Mode 3: Cookie / Setup Token
+// Mode 3: Credential Import
 const credentialInput = ref('')
 const credentialNote = ref('')
 const importingCredential = ref(false)
 
-const detectedCredentialType = computed<'session_key' | 'setup_token' | 'cookie'>(() => {
+type DetectedCredKind =
+  | 'setup_token'
+  | 'session_key'
+  | 'console_api_key'
+  | 'auth_json'
+  | 'api_key'
+  | 'refresh_token'
+  | 'cookie'
+
+const detectedCredentialType = computed<DetectedCredKind>(() => {
   const val = credentialInput.value.trim()
+  if (activeSlotPlatform.value === 'openai') {
+    if (val.startsWith('{')) return 'auth_json'
+    if (val.startsWith('sk-')) return 'api_key'
+    return 'refresh_token'
+  }
   if (val.startsWith('sk-ant-oat')) return 'setup_token'
   if (val.startsWith('sk-ant-sid')) return 'session_key'
+  if (val.startsWith('sk-ant-api')) return 'console_api_key'
   return 'cookie'
 })
 
 const detectedCredentialLabel = computed(() => {
   const val = credentialInput.value.trim()
   if (!val) return ''
-  if (val.startsWith('sk-ant-oat')) return 'Setup Token (sk-ant-oat...)'
-  if (val.startsWith('sk-ant-sid')) return 'Session Cookie (sk-ant-sid...)'
-  return '自定义 Cookie / Token'
+  const labels: Record<DetectedCredKind, string> = {
+    setup_token: 'Setup Token (sk-ant-oat...)',
+    session_key: 'Session Cookie (sk-ant-sid...)',
+    console_api_key: 'Console API Key (sk-ant-api...)',
+    auth_json: 'Codex auth.json',
+    api_key: 'OpenAI API Key (sk-...)',
+    refresh_token: 'Refresh Token / 自定义 Token',
+    cookie: '自定义 Cookie / Token',
+  }
+  return labels[detectedCredentialType.value]
 })
 
 async function handleImportCredential(): Promise<void> {
@@ -2053,14 +2776,18 @@ async function handleImportCredential(): Promise<void> {
   wizardSuccess.value = ''
   const kind = detectedCredentialType.value
   try {
-    const res = await teamPoolAPI.importCredential(props.teamId, vmId, {
+    const payload = {
       credential: value,
       type: kind,
       credential_type: kind,
       ...(kind === 'session_key' ? { session_key: value, cookie: value } : {}),
       ...(kind === 'setup_token' ? { setup_token: value, token: value } : {}),
+      ...(kind === 'console_api_key' || kind === 'api_key' ? { api_key: value } : {}),
+      ...(kind === 'refresh_token' ? { refresh_token: value, token: value } : {}),
+      ...(kind === 'auth_json' ? { auth_json: value } : {}),
       ...(credentialNote.value ? { note: credentialNote.value } : {}),
-    })
+    }
+    const res = await teamPoolAPI.importCredential(props.teamId, vmId, payload)
     wizardSuccess.value = res?.message || '凭证导入成功，正在进入上线初始化'
     appStore.showSuccess('凭证已导入')
     credentialInput.value = ''
@@ -2188,9 +2915,12 @@ watch(
   () => props.teamId,
   () => {
     closeWizard()
+    kernelSwitchTarget.value = null
+    capabilities.value = null
     pool.value = null
     proxies.value = []
     slots.value = []
+    platformFilter.value = 'all'
     void refreshAll()
   },
   { immediate: true },
