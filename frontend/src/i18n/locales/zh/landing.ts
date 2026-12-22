@@ -109,9 +109,87 @@ export default {
       description: '注册即可获得免费试用额度，体验一站式 AI 服务',
       button: '免费注册'
     },
+    enterprise: {
+      eyebrow: '企业级 AI 模型统一网关',
+      heroTitleFallback: '三人行',
+      heroSubtitleFallback: '企业级多模型 AI API 统一网关平台',
+      heroLead: '面向研发团队与企业业务，通过单一端点与密钥统一调度 Claude、GPT、Gemini 等主流大模型，内置高可用路由、会话保持与细粒度成本治理。',
+      keyUsageNav: '用量查询',
+      secondaryCta: '查看接口文档',
+      workbench: {
+        title: '快速接入示例',
+        endpointLabel: '统一端点',
+        copy: '复制',
+        copied: '已复制',
+        tabs: {
+          claude: 'Claude',
+          openai: 'OpenAI',
+          gemini: 'Gemini'
+        },
+        note: '仅需替换 Base URL 与 API Key，即可复用现有 SDK 与调用链路。'
+      },
+      flow: {
+        clientLabel: '业务应用 / SDK',
+        gatewayLabel: '三人行统一网关',
+        routingLabel: '智能调度 · 故障转移 · 配额治理',
+        upstreamLabel: 'Claude · OpenAI · Gemini'
+      },
+      capabilities: {
+        sectionLabel: '核心架构',
+        title: '为生产环境打造的网关能力',
+        subtitle: '从统一接入到用量审计，以克制而可靠的工程设计支撑团队规模化使用大模型。',
+        items: {
+          unifiedGateway: {
+            index: '01',
+            title: '统一协议网关',
+            desc: '兼容 Claude、OpenAI、Gemini 原生协议与标准 SDK，一套密钥与端点覆盖多模型接入，降低业务改造成本。'
+          },
+          haRouting: {
+            index: '02',
+            title: '高可用路由与故障转移',
+            desc: '基于多上游账号池进行健康探测、负载均衡与自动切换，当单一渠道触发限流或异常时平滑转移请求。'
+          },
+          sessionGovernance: {
+            index: '03',
+            title: '会话保持与配额治理',
+            desc: '支持粘性会话亲和调度以保障多轮上下文与缓存命中，并按团队、成员与 API Key 设置灵活的限额与访问控制。'
+          },
+          billingAudit: {
+            index: '04',
+            title: '实时计费与审计明细',
+            desc: '按实际 Token 消耗与缓存读写精确计量，提供模型维度的调用统计、耗时记录与可追溯的用量账单。'
+          }
+        }
+      },
+      ecosystem: {
+        sectionLabel: '模型生态',
+        title: '已接入主流模型服务',
+        subtitle: '统一抽象不同厂商的接口差异，随时按任务场景切换最合适的模型。',
+        openPlaza: '浏览模型广场'
+      },
+      cta: {
+        title: '开始构建统一的大模型接入层',
+        description: '立即登录或创建账户，获取您的统一 API Key 并查看实时调用明细。',
+        primary: '立即开始',
+        secondary: '查询 Key 用量'
+      },
+      footer: {
+        tagline: '企业级多模型 AI API 统一网关平台'
+      }
+    },
     footer: {
       allRightsReserved: '保留所有权利。'
     }
+  },
+
+  // 404 Not Found Page
+  notFound: {
+    codeLabel: 'HTTP 404',
+    title: '页面不存在',
+    description: '您访问的地址可能已变更、被移除，或输入有误。请返回上一页或前往可用入口。',
+    goBack: '返回上一页',
+    goHome: '返回首页',
+    goDashboard: '进入控制台'
   },
 
   // Key Usage Query Page

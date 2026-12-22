@@ -109,9 +109,87 @@ export default {
       description: 'Sign up now and get free trial credits to experience seamless AI access',
       button: 'Sign Up Free'
     },
+    enterprise: {
+      eyebrow: 'Enterprise AI Model Gateway',
+      heroTitleFallback: '三人行',
+      heroSubtitleFallback: 'Enterprise Multi-Model AI API Gateway Platform',
+      heroLead: 'Built for engineering teams and enterprise workloads. Route Claude, GPT, Gemini, and more through a single endpoint and key with resilient failover, sticky sessions, and granular cost governance.',
+      keyUsageNav: 'Usage Query',
+      secondaryCta: 'View API Docs',
+      workbench: {
+        title: 'Quick Integration',
+        endpointLabel: 'Unified Endpoint',
+        copy: 'Copy',
+        copied: 'Copied',
+        tabs: {
+          claude: 'Claude',
+          openai: 'OpenAI',
+          gemini: 'Gemini'
+        },
+        note: 'Swap only the Base URL and API Key to keep your existing SDKs and request pipelines intact.'
+      },
+      flow: {
+        clientLabel: 'Apps / SDKs',
+        gatewayLabel: '三人行 Unified Gateway',
+        routingLabel: 'Smart Routing · Failover · Quota Governance',
+        upstreamLabel: 'Claude · OpenAI · Gemini'
+      },
+      capabilities: {
+        sectionLabel: 'Core Architecture',
+        title: 'Gateway Capabilities Built for Production',
+        subtitle: 'From unified ingestion to usage auditing, disciplined engineering keeps multi-model operations predictable at scale.',
+        items: {
+          unifiedGateway: {
+            index: '01',
+            title: 'Unified Protocol Gateway',
+            desc: 'Native compatibility with Claude, OpenAI, and Gemini protocols and standard SDKs behind a single endpoint and key.'
+          },
+          haRouting: {
+            index: '02',
+            title: 'HA Routing & Failover',
+            desc: 'Health checks, load balancing, and automatic failover across upstream account pools when a channel hits rate limits or errors.'
+          },
+          sessionGovernance: {
+            index: '03',
+            title: 'Sticky Sessions & Quota Governance',
+            desc: 'Affinity routing preserves multi-turn context and cache hit rates, paired with flexible quotas and access controls per team and key.'
+          },
+          billingAudit: {
+            index: '04',
+            title: 'Real-Time Billing & Audit',
+            desc: 'Accurate metering for token consumption and cache reads/writes with per-model analytics, latency records, and auditable usage logs.'
+          }
+        }
+      },
+      ecosystem: {
+        sectionLabel: 'Model Ecosystem',
+        title: 'Connected Model Providers',
+        subtitle: 'Abstract provider differences behind one interface and switch to the right model for every workload.',
+        openPlaza: 'Explore Model Plaza'
+      },
+      cta: {
+        title: 'Start Building a Unified AI Layer',
+        description: 'Sign in or create an account to provision your API key and monitor live usage.',
+        primary: 'Get Started',
+        secondary: 'Check Key Usage'
+      },
+      footer: {
+        tagline: 'Enterprise Multi-Model AI API Gateway Platform'
+      }
+    },
     footer: {
       allRightsReserved: 'All rights reserved.'
     }
+  },
+
+  // 404 Not Found Page
+  notFound: {
+    codeLabel: 'HTTP 404',
+    title: 'Page Not Found',
+    description: 'The page you are looking for may have moved, been removed, or does not exist. Return to the previous page or continue from an available entry.',
+    goBack: 'Go Back',
+    goHome: 'Back to Home',
+    goDashboard: 'Go to Dashboard'
   },
 
   // Key Usage Query Page

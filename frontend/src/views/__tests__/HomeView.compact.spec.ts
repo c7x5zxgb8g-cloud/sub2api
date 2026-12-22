@@ -181,4 +181,54 @@ describe('HomeView compact mode', () => {
 
     expect(modelPlazaDestination(wrapper)).toBeUndefined()
   })
+
+  it('switches interactive API workbench tabs across Claude, OpenAI, and Gemini', async () => {
+    const wrapper = mountHome()
+
+    expect(wrapper.get('[data-testid="workbench-endpoint"]').text()).toBe('/v1/messages')
+    expect(wrapper.get('[data-testid="workbench-response"]').text()).toContain(
+      'claude-sonnet-4-20250514',
+    )
+
+    await wrapper.get('[data-testid="workbench-tab-openai"]').trigger('click')
+    expect(wrapper.get('[data-testid="workbench-endpoint"]').text()).toBe('/v1/responses')
+    expect(wrapper.get('[data-testid="workbench-response"]').text()).toContain('gpt-4.1')
+
+    await wrapper.get('[data-testid="workbench-tab-gemini"]').trigger('click')
+    expect(wrapper.get('[data-testid="workbench-endpoint"]').text()).toBe(
+      '/v1beta/models/gemini-2.5-pro:generateContent',
+    )
+    expect(wrapper.get('[data-testid="workbench-response"]').text()).toContain('usageMetadata')
+  })
+
+  it('falls back to 三人行 and omits legacy GitHub links in the default enterprise home', () => {
+    appStore.siteName = ''
+    const wrapper = mountHome({ site_name: '', site_logo: 'javascript:alert(1)' })
+
+    expect(wrapper.find('h1').text()).toBe('三人行')
+    expect(wrapper.find('a[href*="Wei-Shaw"]').exists()).toBe(false)
+    expect(wrapper.find('img[src^="javascript:"]').exists()).toBe(false)
+    expect(
+      wrapper
+        .findAllComponents(RouterLinkStub)
+        .some((link) => link.props('to') === '/key-usage'),
+    ).toBe(true)
+    appStore.siteName = 'Fallback site'
+  })
+
+  it('routes closing CTA to /register when enabled and /login when disabled', () => {
+    const enabledWrapper = mountHome({ registration_enabled: true })
+    expect(
+      enabledWrapper
+        .findAllComponents(RouterLinkStub)
+        .some((link) => link.props('to') === '/register'),
+    ).toBe(true)
+
+    const disabledWrapper = mountHome({ registration_enabled: false })
+    expect(
+      disabledWrapper
+        .findAllComponents(RouterLinkStub)
+        .some((link) => link.props('to') === '/register'),
+    ).toBe(false)
+  })
 })
