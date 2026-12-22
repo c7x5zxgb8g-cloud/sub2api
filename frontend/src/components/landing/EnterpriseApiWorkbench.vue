@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 
-type ProtocolId = 'claude' | 'openai' | 'gemini'
+type ProtocolId = 'claude' | 'openai' | 'gemini' | 'domestic'
 
 interface ProtocolSpec {
   id: ProtocolId
@@ -53,7 +53,7 @@ const protocols = computed<ProtocolSpec[]>(() => {
       label: 'Claude',
       method: 'POST',
       path: '/v1/messages',
-      upstreamName: 'Claude',
+      upstreamName: 'Upstream Pool · Claude',
       requestLines: [
         {
           tokens: [
@@ -150,7 +150,7 @@ const protocols = computed<ProtocolSpec[]>(() => {
       label: 'OpenAI',
       method: 'POST',
       path: '/v1/responses',
-      upstreamName: 'OpenAI',
+      upstreamName: 'Upstream Pool · OpenAI',
       requestLines: [
         {
           tokens: [
@@ -222,7 +222,7 @@ const protocols = computed<ProtocolSpec[]>(() => {
       label: 'Gemini',
       method: 'POST',
       path: '/v1beta/models/gemini-2.5-pro:generateContent',
-      upstreamName: 'Gemini',
+      upstreamName: 'Upstream Pool · Gemini',
       requestLines: [
         {
           tokens: [
@@ -290,6 +290,98 @@ const protocols = computed<ProtocolSpec[]>(() => {
             candidatesTokenCount: 10,
             totalTokenCount: 24,
           },
+        },
+        null,
+        2,
+      ),
+    },
+    {
+      id: 'domestic',
+      tabKey: 'home.enterprise.workbench.tabs.domestic',
+      label: 'CN Models',
+      method: 'POST',
+      path: '/v1/chat/completions',
+      upstreamName: 'Domestic Pool · DeepSeek',
+      requestLines: [
+        {
+          tokens: [
+            { text: '# Switch model: qwen-max / kimi-k2 / glm-4.5 / doubao / minimax', tone: 'muted' },
+          ],
+        },
+        {
+          tokens: [
+            { text: 'curl ', tone: 'accent' },
+            { text: `${origin}/v1/chat/completions`, tone: 'string' },
+            { text: ' \\', tone: 'muted' },
+          ],
+        },
+        {
+          tokens: [
+            { text: '  -H ', tone: 'muted' },
+            { text: '"Authorization: Bearer $API_KEY"', tone: 'string' },
+            { text: ' \\', tone: 'muted' },
+          ],
+        },
+        {
+          tokens: [
+            { text: '  -H ', tone: 'muted' },
+            { text: '"Content-Type: application/json"', tone: 'string' },
+            { text: ' \\', tone: 'muted' },
+          ],
+        },
+        {
+          tokens: [
+            { text: '  -d ', tone: 'muted' },
+            { text: "'{", tone: 'plain' },
+          ],
+        },
+        {
+          tokens: [
+            { text: '    "model"', tone: 'key' },
+            { text: ': ', tone: 'muted' },
+            { text: '"deepseek-chat"', tone: 'string' },
+            { text: ',', tone: 'muted' },
+          ],
+        },
+        {
+          tokens: [
+            { text: '    "messages"', tone: 'key' },
+            { text: ': [', tone: 'muted' },
+          ],
+        },
+        {
+          tokens: [
+            { text: '      { ', tone: 'muted' },
+            { text: '"role"', tone: 'key' },
+            { text: ': ', tone: 'muted' },
+            { text: '"user"', tone: 'string' },
+            { text: ', ', tone: 'muted' },
+            { text: '"content"', tone: 'key' },
+            { text: ': ', tone: 'muted' },
+            { text: '"Ping"', tone: 'string' },
+            { text: ' }', tone: 'muted' },
+          ],
+        },
+        {
+          tokens: [{ text: '    ]', tone: 'muted' }],
+        },
+        {
+          tokens: [{ text: "  }'", tone: 'plain' }],
+        },
+      ],
+      responseJson: JSON.stringify(
+        {
+          id: 'chatcmpl-01SRX8d2Cn',
+          object: 'chat.completion',
+          model: 'deepseek-chat',
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: 'Gateway routing ready.' },
+              finish_reason: 'stop',
+            },
+          ],
+          usage: { prompt_tokens: 12, completion_tokens: 8, total_tokens: 20 },
         },
         null,
         2,
@@ -384,7 +476,7 @@ onBeforeUnmount(() => {
       <div
         role="tablist"
         aria-label="API Protocols"
-        class="flex shrink-0 items-center gap-1"
+        class="flex flex-wrap items-center gap-0.5 sm:gap-1"
       >
         <button
           v-for="spec in protocols"
@@ -393,7 +485,7 @@ onBeforeUnmount(() => {
           role="tab"
           :aria-selected="activeProtocol === spec.id"
           :data-testid="`workbench-tab-${spec.id}`"
-          class="relative border-b-2 px-2.5 py-1.5 text-xs font-medium transition-colors"
+          class="relative whitespace-nowrap border-b-2 px-2 py-1.5 text-[11px] font-medium transition-colors sm:px-2.5 sm:text-xs"
           :class="
             activeProtocol === spec.id
               ? 'border-[#E86F2D] text-[#1D1D1D] dark:border-[#F07C3D] dark:text-[#F5F5F2]'
@@ -484,7 +576,7 @@ onBeforeUnmount(() => {
         <span aria-hidden="true" class="text-[#C24E12] dark:text-[#F07C3D]">→</span>
         <span class="font-semibold text-[#1D1D1D] dark:text-[#F5F5F2]">{{ props.siteName }} Gateway</span>
         <span aria-hidden="true" class="text-[#C24E12] dark:text-[#F07C3D]">→</span>
-        <span>Upstream Pool · {{ currentSpec.upstreamName }}</span>
+        <span>{{ currentSpec.upstreamName }}</span>
       </div>
       <span class="shrink-0 font-mono font-medium text-emerald-700 tabular-nums dark:text-emerald-400">
         200 OK

@@ -199,6 +199,36 @@ describe('HomeView compact mode', () => {
       '/v1beta/models/gemini-2.5-pro:generateContent',
     )
     expect(wrapper.get('[data-testid="workbench-response"]').text()).toContain('usageMetadata')
+
+    await wrapper.get('[data-testid="workbench-tab-domestic"]').trigger('click')
+    expect(wrapper.get('[data-testid="workbench-endpoint"]').text()).toBe('/v1/chat/completions')
+    expect(wrapper.get('[data-testid="workbench-response"]').text()).toContain('deepseek-chat')
+  })
+
+  it('renders all 8 domestic and 5 global providers expanded with no collapse toggle', () => {
+    const wrapper = mountHome()
+    const domestic = wrapper.get('[data-testid="ecosystem-domestic"]')
+    const global = wrapper.get('[data-testid="ecosystem-global"]')
+
+    for (const id of [
+      'deepseek',
+      'qwen',
+      'kimi',
+      'zhipu',
+      'minimax',
+      'doubao',
+      'hunyuan',
+      'mimo',
+    ]) {
+      expect(domestic.find(`[data-testid="provider-card-${id}"]`).exists()).toBe(true)
+    }
+
+    for (const id of ['claude', 'gpt', 'gemini', 'grok', 'antigravity']) {
+      expect(global.find(`[data-testid="provider-card-${id}"]`).exists()).toBe(true)
+    }
+
+    expect(domestic.findAll('button').length).toBe(0)
+    expect(global.findAll('button').length).toBe(0)
   })
 
   it('falls back to 三人行 and omits legacy GitHub links in the default enterprise home', () => {

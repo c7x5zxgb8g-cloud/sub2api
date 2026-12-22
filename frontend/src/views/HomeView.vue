@@ -404,7 +404,7 @@
         </div>
       </section>
 
-      <!-- Model Ecosystem Section -->
+      <!-- Model Ecosystem Section (Dual-Track, Fully Uncollapsed) -->
       <section class="border-b border-[#E7E5E0] dark:border-[#26292E]">
         <div class="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
           <div class="mb-10 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
@@ -437,59 +437,155 @@
             </router-link>
           </div>
 
-          <div
-            class="grid grid-cols-2 gap-px border border-[#E7E5E0] bg-[#E7E5E0] sm:grid-cols-3 lg:grid-cols-5 dark:border-[#26292E] dark:bg-[#26292E]"
-          >
-            <div
-              v-for="provider in providers"
-              :key="provider.id"
-              class="flex flex-col justify-between gap-5 p-5 sm:p-6"
-              :class="[
-                provider.supported
-                  ? 'bg-white dark:bg-[#15171A]'
-                  : 'col-span-2 bg-[#F2F0EC] sm:col-span-1 dark:bg-[#121417]',
-              ]"
-            >
-              <div class="flex items-center justify-between gap-2">
-                <div
-                  class="flex h-9 w-9 items-center justify-center rounded border font-mono text-xs font-semibold tracking-wider"
-                  :class="
-                    provider.supported
-                      ? 'border-[#E7E5E0] bg-[#F9F8F6] text-[#1D1D1D] dark:border-[#26292E] dark:bg-[#1B1E23] dark:text-[#F5F5F2]'
-                      : 'border-[#E7E5E0] bg-transparent text-[#57534E] dark:border-[#26292E] dark:text-[#A1A1AA]'
-                  "
-                >
-                  {{ provider.mark }}
-                </div>
+          <!-- Track 1: All 8 Domestic Models (always expanded, never collapsed) -->
+          <div data-testid="ecosystem-domestic">
+            <div class="mb-3 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <svg class="h-2.5 w-2.5 shrink-0" viewBox="0 0 12 12" aria-hidden="true">
+                  <polygon points="6,0 12,6 6,12 0,6" class="fill-[#E86F2D] dark:fill-[#F07C3D]" />
+                </svg>
+                <h3 class="text-base font-semibold tracking-[-0.015em] text-[#1D1D1D] dark:text-[#F5F5F2]">
+                  {{ t('home.enterprise.ecosystem.domesticTitle') }}
+                </h3>
                 <span
-                  class="inline-flex items-center gap-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.06em]"
-                  :class="
-                    provider.supported
-                      ? 'text-[#C24E12] dark:text-[#F07C3D]'
-                      : 'text-[#57534E] dark:text-[#A1A1AA]'
-                  "
+                  class="rounded-sm border border-[#E86F2D]/30 bg-[#E86F2D]/10 px-2 py-0.5 font-mono text-[10px] font-semibold tracking-[0.06em] text-[#C24E12] dark:border-[#F07C3D]/35 dark:bg-[#F07C3D]/15 dark:text-[#F07C3D]"
                 >
-                  <span
-                    v-if="provider.supported"
-                    class="h-1.5 w-1.5 rounded-full bg-[#E86F2D] dark:bg-[#F07C3D]"
-                  />
-                  {{
-                    provider.supported
-                      ? t('home.providers.supported')
-                      : t('home.providers.soon')
-                  }}
+                  {{ t('home.enterprise.ecosystem.domesticBadge') }}
                 </span>
               </div>
+              <p class="text-xs text-[#57534E] dark:text-[#A1A1AA]">
+                {{ t('home.enterprise.ecosystem.domesticDesc') }}
+              </p>
+            </div>
 
-              <div>
-                <div class="text-base font-semibold tracking-[-0.015em] text-[#1D1D1D] dark:text-[#F5F5F2]">
-                  {{ provider.name }}
+            <div
+              class="grid grid-cols-2 gap-px border border-[#E7E5E0] bg-[#E7E5E0] lg:grid-cols-4 dark:border-[#26292E] dark:bg-[#26292E]"
+            >
+              <div
+                v-for="provider in domesticProviders"
+                :key="provider.id"
+                :data-testid="`provider-card-${provider.id}`"
+                class="flex flex-col justify-between gap-4 bg-white p-4 transition-colors hover:bg-[#FAF9F7] sm:p-5 dark:bg-[#15171A] dark:hover:bg-[#191C20]"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <div
+                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-[#E7E5E0] bg-[#F9F8F6] font-mono text-[11px] font-semibold tracking-wider text-[#1D1D1D] dark:border-[#26292E] dark:bg-[#1B1E23] dark:text-[#F5F5F2]"
+                  >
+                    {{ provider.mark }}
+                  </div>
+                  <span
+                    class="inline-flex shrink-0 items-center gap-1.5 font-mono text-[10px] font-medium text-[#C24E12] dark:text-[#F07C3D]"
+                  >
+                    <span class="h-1.5 w-1.5 rounded-full bg-[#E86F2D] dark:bg-[#F07C3D]" />
+                    {{ t('home.providers.supported') }}
+                  </span>
                 </div>
-                <div class="mt-1 font-mono text-[11px] text-[#57534E] dark:text-[#A1A1AA]">
-                  {{ provider.protocol }}
+
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span class="text-sm font-semibold tracking-[-0.015em] text-[#1D1D1D] sm:text-[15px] dark:text-[#F5F5F2]">
+                      {{ t(`home.enterprise.ecosystem.providers.${provider.id}.name`) }}
+                    </span>
+                    <span class="text-[11px] text-[#57534E] dark:text-[#A1A1AA]">
+                      {{ t(`home.enterprise.ecosystem.providers.${provider.id}.vendor`) }}
+                    </span>
+                  </div>
+                  <p class="mt-1.5 text-xs leading-relaxed text-[#57534E] dark:text-[#A1A1AA]">
+                    {{ t(`home.enterprise.ecosystem.providers.${provider.id}.desc`) }}
+                  </p>
+                  <div class="mt-2 font-mono text-[10px] text-[#78716C] dark:text-[#71717A]">
+                    {{ provider.protocol }}
+                  </div>
                 </div>
               </div>
             </div>
+          </div>
+
+          <!-- Track 2: Global Frontier Models (5 providers, always expanded) -->
+          <div data-testid="ecosystem-global" class="mt-8">
+            <div class="mb-3 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <span class="h-2 w-2 shrink-0 bg-[#1D1D1D] dark:bg-[#F5F5F2]" aria-hidden="true" />
+                <h3 class="text-base font-semibold tracking-[-0.015em] text-[#1D1D1D] dark:text-[#F5F5F2]">
+                  {{ t('home.enterprise.ecosystem.globalTitle') }}
+                </h3>
+                <span
+                  class="rounded-sm border border-[#D6D3CD] bg-[#F2F0EC] px-2 py-0.5 font-mono text-[10px] font-semibold tracking-[0.06em] text-[#57534E] dark:border-[#2E3238] dark:bg-[#1B1E23] dark:text-[#A1A1AA]"
+                >
+                  {{ t('home.enterprise.ecosystem.globalBadge') }}
+                </span>
+              </div>
+              <p class="text-xs text-[#57534E] dark:text-[#A1A1AA]">
+                {{ t('home.enterprise.ecosystem.globalDesc') }}
+              </p>
+            </div>
+
+            <div
+              class="grid grid-cols-2 gap-px border border-[#E7E5E0] bg-[#E7E5E0] sm:grid-cols-3 lg:grid-cols-5 dark:border-[#26292E] dark:bg-[#26292E]"
+            >
+              <div
+                v-for="(provider, idx) in globalProviders"
+                :key="provider.id"
+                :data-testid="`provider-card-${provider.id}`"
+                class="flex flex-col justify-between gap-4 bg-white p-4 transition-colors hover:bg-[#FAF9F7] sm:p-5 dark:bg-[#15171A] dark:hover:bg-[#191C20]"
+                :class="idx === globalProviders.length - 1 ? 'col-span-2 sm:col-span-1' : ''"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <div
+                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-[#E7E5E0] bg-[#F9F8F6] font-mono text-[11px] font-semibold tracking-wider text-[#1D1D1D] dark:border-[#26292E] dark:bg-[#1B1E23] dark:text-[#F5F5F2]"
+                  >
+                    {{ provider.mark }}
+                  </div>
+                  <span
+                    class="inline-flex shrink-0 items-center gap-1.5 font-mono text-[10px] font-medium text-[#C24E12] dark:text-[#F07C3D]"
+                  >
+                    <span class="h-1.5 w-1.5 rounded-full bg-[#E86F2D] dark:bg-[#F07C3D]" />
+                    {{ t('home.providers.supported') }}
+                  </span>
+                </div>
+
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span class="text-sm font-semibold tracking-[-0.015em] text-[#1D1D1D] sm:text-[15px] dark:text-[#F5F5F2]">
+                      {{ t(`home.enterprise.ecosystem.providers.${provider.id}.name`) }}
+                    </span>
+                    <span class="text-[11px] text-[#57534E] dark:text-[#A1A1AA]">
+                      {{ t(`home.enterprise.ecosystem.providers.${provider.id}.vendor`) }}
+                    </span>
+                  </div>
+                  <p class="mt-1.5 text-xs leading-relaxed text-[#57534E] dark:text-[#A1A1AA]">
+                    {{ t(`home.enterprise.ecosystem.providers.${provider.id}.desc`) }}
+                  </p>
+                  <div class="mt-2 font-mono text-[10px] text-[#78716C] dark:text-[#71717A]">
+                    {{ provider.protocol }}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Extensibility Strip -->
+          <div
+            class="mt-4 flex flex-col items-start justify-between gap-3 border border-[#E7E5E0] bg-[#F2F0EC] px-4 py-3 sm:flex-row sm:items-center sm:px-5 dark:border-[#26292E] dark:bg-[#15171A]"
+          >
+            <div class="flex min-w-0 flex-wrap items-center gap-2.5 text-xs text-[#57534E] dark:text-[#A1A1AA]">
+              <span
+                class="shrink-0 rounded-sm border border-[#D6D3CD] bg-white px-2 py-0.5 font-mono text-[10px] font-semibold tracking-[0.06em] text-[#1D1D1D] dark:border-[#2E3238] dark:bg-[#1B1E23] dark:text-[#F5F5F2]"
+              >
+                {{ t('home.enterprise.ecosystem.moreStripLabel') }}
+              </span>
+              <span class="leading-relaxed">
+                {{ t('home.enterprise.ecosystem.moreStripText') }}
+              </span>
+            </div>
+            <router-link
+              v-if="showModelPlazaEntry"
+              to="/model-plaza"
+              class="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-[#C24E12] transition-colors hover:text-[#1D1D1D] dark:text-[#F07C3D] dark:hover:text-[#F5F5F2]"
+            >
+              <span>{{ t('home.enterprise.ecosystem.openPlaza') }}</span>
+              <Icon name="arrowRight" size="xs" />
+            </router-link>
           </div>
         </div>
       </section>
@@ -824,43 +920,24 @@ const capabilityItems = [
   { key: 'billingAudit', icon: 'chart' as const },
 ]
 
-const providers = computed(() => [
-  {
-    id: 'claude',
-    name: t('home.providers.claude'),
-    mark: 'CL',
-    protocol: '/v1/messages',
-    supported: true,
-  },
-  {
-    id: 'gpt',
-    name: 'GPT',
-    mark: 'OA',
-    protocol: '/v1/responses',
-    supported: true,
-  },
-  {
-    id: 'gemini',
-    name: t('home.providers.gemini'),
-    mark: 'GM',
-    protocol: '/v1beta/models',
-    supported: true,
-  },
-  {
-    id: 'antigravity',
-    name: t('home.providers.antigravity'),
-    mark: 'AG',
-    protocol: 'Unified Pool',
-    supported: true,
-  },
-  {
-    id: 'more',
-    name: t('home.providers.more'),
-    mark: '+',
-    protocol: 'Roadmap',
-    supported: false,
-  },
-])
+const domesticProviders = [
+  { id: 'deepseek', mark: 'DS', protocol: '/v1/chat/completions' },
+  { id: 'qwen', mark: 'QW', protocol: '/v1/chat/completions' },
+  { id: 'kimi', mark: 'KM', protocol: '/v1/chat/completions' },
+  { id: 'zhipu', mark: 'ZP', protocol: '/v1/chat/completions' },
+  { id: 'minimax', mark: 'MM', protocol: '/v1/chat/completions' },
+  { id: 'doubao', mark: 'DB', protocol: '/v1/chat/completions' },
+  { id: 'hunyuan', mark: 'HY', protocol: '/v1/chat/completions' },
+  { id: 'mimo', mark: 'MI', protocol: '/v1/chat/completions' },
+] as const
+
+const globalProviders = [
+  { id: 'claude', mark: 'CL', protocol: '/v1/messages' },
+  { id: 'gpt', mark: 'OA', protocol: '/v1/responses' },
+  { id: 'gemini', mark: 'GM', protocol: '/v1beta/models' },
+  { id: 'grok', mark: 'GK', protocol: '/v1/chat/completions' },
+  { id: 'antigravity', mark: 'AG', protocol: 'Unified Pool' },
+] as const
 
 const comparisonRows = ['pricing', 'models', 'management', 'stability', 'control'] as const
 

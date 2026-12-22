@@ -73,8 +73,8 @@ export default {
         },
         models: {
           feature: 'Model Selection',
-          official: 'Single provider only',
-          us: 'Switch between models freely'
+          official: 'Single vendor, fragmented regional access',
+          us: '8 domestic + global frontier models behind one key'
         },
         management: {
           feature: 'Account Management',
@@ -113,7 +113,7 @@ export default {
       eyebrow: 'Enterprise AI Model Gateway',
       heroTitleFallback: '三人行',
       heroSubtitleFallback: 'Enterprise Multi-Model AI API Gateway Platform',
-      heroLead: 'Built for engineering teams and enterprise workloads. Route Claude, GPT, Gemini, and more through a single endpoint and key with resilient failover, sticky sessions, and granular cost governance.',
+      heroLead: 'Built for engineering teams and enterprise workloads. Route DeepSeek, Qwen, Kimi, Zhipu GLM, MiniMax, Doubao, and more domestic models alongside Claude, GPT, Gemini, and Grok through one endpoint and key.',
       keyUsageNav: 'Usage Query',
       secondaryCta: 'View API Docs',
       workbench: {
@@ -124,7 +124,8 @@ export default {
         tabs: {
           claude: 'Claude',
           openai: 'OpenAI',
-          gemini: 'Gemini'
+          gemini: 'Gemini',
+          domestic: 'CN Models'
         },
         note: 'Swap only the Base URL and API Key to keep your existing SDKs and request pipelines intact.'
       },
@@ -132,7 +133,7 @@ export default {
         clientLabel: 'Apps / SDKs',
         gatewayLabel: '三人行 Unified Gateway',
         routingLabel: 'Smart Routing · Failover · Quota Governance',
-        upstreamLabel: 'Claude · OpenAI · Gemini'
+        upstreamLabel: 'DeepSeek · Qwen · Kimi · GLM · Claude · OpenAI · Gemini'
       },
       capabilities: {
         sectionLabel: 'Core Architecture',
@@ -142,7 +143,7 @@ export default {
           unifiedGateway: {
             index: '01',
             title: 'Unified Protocol Gateway',
-            desc: 'Native compatibility with Claude, OpenAI, and Gemini protocols and standard SDKs behind a single endpoint and key.'
+            desc: 'Compatible with native Anthropic, OpenAI, and Gemini protocols plus mainstream domestic model APIs behind a single key and standard SDKs.'
           },
           haRouting: {
             index: '02',
@@ -163,9 +164,32 @@ export default {
       },
       ecosystem: {
         sectionLabel: 'Model Ecosystem',
-        title: 'Connected Model Providers',
-        subtitle: 'Abstract provider differences behind one interface and switch to the right model for every workload.',
-        openPlaza: 'Explore Model Plaza'
+        title: 'Full Domestic & Global Model Coverage',
+        subtitle: 'Direct unified access to leading Chinese domestic models and global frontier models through one consistent interface.',
+        openPlaza: 'Explore Model Plaza',
+        domesticTitle: 'Domestic Models',
+        domesticBadge: '08 NATIVE',
+        domesticDesc: 'Covering reasoning, coding, long-context, and high-throughput workloads with native API integration.',
+        globalTitle: 'Global Frontier',
+        globalBadge: '05 NATIVE',
+        globalDesc: 'Native support for Anthropic, OpenAI, Gemini, Grok protocols, and unified multi-model routing pools.',
+        moreStripLabel: 'EXTENSIBLE',
+        moreStripText: 'Also supports Mistral, Ollama Cloud, and custom OpenAI-compatible aggregators. Visit Model Plaza for live model lists and pricing.',
+        providers: {
+          deepseek: { name: 'DeepSeek', vendor: 'DeepSeek', desc: 'Reasoning & general chat' },
+          qwen: { name: 'Qwen', vendor: 'Alibaba Cloud', desc: 'Flagship chat & coding' },
+          kimi: { name: 'Kimi', vendor: 'Moonshot AI', desc: 'Long context & coding' },
+          zhipu: { name: 'Zhipu GLM', vendor: 'Zhipu AI', desc: 'Chinese reasoning & vision' },
+          minimax: { name: 'MiniMax', vendor: 'MiniMax', desc: 'General chat & multimodal' },
+          doubao: { name: 'Doubao', vendor: 'ByteDance', desc: 'Cost-efficient chat & vision' },
+          hunyuan: { name: 'Hunyuan', vendor: 'Tencent Cloud', desc: 'Enterprise Chinese & multimodal' },
+          mimo: { name: 'MiMo', vendor: 'Xiaomi', desc: 'Fast reasoning & high-QPS' },
+          claude: { name: 'Claude', vendor: 'Anthropic', desc: 'Complex engineering & coding' },
+          gpt: { name: 'OpenAI / GPT', vendor: 'OpenAI', desc: 'General reasoning & tools' },
+          gemini: { name: 'Gemini', vendor: 'Google', desc: 'Long context & multimodal' },
+          grok: { name: 'Grok', vendor: 'xAI', desc: 'Real-time & deep reasoning' },
+          antigravity: { name: 'Antigravity', vendor: 'Unified Pool', desc: 'HA multi-account routing pool' }
+        }
       },
       cta: {
         title: 'Start Building a Unified AI Layer',

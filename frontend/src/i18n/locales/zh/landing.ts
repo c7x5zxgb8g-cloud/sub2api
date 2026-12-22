@@ -73,8 +73,8 @@ export default {
         },
         models: {
           feature: '模型选择',
-          official: '单一服务商',
-          us: '多模型随意切换'
+          official: '单一厂商，海内外割裂',
+          us: '8 大国产模型 + 海外旗舰一站切换，按场景混用降本'
         },
         management: {
           feature: '账号管理',
@@ -113,7 +113,7 @@ export default {
       eyebrow: '企业级 AI 模型统一网关',
       heroTitleFallback: '三人行',
       heroSubtitleFallback: '企业级多模型 AI API 统一网关平台',
-      heroLead: '面向研发团队与企业业务，通过单一端点与密钥统一调度 Claude、GPT、Gemini 等主流大模型，内置高可用路由、会话保持与细粒度成本治理。',
+      heroLead: '面向研发团队与企业业务，通过单一端点与密钥统一调度 DeepSeek、通义千问、Kimi、智谱 GLM、MiniMax、豆包等国产模型及 Claude、GPT、Gemini、Grok 等海外旗舰模型，内置高可用路由、会话保持与细粒度成本治理。',
       keyUsageNav: '用量查询',
       secondaryCta: '查看接口文档',
       workbench: {
@@ -124,7 +124,8 @@ export default {
         tabs: {
           claude: 'Claude',
           openai: 'OpenAI',
-          gemini: 'Gemini'
+          gemini: 'Gemini',
+          domestic: '国产模型'
         },
         note: '仅需替换 Base URL 与 API Key，即可复用现有 SDK 与调用链路。'
       },
@@ -132,7 +133,7 @@ export default {
         clientLabel: '业务应用 / SDK',
         gatewayLabel: '三人行统一网关',
         routingLabel: '智能调度 · 故障转移 · 配额治理',
-        upstreamLabel: 'Claude · OpenAI · Gemini'
+        upstreamLabel: 'DeepSeek · 通义千问 · Kimi · 智谱 · Claude · OpenAI · Gemini'
       },
       capabilities: {
         sectionLabel: '核心架构',
@@ -142,7 +143,7 @@ export default {
           unifiedGateway: {
             index: '01',
             title: '统一协议网关',
-            desc: '兼容 Claude、OpenAI、Gemini 原生协议与标准 SDK，一套密钥与端点覆盖多模型接入，降低业务改造成本。'
+            desc: '兼容 Anthropic、OpenAI、Gemini 原生协议及主流国产模型兼容接口，一套密钥与标准 SDK 无缝切换海内外模型，降低业务改造成本。'
           },
           haRouting: {
             index: '02',
@@ -163,9 +164,32 @@ export default {
       },
       ecosystem: {
         sectionLabel: '模型生态',
-        title: '已接入主流模型服务',
-        subtitle: '统一抽象不同厂商的接口差异，随时按任务场景切换最合适的模型。',
-        openPlaza: '浏览模型广场'
+        title: '海内外主流模型全量接入',
+        subtitle: '国产大模型与海外旗舰模型同屏直连、统一抽象接口差异，按任务难度与成本随时切换。',
+        openPlaza: '浏览模型广场',
+        domesticTitle: '国产主流模型',
+        domesticBadge: '08 家原生接入',
+        domesticDesc: '覆盖推理、代码、长上下文与高性价比高频调用场景，全部原生协议直连。',
+        globalTitle: '海外旗舰模型',
+        globalBadge: '05 家原生接入',
+        globalDesc: '原生支持 Anthropic、OpenAI、Gemini、Grok 协议及多模型统一路由池。',
+        moreStripLabel: '持续扩展',
+        moreStripText: '同时支持 Mistral、Ollama Cloud 及自定义 OpenAI 兼容聚合渠道，完整模型与实时费率请前往模型广场查看。',
+        providers: {
+          deepseek: { name: 'DeepSeek', vendor: '深度求索', desc: '深度推理与通用对话' },
+          qwen: { name: '通义千问 Qwen', vendor: '阿里云', desc: '旗舰对话与代码生成' },
+          kimi: { name: 'Kimi', vendor: '月之暗面', desc: '超长上下文与编程' },
+          zhipu: { name: '智谱 GLM', vendor: '智谱 AI', desc: '中文推理与多模态' },
+          minimax: { name: 'MiniMax', vendor: '稀宇科技', desc: '通用对话与多模态' },
+          doubao: { name: '豆包 Doubao', vendor: '字节跳动', desc: '高性价比通用与视觉' },
+          hunyuan: { name: '腾讯混元', vendor: '腾讯云', desc: '企业级中文与多模态' },
+          mimo: { name: '小米 MiMo', vendor: '小米', desc: '轻量推理与高频场景' },
+          claude: { name: 'Claude', vendor: 'Anthropic', desc: '复杂工程与代码推理' },
+          gpt: { name: 'OpenAI / GPT', vendor: 'OpenAI', desc: '全能对话与工具调用' },
+          gemini: { name: 'Gemini', vendor: 'Google', desc: '超长上下文与多模态' },
+          grok: { name: 'Grok', vendor: 'xAI', desc: '实时信息与深度推理' },
+          antigravity: { name: 'Antigravity', vendor: 'Unified Pool', desc: '多账号高可用智能路由池' }
+        }
       },
       cta: {
         title: '开始构建统一的大模型接入层',
