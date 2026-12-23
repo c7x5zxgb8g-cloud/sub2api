@@ -195,6 +195,11 @@ export interface TeamPoolSlot {
   reset_7d_at?: string | null
   schedulable?: boolean
   unschedulable_reason?: string | null
+  health_state?: TeamPoolSlotHealthState | string | null
+  restriction_reason?: string | null
+  restriction_text?: string | null
+  circuit_open?: boolean
+  cooldown_until?: string | null
   memory?: string | null
   last_error?: string | null
   last_probed_at?: string | null
@@ -323,6 +328,518 @@ export interface TeamPoolProbeResult {
   error?: string
 }
 
+// ==================== Tier 1: Slot Control, Recovery, Proxy & Policy Types ====================
+
+export type TeamPoolSlotHealthState = 'healthy' | 'cooling' | 'circuit_open' | 'degraded' | 'offline'
+
+export interface TeamPoolSlotActionResult {
+  ok?: boolean
+  vm_id?: string
+  schedulable?: boolean
+  status?: string
+  message?: string
+  result?: Record<string, unknown>
+  slot?: TeamPoolSlot
+  [key: string]: unknown
+}
+
+export type TeamPoolRecoverAction = 'all' | 'circuit' | 'cooldown' | 'recover'
+
+export interface TeamPoolRecoverSlotRequest {
+  action?: TeamPoolRecoverAction
+  clear_ban?: boolean
+}
+
+export interface TeamPoolRecoverStepResult {
+  step?: string
+  name?: string
+  action?: string
+  ok?: boolean
+  status?: string
+  skipped?: boolean
+  result?: Record<string, unknown>
+  message?: string
+  error?: string
+}
+
+export interface TeamPoolRecoverResult {
+  ok?: boolean
+  action?: string
+  steps?: TeamPoolRecoverStepResult[]
+  slot?: TeamPoolSlot
+  message?: string
+  error?: string
+  [key: string]: unknown
+}
+
+export interface TeamPoolRefreshSlotResult {
+  ok?: boolean
+  vm_id?: string
+  refreshed?: boolean
+  platform?: TeamPoolPlatformId | string
+  message?: string
+  error?: string
+  result?: Record<string, unknown>
+  slot?: TeamPoolSlot
+  [key: string]: unknown
+}
+
+export interface TeamPoolDiagnoseCheck {
+  name?: string
+  key?: string
+  label?: string
+  ok?: boolean
+  status?: string
+  message?: string
+  detail?: string
+  error?: string
+  latency_ms?: number | null
+  [key: string]: unknown
+}
+
+export interface TeamPoolDiagnoseResult {
+  ok?: boolean
+  vm_id?: string
+  healthy?: boolean
+  status?: string
+  summary?: string
+  message?: string
+  error?: string
+  diagnosis?: Record<string, unknown>
+  checks?: TeamPoolDiagnoseCheck[]
+  issues?: string[]
+  slot?: TeamPoolSlot
+  [key: string]: unknown
+}
+
+export interface TeamPoolTestChatRequest {
+  model?: string
+  prompt?: string
+  max_tokens?: number
+  reasoning_effort?: string
+}
+
+export interface TeamPoolTestChatResult {
+  ok?: boolean
+  vm_id?: string
+  model?: string
+  reply?: string
+  response?: string
+  text?: string
+  content?: string
+  output?: string
+  status_code?: number | null
+  duration_ms?: number | null
+  latency_ms?: number | null
+  usage?: {
+    input_tokens?: number
+    output_tokens?: number
+    total_tokens?: number
+    [key: string]: unknown
+  } | null
+  message?: string
+  error?: string
+  [key: string]: unknown
+}
+
+export interface TeamPoolProxyProbeResult {
+  ok?: boolean
+  proxy_id?: string
+  status?: string
+  health?: string
+  exit_ip?: string
+  country?: string
+  latency_ms?: number | null
+  message?: string
+  error?: string
+  result?: Record<string, unknown>
+  proxy?: TeamPoolProxy
+  [key: string]: unknown
+}
+
+export interface TeamPoolProxyBindResult {
+  ok?: boolean
+  proxy_id?: string
+  vm_id?: string | null
+  proxy?: TeamPoolProxy
+  slot?: TeamPoolSlot
+  message?: string
+  error?: string
+  [key: string]: unknown
+}
+
+export interface TeamPoolMemberItem {
+  node_type?: string
+  node_id?: string
+  vm_id: string
+  name?: string
+  label?: string
+  account_email?: string | null
+  status?: string
+  platform?: TeamPoolPlatformId | string
+  member_role?: 'active' | 'standby' | string
+  weight_tier_override?: number | null
+  sub_weight_override?: number | null
+  tier?: number | null
+  weight?: number | null
+  member_order?: number | null
+  enabled: boolean
+  schedulable?: boolean
+  health_state?: TeamPoolSlotHealthState | string
+  [key: string]: unknown
+}
+
+export interface TeamPoolMemberInput {
+  vm_id: string
+  node_id?: string
+  tier?: number | null
+  weight_tier_override?: number | null
+  weight?: number | null
+  sub_weight_override?: number | null
+  member_role?: 'active' | 'standby'
+  member_order?: number
+  enabled: boolean
+}
+
+export interface TeamPoolConfig {
+  id?: string
+  pool_id?: string
+  platform?: TeamPoolPlatformId | string
+  label?: string
+  status?: string
+  slug?: string
+  name?: string
+  enabled: boolean
+  intra_tier_strategy?: string
+  session_sticky_enabled?: boolean
+  session_ttl_seconds?: number
+  machine_sticky_enabled?: boolean
+  machine_ttl_seconds?: number
+  session_overflow_policy?: string
+  session_busy_wait_ms?: number
+  session_queue_max?: number
+  session_queue_timeout_ms?: number
+  queue_wait_ms?: number
+  queue_max?: number
+  allowed_models?: string[]
+  client_system_policy?: string
+  claude_client_policy?: string
+  reject_foreign_session?: boolean | null
+  members?: TeamPoolMemberItem[]
+  slots?: TeamPoolSlot[]
+  updated_at?: string
+  [key: string]: unknown
+}
+
+export interface TeamPoolConfigResponse {
+  pool_id?: string
+  platform?: TeamPoolPlatformId | string
+  label?: string
+  status?: string
+  vm2api_pool_id?: string
+  pool?: TeamPoolConfig
+  config?: TeamPoolConfig
+  members?: TeamPoolMemberItem[]
+  slots?: TeamPoolSlot[]
+  updated_at?: string
+  enabled?: boolean
+  intra_tier_strategy?: string
+  session_sticky_enabled?: boolean
+  session_ttl_seconds?: number
+  machine_sticky_enabled?: boolean
+  machine_ttl_seconds?: number
+  session_overflow_policy?: string
+  session_busy_wait_ms?: number
+  session_queue_max?: number
+  session_queue_timeout_ms?: number
+  queue_wait_ms?: number
+  queue_max?: number
+  allowed_models?: string[]
+  client_system_policy?: string
+  claude_client_policy?: string
+  reject_foreign_session?: boolean | null
+  [key: string]: unknown
+}
+
+export interface TeamPoolConfigPatch {
+  enabled?: boolean
+  intra_tier_strategy?: string
+  session_sticky_enabled?: boolean
+  session_ttl_seconds?: number
+  machine_sticky_enabled?: boolean
+  machine_ttl_seconds?: number
+  session_busy_wait_ms?: number
+  session_overflow_policy?: string
+  session_queue_max?: number
+  session_queue_timeout_ms?: number
+  queue_wait_ms?: number
+  queue_max?: number
+  allowed_models?: string[]
+  client_system_policy?: string
+  claude_client_policy?: string
+  reject_foreign_session?: boolean
+}
+
+export type TeamPoolMembersUpdateResult = TeamPoolConfigResponse
+
+export interface TeamPoolResetStickyResult {
+  ok?: boolean
+  platform?: TeamPoolPlatformId | string
+  pool_id?: string
+  cleared?: number
+  deleted?: number
+  result?: Record<string, unknown>
+  message?: string
+  [key: string]: unknown
+}
+
+// ==================== Tier 2: Realtime Monitor & Scheduler Types ====================
+
+export interface TeamPoolMonitorSummary {
+  total_slots: number
+  online_slots: number
+  schedulable_slots: number
+  healthy_slots: number
+  degraded_slots: number
+  cooling_slots: number
+  circuit_open_slots: number
+  offline_slots: number
+  high_quota_slots: number
+  active_sessions_count: number
+  sticky_bindings_count: number
+}
+
+export interface TeamPoolMonitorUsage {
+  hours?: number
+  total_requests: number
+  success_requests: number
+  error_requests: number
+  rate_limited_429: number
+  server_error_5xx: number
+  success_rate: number
+  input_tokens: number
+  output_tokens: number
+  total_tokens: number
+  avg_latency_ms: number
+}
+
+export interface TeamPoolMonitorHourlyBucket {
+  bucket: string
+  requests: number
+  errors: number
+  tokens: number
+}
+
+export interface TeamPoolMonitorSlotHealth {
+  id?: string
+  vm_id: string
+  name?: string
+  label?: string
+  platform?: TeamPoolPlatformId | string
+  status?: string
+  schedulable?: boolean
+  health_state: TeamPoolSlotHealthState | string
+  restriction_reason?: string | null
+  restriction_text?: string | null
+  circuit_open?: boolean
+  cooldown_until?: string | null
+  quota_5h_percent?: number | null
+  quota_7d_percent?: number | null
+  reset_5h?: string | null
+  reset_7d?: string | null
+  requests_24h?: number
+  errors_24h?: number
+  tokens_24h?: number
+  active_sessions?: number
+  proxy_label?: string | null
+  exit_ip?: string | null
+  account_email?: string | null
+  kernel?: string | null
+  [key: string]: unknown
+}
+
+export interface TeamPoolActiveSession {
+  session_id?: string
+  vm_id?: string
+  vm_name?: string
+  slot_name?: string
+  platform?: TeamPoolPlatformId | string
+  model?: string
+  requests?: number
+  last_status?: number | null
+  last_duration_ms?: number | null
+  total_tokens?: number | null
+  first_at?: string
+  last_at?: string
+  started_at?: string
+  last_seen_at?: string
+  updated_at?: string
+  [key: string]: unknown
+}
+
+export interface TeamPoolMonitorOverview {
+  summary: TeamPoolMonitorSummary
+  usage: TeamPoolMonitorUsage
+  hourly: TeamPoolMonitorHourlyBucket[]
+  slots: TeamPoolMonitorSlotHealth[]
+  active_sessions: TeamPoolActiveSession[]
+  warnings?: string[]
+  generated_at?: string
+}
+
+export interface TeamPoolMonitorLogItem {
+  id?: string | number
+  request_id?: string
+  timestamp?: string
+  created_at?: string
+  platform?: TeamPoolPlatformId | string
+  pool_id?: string
+  vm_id?: string
+  slot_name?: string
+  vm_name?: string
+  model?: string
+  endpoint?: string
+  protocol?: string
+  status?: string | number
+  status_code?: number | null
+  http_status?: number | null
+  latency_ms?: number | null
+  duration_ms?: number | null
+  ttft_ms?: number | null
+  input_tokens?: number | null
+  output_tokens?: number | null
+  cache_read_tokens?: number | null
+  cache_creation_tokens?: number | null
+  total_tokens?: number | null
+  error?: string | null
+  error_code?: string | null
+  error_message?: string | null
+  final_state?: string | null
+  session_id?: string | null
+  [key: string]: unknown
+}
+
+export interface TeamPoolMonitorLogsResponse {
+  items: TeamPoolMonitorLogItem[]
+  total: number
+}
+
+export interface TeamPoolStickyBinding {
+  id?: string
+  platform?: TeamPoolPlatformId | string
+  pool_id?: string
+  scope_kind?: string
+  scope?: string
+  model_family?: string
+  session_id?: string
+  identity_id?: string
+  machine_id?: string
+  node_key?: string
+  vm_id?: string
+  slot_name?: string
+  vm_name?: string
+  hits?: number | null
+  stood_in?: boolean
+  expires_at?: string | null
+  ttl_seconds?: number | null
+  created_at?: string | null
+  updated_at?: string | null
+  [key: string]: unknown
+}
+
+export interface TeamPoolStickyBindingsResponse {
+  items: TeamPoolStickyBinding[]
+  total?: number
+}
+
+export interface TeamPoolDeleteStickyParams {
+  platform: TeamPoolPlatformId | string
+  scope_kind?: string
+  model_family?: string
+  session_id?: string
+  identity_id?: string
+  machine_id?: string
+}
+
+export interface TeamPoolExplainRequest {
+  platform: 'anthropic' | 'openai' | TeamPoolPlatformId
+  model: string
+  session_id?: string
+  machine_id?: string
+}
+
+export interface TeamPoolExplainCandidate {
+  node_key?: string
+  node_id?: string
+  node_type?: string
+  vm_id?: string
+  slot_id?: string
+  name?: string
+  vm_name?: string
+  tier?: number
+  weight_tier?: number
+  weight?: number
+  sub_weight?: number
+  score?: number | null
+  eligible?: boolean
+  selected?: boolean
+  reason?: string
+  exclude_reason?: string
+  rejection_reason?: string
+  health_state?: string
+  quota_5h_percent?: number | null
+  quota_7d_percent?: number | null
+  [key: string]: unknown
+}
+
+export interface TeamPoolExplainResult {
+  ok?: boolean
+  platform?: TeamPoolPlatformId | string
+  pool_id?: string
+  origin_pool_id?: string
+  resolved_pool_id?: string
+  resolved_pool_name?: string
+  fallback_chain?: Array<string | Record<string, unknown>>
+  model?: string
+  selected_node?: TeamPoolExplainCandidate | null
+  selected_vm_id?: string | null
+  selected_vm_name?: string | null
+  selected?: TeamPoolExplainCandidate | null
+  order?: TeamPoolExplainCandidate[]
+  decision?: string
+  reason?: string
+  strategy?: string
+  sticky_hit?: boolean
+  affinity?: Record<string, unknown> | null
+  session_gate?: Record<string, unknown> | null
+  candidates?: TeamPoolExplainCandidate[]
+  excluded?: TeamPoolExplainCandidate[]
+  rejected?: TeamPoolExplainCandidate[]
+  steps?: string[]
+  error?: string | null
+  [key: string]: unknown
+}
+
+export interface TeamPoolMonitorEvent {
+  id?: string
+  event: string
+  data: unknown
+  raw: string
+  received_at: string
+}
+
+export interface TeamPoolSSEOptions {
+  platform?: 'all' | TeamPoolPlatformId
+  onOpen?: () => void
+  onEvent: (event: TeamPoolMonitorEvent) => void
+  onError?: (err: Error) => void
+  onClose?: () => void
+}
+
+export interface TeamPoolSSEHandle {
+  close: () => void
+}
+
 function unwrapList<T>(raw: unknown, keys: string[]): T[] {
   if (Array.isArray(raw)) return raw as T[]
   if (raw && typeof raw === 'object') {
@@ -374,6 +891,42 @@ export async function importProxies(teamId: number, proxies: string[]): Promise<
 
 export async function deleteProxy(teamId: number, proxyId: string): Promise<void> {
   await apiClient.delete(`/teams/${teamId}/proxies/${encodeURIComponent(proxyId)}`, cfg())
+}
+
+export async function probeProxy(teamId: number, proxyId: string): Promise<TeamPoolProxyProbeResult> {
+  const { data } = await apiClient.post<TeamPoolProxyProbeResult>(
+    `/teams/${teamId}/proxies/${encodeURIComponent(proxyId)}/probe`,
+    {},
+    cfg(),
+  )
+  return data
+}
+
+export async function bindProxy(
+  teamId: number,
+  proxyId: string,
+  vmId: string,
+): Promise<TeamPoolProxyBindResult> {
+  const { data } = await apiClient.post<TeamPoolProxyBindResult>(
+    `/teams/${teamId}/proxies/${encodeURIComponent(proxyId)}/bind`,
+    { vm_id: vmId },
+    cfg(),
+  )
+  return data
+}
+
+export async function unbindProxy(
+  teamId: number,
+  proxyId: string,
+  vmId?: string,
+): Promise<TeamPoolProxyBindResult> {
+  const payload = vmId ? { vm_id: vmId } : {}
+  const { data } = await apiClient.post<TeamPoolProxyBindResult>(
+    `/teams/${teamId}/proxies/${encodeURIComponent(proxyId)}/unbind`,
+    payload,
+    cfg(),
+  )
+  return data
 }
 
 // ==================== Slots ====================
@@ -443,6 +996,334 @@ export async function probeSlot(teamId: number, vmId: string): Promise<TeamPoolP
 
 export async function deleteSlot(teamId: number, vmId: string): Promise<void> {
   await apiClient.delete(`/teams/${teamId}/slots/${encodeURIComponent(vmId)}`, cfg())
+}
+
+// ==================== Tier 1: Slot Scheduling, Recovery & Diagnostics ====================
+
+export async function setSlotSchedulable(
+  teamId: number,
+  vmId: string,
+  schedulable: boolean,
+): Promise<TeamPoolSlotActionResult> {
+  const { data } = await apiClient.post<TeamPoolSlotActionResult>(
+    `/teams/${teamId}/slots/${encodeURIComponent(vmId)}/schedulable`,
+    { schedulable },
+    cfg(),
+  )
+  return data
+}
+
+export async function recoverSlot(
+  teamId: number,
+  vmId: string,
+  req: TeamPoolRecoverSlotRequest = { action: 'all' },
+): Promise<TeamPoolRecoverResult> {
+  const { data } = await apiClient.post<TeamPoolRecoverResult>(
+    `/teams/${teamId}/slots/${encodeURIComponent(vmId)}/recover`,
+    req,
+    cfg(),
+  )
+  return data
+}
+
+export async function refreshSlot(
+  teamId: number,
+  vmId: string,
+): Promise<TeamPoolRefreshSlotResult> {
+  const { data } = await apiClient.post<TeamPoolRefreshSlotResult>(
+    `/teams/${teamId}/slots/${encodeURIComponent(vmId)}/refresh`,
+    {},
+    cfg(),
+  )
+  return data
+}
+
+export async function diagnoseSlot(
+  teamId: number,
+  vmId: string,
+): Promise<TeamPoolDiagnoseResult> {
+  const { data } = await apiClient.post<TeamPoolDiagnoseResult>(
+    `/teams/${teamId}/slots/${encodeURIComponent(vmId)}/diagnose`,
+    {},
+    cfg(),
+  )
+  return data
+}
+
+export async function testChatSlot(
+  teamId: number,
+  vmId: string,
+  req: TeamPoolTestChatRequest = {},
+): Promise<TeamPoolTestChatResult> {
+  const { data } = await apiClient.post<TeamPoolTestChatResult>(
+    `/teams/${teamId}/slots/${encodeURIComponent(vmId)}/test-chat`,
+    req,
+    { ...cfg(), timeout: 65000 },
+  )
+  return data
+}
+
+// ==================== Tier 1: Pool Config, Members & Sticky Reset ====================
+
+export async function getPoolConfig(
+  teamId: number,
+  platform: TeamPoolPlatformId,
+): Promise<TeamPoolConfigResponse> {
+  const { data } = await apiClient.get<TeamPoolConfigResponse>(
+    `/teams/${teamId}/pools/${encodeURIComponent(platform)}/config`,
+    cfg(),
+  )
+  return data
+}
+
+export async function updatePoolConfig(
+  teamId: number,
+  platform: TeamPoolPlatformId,
+  patch: TeamPoolConfigPatch,
+): Promise<TeamPoolConfigResponse> {
+  const { data } = await apiClient.patch<TeamPoolConfigResponse>(
+    `/teams/${teamId}/pools/${encodeURIComponent(platform)}/config`,
+    patch,
+    cfg(),
+  )
+  return data
+}
+
+export async function updatePoolMembers(
+  teamId: number,
+  platform: TeamPoolPlatformId,
+  members: TeamPoolMemberInput[],
+): Promise<TeamPoolMembersUpdateResult> {
+  const { data } = await apiClient.put<TeamPoolMembersUpdateResult>(
+    `/teams/${teamId}/pools/${encodeURIComponent(platform)}/members`,
+    { members },
+    cfg(),
+  )
+  return data
+}
+
+export async function resetPoolSticky(
+  teamId: number,
+  platform: TeamPoolPlatformId,
+): Promise<TeamPoolResetStickyResult> {
+  const { data } = await apiClient.post<TeamPoolResetStickyResult>(
+    `/teams/${teamId}/pools/${encodeURIComponent(platform)}/reset-sticky`,
+    {},
+    cfg(),
+  )
+  return data
+}
+
+// ==================== Tier 2: Realtime Monitor & Scheduler ====================
+
+export async function getMonitorOverview(
+  teamId: number,
+  params?: { hours?: number; platform?: 'all' | TeamPoolPlatformId },
+): Promise<TeamPoolMonitorOverview> {
+  const { data } = await apiClient.get<TeamPoolMonitorOverview>(
+    `/teams/${teamId}/monitor/overview`,
+    { ...cfg(), params },
+  )
+  return data
+}
+
+export async function getMonitorLogs(
+  teamId: number,
+  params?: {
+    platform?: 'all' | TeamPoolPlatformId
+    vm_id?: string
+    status?: string
+    limit?: number
+  },
+): Promise<TeamPoolMonitorLogsResponse> {
+  const query: Record<string, string | number> = {}
+  if (params?.platform) query.platform = params.platform
+  if (params?.vm_id) query.vm_id = params.vm_id
+  if (params?.status) query.status = params.status
+  if (params?.limit != null) query.limit = params.limit
+  const { data } = await apiClient.get<unknown>(`/teams/${teamId}/monitor/logs`, {
+    ...cfg(),
+    params: query,
+  })
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    const obj = data as Record<string, unknown>
+    const items = unwrapList<TeamPoolMonitorLogItem>(obj, ['items', 'logs', 'list'])
+    const total = typeof obj.total === 'number' ? obj.total : items.length
+    return { items, total }
+  }
+  const items = unwrapList<TeamPoolMonitorLogItem>(data, ['items', 'logs', 'list'])
+  return { items, total: items.length }
+}
+
+export async function getMonitorSticky(
+  teamId: number,
+  params?: { platform?: 'all' | TeamPoolPlatformId },
+): Promise<TeamPoolStickyBindingsResponse> {
+  const { data } = await apiClient.get<unknown>(`/teams/${teamId}/monitor/sticky`, {
+    ...cfg(),
+    params,
+  })
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    const obj = data as Record<string, unknown>
+    const items = unwrapList<TeamPoolStickyBinding>(obj, ['items', 'bindings', 'sticky', 'list'])
+    const total = typeof obj.total === 'number' ? obj.total : items.length
+    return { items, total }
+  }
+  const items = unwrapList<TeamPoolStickyBinding>(data, ['items', 'bindings', 'sticky', 'list'])
+  return { items, total: items.length }
+}
+
+export async function deleteMonitorSticky(
+  teamId: number,
+  params: TeamPoolDeleteStickyParams,
+): Promise<{ ok?: boolean; platform?: string; deleted?: number; result?: Record<string, unknown>; message?: string }> {
+  const query: Record<string, string> = {}
+  if (params.platform) query.platform = String(params.platform)
+  if (params.scope_kind) query.scope_kind = params.scope_kind
+  if (params.model_family) query.model_family = params.model_family
+  if (params.session_id) query.session_id = params.session_id
+  if (params.identity_id) query.identity_id = params.identity_id
+  if (params.machine_id) query.machine_id = params.machine_id
+  const { data } = await apiClient.delete<{ ok?: boolean; platform?: string; deleted?: number; result?: Record<string, unknown>; message?: string }>(
+    `/teams/${teamId}/monitor/sticky`,
+    { ...cfg(), params: query },
+  )
+  return data
+}
+
+export async function explainScheduler(
+  teamId: number,
+  req: TeamPoolExplainRequest,
+): Promise<TeamPoolExplainResult> {
+  const payload: Record<string, string> = {
+    platform: req.platform,
+    model: req.model,
+  }
+  if (req.session_id?.trim()) payload.session_id = req.session_id.trim()
+  if (req.machine_id?.trim()) payload.machine_id = req.machine_id.trim()
+  const { data } = await apiClient.post<TeamPoolExplainResult>(
+    `/teams/${teamId}/monitor/explain`,
+    payload,
+    cfg(),
+  )
+  return data
+}
+
+export function streamMonitorEvents(
+  teamId: number,
+  options: TeamPoolSSEOptions,
+): TeamPoolSSEHandle {
+  const controller = new AbortController()
+  let closed = false
+
+  const base = getTeamPoolBaseURL().replace(/\/+$/, '')
+  const qs = new URLSearchParams()
+  qs.set('platform', options.platform || 'anthropic')
+  const url = `${base}/teams/${teamId}/monitor/events?${qs.toString()}`
+  const token = getAuthToken()
+
+  const dispatchBlock = (block: string) => {
+    const lines = block.split(/\r?\n/)
+    let eventName = 'message'
+    let eventId: string | undefined
+    const dataLines: string[] = []
+    for (const line of lines) {
+      if (!line || line.startsWith(':')) continue
+      const colonIdx = line.indexOf(':')
+      const field = colonIdx >= 0 ? line.slice(0, colonIdx) : line
+      const value = colonIdx >= 0 ? line.slice(colonIdx + 1).replace(/^ /, '') : ''
+      if (field === 'event') eventName = value || 'message'
+      else if (field === 'id') eventId = value
+      else if (field === 'data') dataLines.push(value)
+    }
+    if (!dataLines.length) return
+    const raw = dataLines.join('\n')
+    let parsed: unknown = raw
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      // keep raw string
+    }
+    options.onEvent({
+      id: eventId,
+      event: eventName,
+      data: parsed,
+      raw,
+      received_at: new Date().toISOString(),
+    })
+  }
+
+  void (async () => {
+    try {
+      const headers: Record<string, string> = {
+        Accept: 'text/event-stream',
+      }
+      if (token) {
+        headers.Authorization = `Bearer ${token}`
+      }
+      const response = await fetch(url, {
+        method: 'GET',
+        headers,
+        credentials: 'include',
+        signal: controller.signal,
+      })
+      if (!response.ok) {
+        let detail = `HTTP ${response.status}`
+        try {
+          const text = await response.text()
+          if (text) {
+            try {
+              const parsed = JSON.parse(text) as { message?: string; error?: string }
+              detail = parsed.message || parsed.error || detail
+            } catch {
+              detail = text.slice(0, 200)
+            }
+          }
+        } catch {
+          // ignore body parse errors
+        }
+        throw new Error(`事件流连接失败（${detail}）`)
+      }
+      if (!response.body) {
+        throw new Error('浏览器不支持流式响应读取')
+      }
+      options.onOpen?.()
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+
+      while (!closed) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const parts = buffer.split(/\r?\n\r?\n/)
+        buffer = parts.pop() ?? ''
+        for (const part of parts) {
+          if (part.trim()) dispatchBlock(part)
+        }
+      }
+      if (!closed && buffer.trim()) {
+        dispatchBlock(buffer)
+      }
+      if (!closed) {
+        options.onClose?.()
+      }
+    } catch (err) {
+      if (closed || controller.signal.aborted) return
+      const errorObj = err instanceof Error ? err : new Error(String(err))
+      options.onError?.(errorObj)
+      options.onClose?.()
+    }
+  })()
+
+  return {
+    close: () => {
+      if (closed) return
+      closed = true
+      controller.abort()
+      options.onClose?.()
+    },
+  }
 }
 
 // ==================== Desktop ====================
@@ -546,6 +1427,9 @@ export const teamPoolAPI = {
   listProxies,
   importProxies,
   deleteProxy,
+  probeProxy,
+  bindProxy,
+  unbindProxy,
   listSlots,
   getSlot,
   createSlot,
@@ -554,6 +1438,21 @@ export const teamPoolAPI = {
   stopSlot,
   probeSlot,
   deleteSlot,
+  setSlotSchedulable,
+  recoverSlot,
+  refreshSlot,
+  diagnoseSlot,
+  testChatSlot,
+  getPoolConfig,
+  updatePoolConfig,
+  updatePoolMembers,
+  resetPoolSticky,
+  getMonitorOverview,
+  getMonitorLogs,
+  getMonitorSticky,
+  deleteMonitorSticky,
+  explainScheduler,
+  streamMonitorEvents,
   getDesktop,
   setDesktop,
   generateOAuthURL,

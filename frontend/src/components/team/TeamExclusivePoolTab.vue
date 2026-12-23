@@ -50,6 +50,15 @@
             color="neutral"
             variant="outline"
             size="sm"
+            icon="i-lucide-shield"
+            label="调度策略与权重"
+            data-testid="pool-policy-modal-btn"
+            @click="policyModalOpen = true"
+          />
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
             icon="i-lucide-refresh-cw"
             :disabled="loading || refreshing"
             :loading="refreshing"
@@ -66,6 +75,43 @@
             @click="openCreateWizard"
           />
         </div>
+      </div>
+
+      <!-- View Switcher: Slots & Proxies | Realtime Monitor & Scheduler -->
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default bg-muted/20 px-4 py-2 sm:px-5">
+        <div class="flex items-center gap-1.5" role="tablist" aria-label="专属号池视图切换">
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="activeView === 'manage'"
+            class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors"
+            :class="activeView === 'manage'
+              ? 'bg-white text-highlighted shadow-sm ring-1 ring-gray-200 dark:bg-dark-800 dark:ring-dark-600'
+              : 'text-muted hover:text-highlighted'"
+            data-testid="pool-view-manage"
+            @click="activeView = 'manage'"
+          >
+            <UIcon name="i-lucide-layers" class="h-3.5 w-3.5" />
+            <span>槽位与代理</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="activeView === 'monitor'"
+            class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors"
+            :class="activeView === 'monitor'
+              ? 'bg-white text-highlighted shadow-sm ring-1 ring-gray-200 dark:bg-dark-800 dark:ring-dark-600'
+              : 'text-muted hover:text-highlighted'"
+            data-testid="pool-view-monitor"
+            @click="activeView = 'monitor'"
+          >
+            <UIcon name="i-lucide-activity" class="h-3.5 w-3.5" />
+            <span>实时监控与调度</span>
+          </button>
+        </div>
+        <span class="text-[11px] text-muted">
+          {{ activeView === 'monitor' ? '实时健康观测、决策模拟、粘性管理与事件流' : '管理多平台账号槽位、自愈诊断与 1:1 代理池' }}
+        </span>
       </div>
 
       <UAlert
@@ -162,6 +208,14 @@
       </div>
     </div>
 
+    <!-- ==================== Realtime Monitor & Scheduler View ==================== -->
+    <TeamPoolMonitorPanel
+      v-if="activeView === 'monitor'"
+      :team-id="teamId"
+      @slot-mutated="refreshAll"
+    />
+
+    <template v-else>
     <!-- ==================== Platform Filter Pills + Slot List ==================== -->
     <div class="surface-card overflow-hidden" data-testid="pool-slots-card">
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-default p-4 sm:px-5">
@@ -291,6 +345,12 @@
               <UBadge v-if="slot.schedulable === false" color="error" variant="outline" size="xs">
                 不可调度
               </UBadge>
+              <UBadge v-if="slot.circuit_open" color="error" variant="subtle" size="xs">
+                熔断
+              </UBadge>
+              <UBadge v-else-if="slot.cooldown_until" color="warning" variant="subtle" size="xs">
+                冷却中
+              </UBadge>
             </div>
 
             <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
@@ -372,6 +432,36 @@
               @click="handleStartSlot(slot)"
             />
             <UButton
+              :color="slot.schedulable === false ? 'primary' : 'neutral'"
+              variant="outline"
+              size="xs"
+              :icon="slot.schedulable === false ? 'i-lucide-circle-check' : 'i-lucide-ban'"
+              :label="slot.schedulable === false ? '恢复调度' : '暂停调度'"
+              :loading="isSlotBusy(slotId(slot), 'schedulable')"
+              :data-testid="`pool-slot-schedulable-${slotId(slot)}`"
+              @click="handleToggleSlotSchedulable(slot)"
+            />
+            <UButton
+              :color="isSlotRestrictedOrUnhealthy(slot) ? 'warning' : 'neutral'"
+              :variant="isSlotRestrictedOrUnhealthy(slot) ? 'solid' : 'outline'"
+              size="xs"
+              icon="i-lucide-rotate-ccw"
+              label="一键自愈"
+              :loading="isSlotBusy(slotId(slot), 'recover')"
+              :data-testid="`pool-slot-recover-${slotId(slot)}`"
+              @click="handleRecoverSlot(slot)"
+            />
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="xs"
+              icon="i-lucide-refresh-cw"
+              label="刷新凭证/配额"
+              :loading="isSlotBusy(slotId(slot), 'refresh')"
+              :data-testid="`pool-slot-refresh-${slotId(slot)}`"
+              @click="handleRefreshSlot(slot)"
+            />
+            <UButton
               color="neutral"
               variant="outline"
               size="xs"
@@ -379,6 +469,24 @@
               label="探测 5h/7d"
               :loading="isSlotBusy(slotId(slot), 'probe')"
               @click="handleProbeSlot(slot)"
+            />
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="xs"
+              icon="i-lucide-file-text"
+              label="诊断/测试"
+              :data-testid="`pool-slot-diagnose-${slotId(slot)}`"
+              @click="openDiagnoseDialog(slot)"
+            />
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="xs"
+              icon="i-lucide-link-2"
+              label="换绑代理"
+              :data-testid="`pool-slot-rebind-proxy-${slotId(slot)}`"
+              @click="openRebindProxyDialog(slot)"
             />
             <UButton
               v-if="slotPlatform(slot) === 'anthropic'"
@@ -522,23 +630,46 @@
                 </UBadge>
               </td>
               <td class="px-4 py-3 text-right sm:px-5">
-                <UButton
-                  v-if="!proxyBoundVmId(proxy)"
-                  color="error"
-                  variant="ghost"
-                  size="xs"
-                  icon="i-lucide-trash-2"
-                  label="删除"
-                  :loading="deletingProxyId === proxy.id"
-                  @click="confirmDeleteProxyTarget = proxy"
-                />
-                <span v-else class="text-muted">—</span>
+                <div class="flex flex-wrap items-center justify-end gap-1">
+                  <UButton
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                    icon="i-lucide-activity"
+                    label="探测"
+                    :loading="probingProxyId === proxy.id"
+                    :data-testid="`pool-proxy-probe-${proxy.id}`"
+                    @click="handleProbeProxy(proxy)"
+                  />
+                  <UButton
+                    v-if="proxyBoundVmId(proxy)"
+                    color="warning"
+                    variant="ghost"
+                    size="xs"
+                    icon="i-lucide-circle-slash"
+                    label="解绑"
+                    :loading="unbindingProxyId === proxy.id"
+                    :data-testid="`pool-proxy-unbind-${proxy.id}`"
+                    @click="handleUnbindProxyRow(proxy)"
+                  />
+                  <UButton
+                    v-else
+                    color="error"
+                    variant="ghost"
+                    size="xs"
+                    icon="i-lucide-trash-2"
+                    label="删除"
+                    :loading="deletingProxyId === proxy.id"
+                    @click="confirmDeleteProxyTarget = proxy"
+                  />
+                </div>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
     </div>
+    </template>
 
     <!-- ==================== Add / Onboard Account Wizard ==================== -->
     <BaseDialog
@@ -1295,6 +1426,238 @@
       </template>
     </BaseDialog>
 
+    <!-- ==================== Diagnose & Test Chat Dialog ==================== -->
+    <BaseDialog
+      content-class="team-dialog"
+      :show="Boolean(diagnoseTarget)"
+      :title="diagnoseTarget ? `槽位诊断与测试对话 · ${slotDisplayName(diagnoseTarget)}` : '槽位诊断与测试对话'"
+      width="wide"
+      @close="closeDiagnoseDialog"
+    >
+      <div v-if="diagnoseTarget" class="space-y-5" data-testid="pool-diagnose-dialog">
+        <!-- Section 1: Diagnose -->
+        <div class="space-y-3 rounded-xl border border-default bg-muted/15 p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 class="text-sm font-semibold text-highlighted">健康与凭证诊断</h4>
+              <p class="mt-0.5 text-xs text-muted">检查槽位容器连通性、代理出口、授权状态与上游可用性。</p>
+            </div>
+            <UButton
+              color="primary"
+              size="xs"
+              icon="i-lucide-activity"
+              label="运行诊断"
+              :loading="runningDiagnose"
+              data-testid="diagnose-run-btn"
+              @click="handleRunDiagnose"
+            />
+          </div>
+
+          <UAlert
+            v-if="diagnoseError"
+            color="error"
+            variant="subtle"
+            icon="i-lucide-circle-alert"
+            :description="diagnoseError"
+          />
+
+          <div v-if="diagnoseResult" class="space-y-2.5 text-xs">
+            <div class="flex flex-wrap items-center gap-2">
+              <UBadge
+                :color="diagnoseResult.ok === false || diagnoseResult.healthy === false ? 'error' : 'success'"
+                variant="subtle"
+                size="xs"
+              >
+                {{ diagnoseResult.status || (diagnoseResult.ok === false || diagnoseResult.healthy === false ? '存在异常' : '诊断通过') }}
+              </UBadge>
+              <span v-if="diagnoseResult.summary || diagnoseResult.message" class="text-highlighted">
+                {{ diagnoseResult.summary || diagnoseResult.message }}
+              </span>
+            </div>
+
+            <div
+              v-if="diagnoseResult.checks?.length"
+              class="divide-y divide-gray-100 rounded-lg border border-default bg-white/70 dark:divide-dark-700 dark:bg-dark-800/70"
+            >
+              <div
+                v-for="(chk, idx) in diagnoseResult.checks"
+                :key="chk.key || chk.name || idx"
+                class="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+              >
+                <div class="min-w-0">
+                  <p class="font-medium text-highlighted">{{ chk.label || chk.name || chk.key }}</p>
+                  <p v-if="chk.error || chk.message || chk.detail" class="text-[11px] text-muted">
+                    {{ chk.error || chk.message || chk.detail }}
+                  </p>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <span v-if="chk.latency_ms != null" class="tabular-nums text-[11px] text-muted">{{ chk.latency_ms }}ms</span>
+                  <UBadge :color="chk.ok === false || chk.status === 'error' || chk.status === 'failed' ? 'error' : 'success'" variant="subtle" size="xs">
+                    {{ chk.status || (chk.ok === false ? '异常' : '正常') }}
+                  </UBadge>
+                </div>
+              </div>
+            </div>
+
+            <ul v-if="diagnoseResult.issues?.length" class="list-disc space-y-1 pl-4 text-error">
+              <li v-for="(issue, idx) in diagnoseResult.issues" :key="idx">{{ issue }}</li>
+            </ul>
+
+            <pre
+              v-if="!diagnoseResult.checks?.length && !diagnoseResult.summary && !diagnoseResult.message"
+              class="max-h-48 overflow-auto rounded-lg border border-default bg-slate-950 p-3 font-mono text-[11px] text-slate-100"
+            >{{ formatJsonPretty(diagnoseResult) }}</pre>
+          </div>
+        </div>
+
+        <!-- Section 2: Test Chat -->
+        <form class="space-y-3 rounded-xl border border-default bg-muted/15 p-4" @submit.prevent="handleRunTestChat">
+          <div>
+            <h4 class="text-sm font-semibold text-highlighted">上游测试对话（Test Chat）</h4>
+            <p class="mt-0.5 text-xs text-muted">直接通过该槽位向上游发起一次轻量对话验证（最长等待 60 秒）。</p>
+          </div>
+
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <UFormField label="模型（可选）" hint="留空使用平台默认测试模型">
+              <UInput
+                v-model.trim="testChatForm.model"
+                class="font-mono text-xs"
+                :placeholder="slotPlatform(diagnoseTarget) === 'openai' ? 'gpt-5-codex' : 'claude-sonnet-4-5'"
+              />
+            </UFormField>
+            <UFormField label="测试提示词（可选）">
+              <UInput
+                v-model.trim="testChatForm.prompt"
+                class="text-xs"
+                placeholder="例如：Reply with pong"
+              />
+            </UFormField>
+          </div>
+
+          <div class="flex justify-end">
+            <UButton
+              type="submit"
+              color="primary"
+              size="xs"
+              icon="i-lucide-square-terminal"
+              label="发送测试对话"
+              :loading="runningTestChat"
+              data-testid="test-chat-run-btn"
+            />
+          </div>
+
+          <UAlert
+            v-if="testChatError"
+            color="error"
+            variant="subtle"
+            icon="i-lucide-circle-alert"
+            :description="testChatError"
+          />
+
+          <div v-if="testChatResult" class="space-y-2 rounded-lg border border-default bg-white/70 p-3 text-xs dark:bg-dark-800/70">
+            <div class="flex flex-wrap items-center gap-2">
+              <UBadge :color="testChatResult.ok === false || testChatResult.error ? 'error' : 'success'" variant="subtle" size="xs">
+                {{ testChatResult.ok === false || testChatResult.error ? '测试失败' : '响应正常' }}
+              </UBadge>
+              <span v-if="testChatResult.model" class="font-mono text-muted">{{ testChatResult.model }}</span>
+              <span v-if="(testChatResult.duration_ms ?? testChatResult.latency_ms) != null" class="tabular-nums text-muted">
+                耗时 {{ testChatResult.duration_ms ?? testChatResult.latency_ms }}ms
+              </span>
+              <span v-if="testChatResult.status_code != null" class="tabular-nums text-muted">HTTP {{ testChatResult.status_code }}</span>
+            </div>
+            <p v-if="testChatResult.error" class="break-words text-error">{{ testChatResult.error }}</p>
+            <pre
+              v-else
+              class="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-muted/30 p-2.5 font-mono text-[11px] text-highlighted"
+            >{{ testChatReplyText }}</pre>
+          </div>
+        </form>
+      </div>
+
+      <template #footer>
+        <div class="flex justify-end">
+          <UButton color="neutral" variant="outline" size="sm" label="关闭" @click="closeDiagnoseDialog" />
+        </div>
+      </template>
+    </BaseDialog>
+
+    <!-- ==================== Rebind / Unbind Proxy Dialog ==================== -->
+    <BaseDialog
+      content-class="team-dialog"
+      :show="Boolean(rebindProxyTarget)"
+      :title="rebindProxyTarget ? `换绑 / 解绑代理 · ${slotDisplayName(rebindProxyTarget)}` : '换绑 / 解绑代理'"
+      width="normal"
+      @close="closeRebindProxyDialog"
+    >
+      <div v-if="rebindProxyTarget" class="space-y-4" data-testid="pool-rebind-proxy-dialog">
+        <div class="rounded-xl border border-default bg-muted/20 p-3 text-xs">
+          <p class="text-muted">当前绑定代理</p>
+          <p class="mt-1 font-mono font-medium text-highlighted">
+            {{ slotProxyLabel(rebindProxyTarget) }}
+          </p>
+          <p v-if="rebindProxyTarget.exit_ip" class="mt-0.5 font-mono text-[11px] text-muted">
+            当前出口 IP：{{ rebindProxyTarget.exit_ip }}
+          </p>
+        </div>
+
+        <UFormField label="选择本团队空闲 SOCKS5 代理进行换绑">
+          <Select
+            v-model="rebindProxyId"
+            :options="freeProxyOptions"
+            searchable
+            placeholder="请选择一条空闲代理"
+            empty-text="暂无空闲代理，可先在代理池批量导入"
+          />
+        </UFormField>
+
+        <UAlert
+          v-if="rebindProxyError"
+          color="error"
+          variant="subtle"
+          icon="i-lucide-circle-alert"
+          :description="rebindProxyError"
+        />
+      </div>
+
+      <template #footer>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <UButton
+            v-if="rebindProxyTarget && slotBoundProxyId(rebindProxyTarget)"
+            color="warning"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-circle-slash"
+            label="解除当前代理"
+            :loading="rebindingProxy"
+            @click="handleUnbindSlotProxy"
+          />
+          <div class="ml-auto flex items-center gap-2">
+            <UButton color="neutral" variant="outline" size="sm" label="取消" @click="closeRebindProxyDialog" />
+            <UButton
+              color="primary"
+              size="sm"
+              icon="i-lucide-check"
+              label="确认换绑"
+              :loading="rebindingProxy"
+              :disabled="!rebindProxyId"
+              data-testid="pool-rebind-proxy-confirm"
+              @click="handleConfirmRebindProxy"
+            />
+          </div>
+        </div>
+      </template>
+    </BaseDialog>
+
+    <!-- ==================== Policy & Members Modal ==================== -->
+    <TeamPoolPolicyModal
+      :show="policyModalOpen"
+      :team-id="teamId"
+      :slots="slots"
+      :initial-platform="platformFilter === 'openai' ? 'openai' : 'anthropic'"
+      @close="policyModalOpen = false"
+      @updated="refreshAll"
+    />
+
     <!-- Confirm Delete Slot -->
     <ConfirmDialog
       :show="Boolean(confirmDeleteSlotTarget)"
@@ -1331,6 +1694,8 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
+import TeamPoolMonitorPanel from './TeamPoolMonitorPanel.vue'
+import TeamPoolPolicyModal from './TeamPoolPolicyModal.vue'
 import { useAppStore } from '@/stores/app'
 import { useClipboard } from '@/composables/useClipboard'
 import { extractTeamErrorMessage, formatTeamDateTime } from '@/utils/teamFormat'
@@ -1341,6 +1706,7 @@ import {
   type TeamPoolCapabilities,
   type TeamPoolDataplane,
   type TeamPoolDesktopState,
+  type TeamPoolDiagnoseResult,
   type TeamPoolInfo,
   type TeamPoolPlatformCapability,
   type TeamPoolPlatformId,
@@ -1348,6 +1714,7 @@ import {
   type TeamPoolQuotaWindow,
   type TeamPoolRuntimeType,
   type TeamPoolSlot,
+  type TeamPoolTestChatResult,
 } from '@/api/teamPool'
 
 const props = defineProps<{
@@ -1363,6 +1730,8 @@ const appStore = useAppStore()
 const { copyToClipboard } = useClipboard()
 
 // ==================== Core State ====================
+const activeView = ref<'manage' | 'monitor'>('manage')
+const policyModalOpen = ref(false)
 const loading = ref(false)
 const refreshing = ref(false)
 const loadError = ref('')
@@ -1850,6 +2219,8 @@ const proxyImportText = ref('')
 const importingProxies = ref(false)
 const confirmDeleteProxyTarget = ref<TeamPoolProxy | null>(null)
 const deletingProxyId = ref('')
+const probingProxyId = ref('')
+const unbindingProxyId = ref('')
 
 const parsedImportProxies = computed(() =>
   proxyImportText.value
@@ -1896,8 +2267,259 @@ async function handleConfirmDeleteProxy(): Promise<void> {
   }
 }
 
+async function handleProbeProxy(proxy: TeamPoolProxy): Promise<void> {
+  if (probingProxyId.value) return
+  probingProxyId.value = proxy.id
+  try {
+    const res = await teamPoolAPI.probeProxy(props.teamId, proxy.id)
+    if (res?.proxy) {
+      const idx = proxies.value.findIndex((p) => p.id === proxy.id)
+      if (idx >= 0) proxies.value[idx] = res.proxy
+    } else {
+      await refreshAll()
+    }
+    const latencyVal = res?.latency_ms ?? res?.proxy?.latency_ms
+    const latency = latencyVal != null ? `（${latencyVal}ms）` : ''
+    const exitIp = res?.exit_ip || res?.proxy?.exit_ip
+    const exit = exitIp ? ` · 出口 ${exitIp}` : ''
+    appStore.showSuccess(res?.message || `代理探测完成${exit}${latency}`)
+  } catch (err) {
+    appStore.showError(extractTeamErrorMessage(err, '代理探测失败'))
+  } finally {
+    probingProxyId.value = ''
+  }
+}
+
+async function handleUnbindProxyRow(proxy: TeamPoolProxy): Promise<void> {
+  const vmId = proxyBoundVmId(proxy)
+  if (!vmId || unbindingProxyId.value) return
+  unbindingProxyId.value = proxy.id
+  try {
+    await teamPoolAPI.unbindProxy(props.teamId, proxy.id, vmId)
+    appStore.showSuccess(`已解除代理 ${maskProxyUrl(proxy)} 的绑定`)
+    await refreshAll()
+  } catch (err) {
+    appStore.showError(extractTeamErrorMessage(err, '解绑代理失败'))
+  } finally {
+    unbindingProxyId.value = ''
+  }
+}
+
 // ==================== Slot Row Actions ====================
 const confirmDeleteSlotTarget = ref<TeamPoolSlot | null>(null)
+
+function isSlotRestrictedOrUnhealthy(slot: TeamPoolSlot): boolean {
+  const hs = String(slot.health_state || '').toLowerCase()
+  return (
+    slot.schedulable === false ||
+    Boolean(slot.unschedulable_reason) ||
+    Boolean(slot.restriction_reason) ||
+    Boolean(slot.circuit_open) ||
+    Boolean(slot.cooldown_until) ||
+    hs === 'cooling' ||
+    hs === 'circuit_open' ||
+    hs === 'degraded'
+  )
+}
+
+async function handleToggleSlotSchedulable(slot: TeamPoolSlot): Promise<void> {
+  const vmId = slotId(slot)
+  const next = slot.schedulable === false
+  setSlotBusy(vmId, 'schedulable', true)
+  try {
+    const res = await teamPoolAPI.setSlotSchedulable(props.teamId, vmId, next)
+    if (res?.slot) {
+      const idx = slots.value.findIndex((s) => slotId(s) === vmId)
+      if (idx >= 0) slots.value[idx] = res.slot
+    } else {
+      await refreshSlotAndPool(vmId)
+    }
+    appStore.showSuccess(res?.message || (next ? `已恢复 ${slotDisplayName(slot)} 调度` : `已暂停 ${slotDisplayName(slot)} 调度`))
+  } catch (err) {
+    appStore.showError(extractTeamErrorMessage(err, next ? '恢复调度失败' : '暂停调度失败'))
+  } finally {
+    setSlotBusy(vmId, 'schedulable', false)
+  }
+}
+
+async function handleRecoverSlot(slot: TeamPoolSlot): Promise<void> {
+  const vmId = slotId(slot)
+  setSlotBusy(vmId, 'recover', true)
+  try {
+    const res = await teamPoolAPI.recoverSlot(props.teamId, vmId, { action: 'all' })
+    if (res?.slot) {
+      const idx = slots.value.findIndex((s) => slotId(s) === vmId)
+      if (idx >= 0) slots.value[idx] = res.slot
+    } else {
+      await refreshSlotAndPool(vmId)
+    }
+    appStore.showSuccess(res?.message || `已对 ${slotDisplayName(slot)} 执行一键自愈`)
+  } catch (err) {
+    appStore.showError(extractTeamErrorMessage(err, '一键自愈失败'))
+  } finally {
+    setSlotBusy(vmId, 'recover', false)
+  }
+}
+
+async function handleRefreshSlot(slot: TeamPoolSlot): Promise<void> {
+  const vmId = slotId(slot)
+  setSlotBusy(vmId, 'refresh', true)
+  try {
+    const res = await teamPoolAPI.refreshSlot(props.teamId, vmId)
+    if (res?.slot) {
+      const idx = slots.value.findIndex((s) => slotId(s) === vmId)
+      if (idx >= 0) slots.value[idx] = res.slot
+    } else {
+      await refreshSlotAndPool(vmId)
+    }
+    appStore.showSuccess(res?.message || `已刷新 ${slotDisplayName(slot)} 的凭证与配额`)
+  } catch (err) {
+    appStore.showError(extractTeamErrorMessage(err, '刷新凭证/配额失败'))
+  } finally {
+    setSlotBusy(vmId, 'refresh', false)
+  }
+}
+
+// ==================== Diagnose & Test Chat Dialog ====================
+const diagnoseTarget = ref<TeamPoolSlot | null>(null)
+const runningDiagnose = ref(false)
+const diagnoseResult = ref<TeamPoolDiagnoseResult | null>(null)
+const diagnoseError = ref('')
+
+const testChatForm = reactive({
+  model: '',
+  prompt: 'Reply with pong',
+})
+const runningTestChat = ref(false)
+const testChatResult = ref<TeamPoolTestChatResult | null>(null)
+const testChatError = ref('')
+
+const testChatReplyText = computed(() => {
+  const r = testChatResult.value
+  if (!r) return ''
+  return String(r.reply || r.response || r.text || r.content || r.output || r.message || formatJsonPretty(r))
+})
+
+function formatJsonPretty(val: unknown): string {
+  try {
+    return JSON.stringify(val, null, 2)
+  } catch {
+    return String(val)
+  }
+}
+
+function openDiagnoseDialog(slot: TeamPoolSlot): void {
+  diagnoseTarget.value = slot
+  diagnoseResult.value = null
+  diagnoseError.value = ''
+  testChatResult.value = null
+  testChatError.value = ''
+  testChatForm.model = ''
+  testChatForm.prompt = 'Reply with pong'
+}
+
+function closeDiagnoseDialog(): void {
+  if (runningDiagnose.value || runningTestChat.value) return
+  diagnoseTarget.value = null
+}
+
+async function handleRunDiagnose(): Promise<void> {
+  const target = diagnoseTarget.value
+  if (!target || runningDiagnose.value) return
+  runningDiagnose.value = true
+  diagnoseError.value = ''
+  try {
+    diagnoseResult.value = await teamPoolAPI.diagnoseSlot(props.teamId, slotId(target))
+  } catch (err) {
+    diagnoseError.value = extractTeamErrorMessage(err, '槽位诊断失败')
+  } finally {
+    runningDiagnose.value = false
+  }
+}
+
+async function handleRunTestChat(): Promise<void> {
+  const target = diagnoseTarget.value
+  if (!target || runningTestChat.value) return
+  runningTestChat.value = true
+  testChatError.value = ''
+  try {
+    testChatResult.value = await teamPoolAPI.testChatSlot(props.teamId, slotId(target), {
+      model: testChatForm.model.trim() || undefined,
+      prompt: testChatForm.prompt.trim() || undefined,
+    })
+  } catch (err) {
+    testChatError.value = extractTeamErrorMessage(err, '测试对话请求失败')
+  } finally {
+    runningTestChat.value = false
+  }
+}
+
+// ==================== Rebind / Unbind Proxy Dialog ====================
+const rebindProxyTarget = ref<TeamPoolSlot | null>(null)
+const rebindProxyId = ref<string | null>(null)
+const rebindingProxy = ref(false)
+const rebindProxyError = ref('')
+
+function slotBoundProxyId(slot: TeamPoolSlot): string {
+  if (slot.proxy_id) return String(slot.proxy_id)
+  const vmId = slotId(slot)
+  const found = proxies.value.find((p) => proxyBoundVmId(p) === vmId)
+  return found?.id || ''
+}
+
+function openRebindProxyDialog(slot: TeamPoolSlot): void {
+  rebindProxyTarget.value = slot
+  rebindProxyId.value = freeProxies.value[0]?.id ?? null
+  rebindProxyError.value = ''
+}
+
+function closeRebindProxyDialog(): void {
+  if (rebindingProxy.value) return
+  rebindProxyTarget.value = null
+  rebindProxyError.value = ''
+}
+
+async function handleConfirmRebindProxy(): Promise<void> {
+  const target = rebindProxyTarget.value
+  const newProxyId = rebindProxyId.value
+  if (!target || !newProxyId || rebindingProxy.value) return
+  rebindingProxy.value = true
+  rebindProxyError.value = ''
+  const vmId = slotId(target)
+  const currentProxyId = slotBoundProxyId(target)
+  try {
+    if (currentProxyId && currentProxyId !== newProxyId) {
+      await teamPoolAPI.unbindProxy(props.teamId, currentProxyId, vmId)
+    }
+    await teamPoolAPI.bindProxy(props.teamId, newProxyId, vmId)
+    appStore.showSuccess(`已为 ${slotDisplayName(target)} 换绑代理`)
+    rebindProxyTarget.value = null
+    await refreshAll()
+  } catch (err) {
+    rebindProxyError.value = extractTeamErrorMessage(err, '换绑代理失败')
+  } finally {
+    rebindingProxy.value = false
+  }
+}
+
+async function handleUnbindSlotProxy(): Promise<void> {
+  const target = rebindProxyTarget.value
+  if (!target || rebindingProxy.value) return
+  const currentProxyId = slotBoundProxyId(target)
+  if (!currentProxyId) return
+  rebindingProxy.value = true
+  rebindProxyError.value = ''
+  try {
+    await teamPoolAPI.unbindProxy(props.teamId, currentProxyId, slotId(target))
+    appStore.showSuccess(`已解除 ${slotDisplayName(target)} 的代理绑定`)
+    rebindProxyTarget.value = null
+    await refreshAll()
+  } catch (err) {
+    rebindProxyError.value = extractTeamErrorMessage(err, '解绑代理失败')
+  } finally {
+    rebindingProxy.value = false
+  }
+}
 
 async function handleStartSlot(slot: TeamPoolSlot): Promise<void> {
   const vmId = slotId(slot)
@@ -2916,6 +3538,9 @@ watch(
   () => {
     closeWizard()
     kernelSwitchTarget.value = null
+    diagnoseTarget.value = null
+    rebindProxyTarget.value = null
+    policyModalOpen.value = false
     capabilities.value = null
     pool.value = null
     proxies.value = []
