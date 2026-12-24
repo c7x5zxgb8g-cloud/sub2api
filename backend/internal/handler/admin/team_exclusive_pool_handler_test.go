@@ -113,8 +113,22 @@ func (r *stubAdminTeamExclusivePoolRepo) ListTeamsWithExclusivePools(_ context.C
 			OwnerEmail:   "owner@example.com",
 			AllowCRAG:    q.AllowCRAG,
 			MaxCRAGSlots: q.MaxCRAGSlots,
+			Balance:      12.5,
 			Pools:        pools,
 		},
+	}, nil
+}
+
+func (r *stubAdminTeamExclusivePoolRepo) AdjustTeamBalance(_ context.Context, teamID, _ int64, operation string, amount float64, note string) (*service.AdminTeamBalanceAdjustResult, error) {
+	return &service.AdminTeamBalanceAdjustResult{
+		TeamID:        teamID,
+		Operation:     operation,
+		Delta:         amount,
+		BalanceBefore: 12.5,
+		BalanceAfter:  12.5 + amount,
+		Note:          note,
+		Adjusted:      true,
+		UpdatedAt:     time.Now(),
 	}, nil
 }
 
@@ -266,4 +280,27 @@ func TestTeamExclusivePoolHandlerCRAGQuotaAndList(t *testing.T) {
 	require.Len(t, listResp.Data.Items, 1)
 	require.True(t, listResp.Data.Items[0].AllowCRAG)
 	require.Equal(t, 5, listResp.Data.Items[0].MaxCRAGSlots)
+	require.Equal(t, 12.5, listResp.Data.Items[0].Balance)
+
+	// AdjustBalance route checks
+	r.POST("/api/v1/admin/teams/:id/balance", h.AdjustBalance)
+
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/admin/teams/7/balance", bytes.NewBufferString(`{"operation":"invalid","amount":10}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/admin/teams/7/balance", bytes.NewBufferString(`{"operation":"add","amount":10,"note":"wire"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	var adjResp struct {
+		Data service.AdminTeamBalanceAdjustResult `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &adjResp))
+	require.Equal(t, int64(7), adjResp.Data.TeamID)
+	require.Equal(t, 22.5, adjResp.Data.BalanceAfter)
+	require.Equal(t, "wire", adjResp.Data.Note)
 }

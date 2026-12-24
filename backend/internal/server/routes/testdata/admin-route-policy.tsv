@@ -756,6 +756,7 @@ GET	/api/v1/admin/teams/exclusive-pools	read	admin	none	false	true	-
 GET	/api/v1/admin/teams/:id/exclusive-pool	read	admin	none	false	true	-
 PUT	/api/v1/admin/teams/:id/exclusive-pool	write	admin	none	false	true	-
 PUT	/api/v1/admin/teams/:id/crag-quota	write	admin	none	false	true	-
+POST	/api/v1/admin/teams/:id/balance	write	admin	none	false	true	-
 GET	/api/v1/admin/tls-fingerprint-profiles	read	admin	none	true	true	-
 POST	/api/v1/admin/tls-fingerprint-profiles	write	admin	none	false	true	-
 DELETE	/api/v1/admin/tls-fingerprint-profiles/:id	dangerous	admin	none	false	true	-

@@ -6,10 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
-	"github.com/Wei-Shaw/sub2api/internal/service"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/google/uuid"
 	"github.com/lib/pq"
+	"github.com/shopspring/decimal"
 )
 
 type teamExclusivePoolRepository struct {
@@ -448,7 +451,7 @@ func (r *teamExclusivePoolRepository) ListTeamsWithExclusivePools(ctx context.Co
 		return []service.AdminTeamExclusivePoolOverview{}, nil
 	}
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT t.id, t.name, t.status, t.allow_crag, t.max_crag_slots, t.created_at, t.updated_at,
+		`SELECT t.id, t.name, t.status, t.allow_crag, t.max_crag_slots, t.balance, t.frozen_balance, t.created_at, t.updated_at,
 		        COALESCE((SELECT u.email
 		                    FROM team_members tm
 		                    JOIN users u ON u.id = tm.user_id
@@ -476,6 +479,8 @@ func (r *teamExclusivePoolRepository) ListTeamsWithExclusivePools(ctx context.Co
 			&item.TeamStatus,
 			&item.AllowCRAG,
 			&item.MaxCRAGSlots,
+			&item.Balance,
+			&item.FrozenBalance,
 			&item.CreatedAt,
 			&item.UpdatedAt,
 			&item.OwnerEmail,
@@ -530,4 +535,132 @@ func (r *teamExclusivePoolRepository) ListTeamsWithExclusivePools(ctx context.Co
 		return nil, err
 	}
 	return items, nil
+}
+
+func (r *teamExclusivePoolRepository) AdjustTeamBalance(ctx context.Context, teamID, actorUserID int64, operation string, amount float64, note string) (*service.AdminTeamBalanceAdjustResult, error) {
+	if r == nil || r.db == nil {
+		return nil, service.ErrServiceUnavailable
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var status, balanceRaw string
+	var ownerUserID int64
+	var updatedAt time.Time
+	err = tx.QueryRowContext(ctx,
+		`SELECT status, balance::text, owner_user_id, updated_at
+		   FROM teams
+		  WHERE id = $1 AND deleted_at IS NULL
+		  FOR UPDATE`,
+		teamID,
+	).Scan(&status, &balanceRaw, &ownerUserID, &updatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, infraerrors.NotFound("TEAM_NOT_FOUND", "team not found")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if status == "dissolved" {
+		return nil, infraerrors.BadRequest("TEAM_DISSOLVED", "已解散的团队不支持调整余额")
+	}
+
+	beforeDec, err := decimal.NewFromString(strings.TrimSpace(balanceRaw))
+	if err != nil {
+		return nil, fmt.Errorf("parse team balance %q: %w", balanceRaw, err)
+	}
+	beforeDec = beforeDec.Round(8)
+	amtDec := decimal.NewFromFloat(amount).Round(8)
+
+	var deltaDec, afterDec decimal.Decimal
+	switch operation {
+	case "add":
+		deltaDec = amtDec
+		afterDec = beforeDec.Add(amtDec)
+	case "subtract":
+		deltaDec = amtDec.Neg()
+		afterDec = beforeDec.Sub(amtDec)
+	case "set":
+		afterDec = amtDec
+		deltaDec = afterDec.Sub(beforeDec)
+	default:
+		return nil, infraerrors.BadRequest("INVALID_OPERATION", "operation must be add, subtract, or set")
+	}
+	if afterDec.IsNegative() {
+		return nil, infraerrors.BadRequest("TEAM_INSUFFICIENT_BALANCE", "扣减后团队余额不能小于 0")
+	}
+
+	beforeF, _ := beforeDec.Float64()
+	afterF, _ := afterDec.Float64()
+	deltaF, _ := deltaDec.Float64()
+	if deltaDec.IsZero() {
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
+		return &service.AdminTeamBalanceAdjustResult{
+			TeamID:        teamID,
+			Operation:     operation,
+			Delta:         0,
+			BalanceBefore: beforeF,
+			BalanceAfter:  afterF,
+			Note:          note,
+			Adjusted:      false,
+			UpdatedAt:     updatedAt,
+		}, nil
+	}
+
+	resolvedActorID := actorUserID
+	if resolvedActorID <= 0 {
+		var adminID int64
+		err := tx.QueryRowContext(ctx,
+			`SELECT id FROM users WHERE role = 'admin' AND deleted_at IS NULL ORDER BY id ASC LIMIT 1`,
+		).Scan(&adminID)
+		if err == nil && adminID > 0 {
+			resolvedActorID = adminID
+		} else {
+			resolvedActorID = ownerUserID
+		}
+	}
+
+	if err := tx.QueryRowContext(ctx,
+		`UPDATE teams
+		    SET balance = $2,
+		        updated_at = NOW()
+		  WHERE id = $1
+		  RETURNING updated_at`,
+		teamID, afterDec.StringFixed(8),
+	).Scan(&updatedAt); err != nil {
+		return nil, err
+	}
+
+	refID := "admin_adj_" + uuid.NewString()
+	var ledgerID int64
+	if err := tx.QueryRowContext(ctx,
+		`INSERT INTO team_wallet_ledger (
+			team_id, actor_user_id, action, amount, team_balance_after, user_balance_after, ref_id, note
+		) VALUES ($1, $2, $3, $4, $5, NULL, $6, $7)
+		RETURNING id`,
+		teamID, resolvedActorID, service.TeamWalletActionAdminAdjust,
+		deltaDec.StringFixed(8), afterDec.StringFixed(8), refID, note,
+	).Scan(&ledgerID); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return &service.AdminTeamBalanceAdjustResult{
+		TeamID:        teamID,
+		Operation:     operation,
+		Delta:         deltaF,
+		BalanceBefore: beforeF,
+		BalanceAfter:  afterF,
+		LedgerID:      &ledgerID,
+		RefID:         refID,
+		Note:          note,
+		Adjusted:      true,
+		UpdatedAt:     updatedAt,
+	}, nil
 }

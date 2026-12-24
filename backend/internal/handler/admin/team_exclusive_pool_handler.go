@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
@@ -30,6 +31,12 @@ type TeamExclusivePoolsSummaryResponse struct {
 type UpdateTeamCRAGQuotaRequest struct {
 	AllowCRAG    bool `json:"allow_crag"`
 	MaxCRAGSlots int  `json:"max_crag_slots"`
+}
+
+type AdjustTeamBalanceRequest struct {
+	Operation string  `json:"operation" binding:"required,oneof=add subtract set"`
+	Amount    float64 `json:"amount"`
+	Note      string  `json:"note"`
 }
 
 type UpsertTeamExclusivePoolRequest struct {
@@ -123,6 +130,31 @@ func (h *TeamExclusivePoolHandler) UpdateCRAGQuota(c *gin.Context) {
 		return
 	}
 	response.Success(c, saved)
+}
+
+// AdjustBalance adds, subtracts, or sets a team's wallet balance and writes an admin_adjust ledger record.
+// POST /api/v1/admin/teams/:id/balance
+func (h *TeamExclusivePoolHandler) AdjustBalance(c *gin.Context) {
+	teamID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || teamID <= 0 {
+		response.BadRequest(c, "Invalid team ID")
+		return
+	}
+	var req AdjustTeamBalanceRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	var actorUserID int64
+	if subject, ok := middleware.GetAuthSubjectFromContext(c); ok && subject.UserID > 0 {
+		actorUserID = subject.UserID
+	}
+	res, err := h.service.AdjustTeamBalance(c.Request.Context(), teamID, actorUserID, req.Operation, req.Amount, req.Note)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, res)
 }
 
 // Upsert creates or updates the team's exclusive pool mapping for a given platform (defaults to "anthropic").

@@ -227,6 +227,47 @@ func (r *memTeamExclusivePoolRepo) ListTeamsWithExclusivePools(context.Context) 
 	return []AdminTeamExclusivePoolOverview{}, nil
 }
 
+func (r *memTeamExclusivePoolRepo) AdjustTeamBalance(_ context.Context, teamID, _ int64, operation string, amount float64, note string) (*AdminTeamBalanceAdjustResult, error) {
+	return &AdminTeamBalanceAdjustResult{
+		TeamID:        teamID,
+		Operation:     operation,
+		Delta:         amount,
+		BalanceBefore: 0,
+		BalanceAfter:  amount,
+		Note:          note,
+		Adjusted:      true,
+	}, nil
+}
+
+func TestTeamExclusivePoolServiceAdjustTeamBalanceValidation(t *testing.T) {
+	svc := NewTeamExclusivePoolService(&memTeamExclusivePoolRepo{})
+	ctx := context.Background()
+
+	_, err := svc.AdjustTeamBalance(ctx, 0, 1, "add", 10, "")
+	require.Error(t, err)
+
+	_, err = svc.AdjustTeamBalance(ctx, 5, 1, "multiply", 10, "")
+	require.Error(t, err)
+
+	_, err = svc.AdjustTeamBalance(ctx, 5, 1, "add", 0, "")
+	require.Error(t, err)
+
+	_, err = svc.AdjustTeamBalance(ctx, 5, 1, "subtract", -5, "")
+	require.Error(t, err)
+
+	_, err = svc.AdjustTeamBalance(ctx, 5, 1, "set", -1, "")
+	require.Error(t, err)
+
+	res, err := svc.AdjustTeamBalance(ctx, 5, 1, "set", 0, "  reset  ")
+	require.NoError(t, err)
+	require.Equal(t, "reset", res.Note)
+
+	res, err = svc.AdjustTeamBalance(ctx, 5, 1, "ADD", 25.5, "offline wire")
+	require.NoError(t, err)
+	require.Equal(t, "add", res.Operation)
+	require.Equal(t, 25.5, res.BalanceAfter)
+}
+
 func groupIDsOf(groups []Group) []int64 {
 	ids := make([]int64, 0, len(groups))
 	for _, g := range groups {

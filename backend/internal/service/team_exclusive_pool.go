@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"strings"
@@ -109,12 +110,28 @@ type AdminTeamExclusivePoolOverview struct {
 	TeamName     string              `json:"team_name"`
 	TeamStatus   string              `json:"team_status"`
 	OwnerEmail   string              `json:"owner_email,omitempty"`
-	AllowCRAG    bool                `json:"allow_crag"`
-	MaxCRAGSlots int                 `json:"max_crag_slots"`
-	ChannelID    *int64              `json:"channel_id,omitempty"`
-	Pools        []TeamExclusivePool `json:"pools"`
-	CreatedAt    time.Time           `json:"created_at"`
-	UpdatedAt    time.Time           `json:"updated_at"`
+	AllowCRAG     bool                `json:"allow_crag"`
+	MaxCRAGSlots  int                 `json:"max_crag_slots"`
+	Balance       float64             `json:"balance"`
+	FrozenBalance float64             `json:"frozen_balance"`
+	ChannelID     *int64              `json:"channel_id,omitempty"`
+	Pools         []TeamExclusivePool `json:"pools"`
+	CreatedAt     time.Time           `json:"created_at"`
+	UpdatedAt     time.Time           `json:"updated_at"`
+}
+
+// AdminTeamBalanceAdjustResult represents the committed outcome of an admin team balance adjustment.
+type AdminTeamBalanceAdjustResult struct {
+	TeamID        int64     `json:"team_id"`
+	Operation     string    `json:"operation"`
+	Delta         float64   `json:"delta"`
+	BalanceBefore float64   `json:"balance_before"`
+	BalanceAfter  float64   `json:"balance_after"`
+	LedgerID      *int64    `json:"ledger_id,omitempty"`
+	RefID         string    `json:"ref_id,omitempty"`
+	Note          string    `json:"note,omitempty"`
+	Adjusted      bool      `json:"adjusted"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 // TeamExclusivePoolRepository manages persistence for team_exclusive_pools.
@@ -131,6 +148,7 @@ type TeamExclusivePoolRepository interface {
 	GetTeamCRAGQuota(ctx context.Context, teamID int64) (*TeamCRAGQuota, error)
 	UpdateTeamCRAGQuota(ctx context.Context, teamID int64, allowCRAG bool, maxCRAGSlots int) (*TeamCRAGQuota, error)
 	ListTeamsWithExclusivePools(ctx context.Context) ([]AdminTeamExclusivePoolOverview, error)
+	AdjustTeamBalance(ctx context.Context, teamID, actorUserID int64, operation string, amount float64, note string) (*AdminTeamBalanceAdjustResult, error)
 }
 
 // TeamExclusivePoolService coordinates team exclusive pool metadata, access checks, and BFF notifications.
@@ -289,6 +307,40 @@ func (s *TeamExclusivePoolService) ListTeamsWithExclusivePools(ctx context.Conte
 		list = []AdminTeamExclusivePoolOverview{}
 	}
 	return list, nil
+}
+
+// AdjustTeamBalance atomically adds, subtracts, or sets a team's wallet balance and writes an admin_adjust ledger row.
+func (s *TeamExclusivePoolService) AdjustTeamBalance(ctx context.Context, teamID, actorUserID int64, operation string, amount float64, note string) (*AdminTeamBalanceAdjustResult, error) {
+	if s == nil || s.repo == nil {
+		return nil, ErrServiceUnavailable
+	}
+	if teamID <= 0 {
+		return nil, infraerrors.BadRequest("INVALID_TEAM_ID", "invalid team_id")
+	}
+	op := strings.ToLower(strings.TrimSpace(operation))
+	switch op {
+	case "add", "subtract", "set":
+	default:
+		return nil, infraerrors.BadRequest("INVALID_OPERATION", "operation must be add, subtract, or set")
+	}
+	if math.IsNaN(amount) || math.IsInf(amount, 0) {
+		return nil, infraerrors.BadRequest("INVALID_AMOUNT", "amount must be a finite number")
+	}
+	const maxTeamBalanceAdjustAmount = 1_000_000.0
+	if op == "set" {
+		if amount < 0 || amount > maxTeamBalanceAdjustAmount {
+			return nil, infraerrors.BadRequest("INVALID_AMOUNT", "amount must be between 0 and 1000000")
+		}
+	} else {
+		if amount <= 0 || amount > maxTeamBalanceAdjustAmount {
+			return nil, infraerrors.BadRequest("INVALID_AMOUNT", "amount must be greater than 0 and at most 1000000")
+		}
+	}
+	cleanNote := strings.TrimSpace(note)
+	if runes := []rune(cleanNote); len(runes) > 500 {
+		cleanNote = string(runes[:500])
+	}
+	return s.repo.AdjustTeamBalance(ctx, teamID, actorUserID, op, amount, cleanNote)
 }
 
 // NotifyEnsurePool notifies the external team-pool-bff to provision the team's exclusive pool.

@@ -50,6 +50,7 @@ func RegisterAdminRoutes(
 		admin.GET("/teams/:id/exclusive-pool", middleware.AdminOnly(), h.Admin.TeamExclusivePool.Get)
 		admin.PUT("/teams/:id/exclusive-pool", middleware.AdminOnly(), h.Admin.TeamExclusivePool.Upsert)
 		admin.PUT("/teams/:id/crag-quota", middleware.AdminOnly(), h.Admin.TeamExclusivePool.UpdateCRAGQuota)
+		admin.POST("/teams/:id/balance", middleware.AdminOnly(), h.Admin.TeamExclusivePool.AdjustBalance)
 	}
 	if h.Subsite != nil {
 		admin.GET("/collaboration/settings", h.Subsite.Settings)

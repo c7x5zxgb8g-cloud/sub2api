@@ -11,8 +11,8 @@
  <div class="card space-y-4 p-6">
    <div class="flex flex-wrap items-center justify-between gap-2">
      <div>
-       <h2 class="text-lg font-semibold">团队专属号池 · 增强模式授权与席位配额</h2>
-       <p class="text-sm text-gray-500">默认所有团队关闭增强模式（仅使用标准模式）；开通并设置席位上限后，对应团队方可创建或切换增强模式账号。</p>
+       <h2 class="text-lg font-semibold">团队管理 · 钱包余额与增强模式配额</h2>
+       <p class="text-sm text-gray-500">管理员可直接给团队充值、扣款或设置余额（写入团队钱包「管理员调账」流水）；同时管理团队增强模式授权与席位上限。</p>
      </div>
      <button class="btn btn-secondary" type="button" :disabled="busy" @click="action(load)">刷新列表</button>
    </div>
@@ -25,6 +25,7 @@
            <th class="py-2 pr-4 font-medium">团队名称</th>
            <th class="py-2 pr-4 font-medium">所有者</th>
            <th class="py-2 pr-4 font-medium">状态</th>
+           <th class="py-2 pr-4 font-medium">钱包余额</th>
            <th class="py-2 pr-4 font-medium">专属子池</th>
            <th class="py-2 pr-4 font-medium">增强模式</th>
            <th class="py-2 pr-4 font-medium">席位上限</th>
@@ -37,6 +38,7 @@
            <td class="py-3 pr-4 font-medium">{{ team.team_name }}</td>
            <td class="py-3 pr-4 text-gray-500">{{ team.owner_email || '-' }}</td>
            <td class="py-3 pr-4">{{ team.team_status }}</td>
+           <td class="py-3 pr-4 tabular-nums font-medium" :data-testid="`admin-team-balance-${team.team_id}`">${{ Number(team.balance ?? 0).toFixed(4) }}</td>
            <td class="py-3 pr-4 text-xs text-gray-600 dark:text-gray-300">
              <span v-if="!team.pools.length">-</span>
              <span v-else class="inline-flex flex-wrap gap-1.5">
@@ -67,26 +69,107 @@
              />
            </td>
            <td class="py-3 text-right">
-             <button
-               class="btn btn-primary"
-               type="button"
-               :disabled="busy || savingTeamId === team.team_id"
-               @click="saveTeamQuota(team.team_id)"
-             >
-               {{ savingTeamId === team.team_id ? '保存中...' : '保存' }}
-             </button>
+             <div class="inline-flex items-center justify-end gap-2">
+               <button
+                 class="btn btn-secondary"
+                 type="button"
+                 :disabled="busy || team.team_status === 'dissolved'"
+                 :data-testid="`admin-team-adjust-balance-${team.team_id}`"
+                 @click="openBalanceModal(team)"
+               >
+                 调账
+               </button>
+               <button
+                 class="btn btn-primary"
+                 type="button"
+                 :disabled="busy || savingTeamId === team.team_id"
+                 @click="saveTeamQuota(team.team_id)"
+               >
+                 {{ savingTeamId === team.team_id ? '保存中...' : '保存' }}
+               </button>
+             </div>
            </td>
          </tr>
        </tbody>
      </table>
    </div>
  </div>
+ <div
+   v-if="balanceTarget"
+   class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+   role="dialog"
+   aria-modal="true"
+   aria-label="调整团队钱包余额"
+   @click.self="closeBalanceModal"
+ >
+   <form class="card w-full max-w-md space-y-4 p-6 shadow-xl" @submit.prevent="submitTeamBalance">
+     <div class="flex items-start justify-between gap-3">
+       <div>
+         <h3 class="text-lg font-semibold">调整团队钱包余额</h3>
+         <p class="text-sm text-gray-500">{{ balanceTarget.team_name }} (#{{ balanceTarget.team_id }}) · 当前余额 <strong class="tabular-nums">${{ Number(balanceTarget.balance ?? 0).toFixed(4) }}</strong></p>
+       </div>
+       <button class="text-sm text-gray-400 hover:text-gray-600" type="button" :disabled="adjustingBalance" @click="closeBalanceModal">关闭</button>
+     </div>
+     <div class="space-y-1.5">
+       <label class="block text-sm font-medium">操作类型</label>
+       <select v-model="balanceForm.operation" class="input w-full" :disabled="adjustingBalance">
+         <option value="add">充值（增加）</option>
+         <option value="subtract">扣款（减少）</option>
+         <option value="set">设为指定金额</option>
+       </select>
+     </div>
+     <div class="space-y-1.5">
+       <label class="block text-sm font-medium">金额（USD）</label>
+       <input
+         v-model="balanceForm.amount"
+         type="number"
+         min="0"
+         max="1000000"
+         step="0.01"
+         required
+         class="input w-full tabular-nums"
+         placeholder="例如 100"
+         :disabled="adjustingBalance"
+       />
+       <p
+         v-if="projectedBalance !== null"
+         class="text-xs tabular-nums"
+         :class="projectedBalance < 0 ? 'text-red-600 font-medium' : 'text-gray-500'"
+       >
+         调整后预计余额：${{ projectedBalance.toFixed(4) }}
+         <span v-if="projectedBalance < 0">（余额不能小于 0）</span>
+       </p>
+     </div>
+     <div class="space-y-1.5">
+       <label class="block text-sm font-medium">备注（可选）</label>
+       <input
+         v-model.trim="balanceForm.note"
+         type="text"
+         maxlength="500"
+         class="input w-full"
+         placeholder="例如：线下对公转账充值 / 活动赠送"
+         :disabled="adjustingBalance"
+       />
+     </div>
+     <p v-if="balanceError" role="alert" class="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{{ balanceError }}</p>
+     <div class="flex justify-end gap-2 pt-2">
+       <button class="btn btn-secondary" type="button" :disabled="adjustingBalance" @click="closeBalanceModal">取消</button>
+       <button
+         class="btn btn-primary"
+         type="submit"
+         :disabled="adjustingBalance || !canSubmitBalance"
+       >
+         {{ adjustingBalance ? '提交中...' : '确认调账' }}
+       </button>
+     </div>
+   </form>
+ </div>
  <div class="card space-y-4 p-6"><h2 class="text-lg font-semibold">{{t('companySites.title')}}</h2><div v-for="s in sites" :key="s.id" class="flex flex-wrap items-center justify-between gap-3 border-b pb-4"><div><strong>{{s.site_name}}</strong><p class="text-sm text-gray-500">{{t('companySites.owner')}} #{{s.owner_user_id}} · {{t(`companySites.status.${s.status}`)}}</p></div><div class="flex gap-2"><button class="btn btn-secondary" :disabled="busy" @click="selectSite(s)">{{t('companySites.pricing')}}</button><button v-if="s.status!=='active'&&s.status!=='closed'" class="btn btn-primary" :disabled="busy" @click="status(s,'active')">{{t('companySites.approve')}}</button><button v-if="s.status==='active'" class="btn btn-secondary" :disabled="busy" @click="status(s,'suspended')">{{t('companySites.suspend')}}</button></div></div></div>
  <template v-if="selected"><form class="card grid gap-4 p-6 sm:grid-cols-4" @submit.prevent="saveRate"><h2 class="font-semibold sm:col-span-4">{{selected.site_name}} · {{t('companySites.pricing')}}</h2><label>{{t('companySites.group')}}<select v-model.number="rate.group_id" required class="input mt-2 w-full"><option v-for="g in groups" :key="g.id" :value="g.id">{{g.name}}</option></select></label><label>{{t('companySites.purchase')}}<input v-model.number="rate.purchase_multiplier" type="number" min="0" max="100" step="0.000001" required class="input mt-2 w-full"/></label><label>{{t('companySites.sale')}}<input v-model.number="rate.sell_multiplier" type="number" :min="rate.purchase_multiplier" max="100" step="0.000001" required class="input mt-2 w-full"/></label><button class="btn btn-primary self-end" :disabled="busy">{{t('common.save')}}</button><ul class="text-sm sm:col-span-4"><li v-for="g in prices" :key="g.group_id" class="flex justify-between border-t py-2"><span>{{g.group_name}}</span><span>{{g.purchase_multiplier}}× → {{g.sell_multiplier}}×</span></li></ul></form>
  <form class="card grid gap-4 p-6 sm:grid-cols-3" @submit.prevent="settle"><h2 class="font-semibold sm:col-span-3">{{t('companySites.settle')}}</h2><p class="text-sm text-gray-500 sm:col-span-3">{{t('companySites.settleHint')}}</p><label>{{t('companySites.operation')}}<input v-model="operation" minlength="8" maxlength="128" required class="input mt-2 w-full"/></label><label>{{t('companySites.settleStart')}}<input v-model="start" type="datetime-local" required class="input mt-2 w-full"/></label><label>{{t('companySites.settleEnd')}}<input v-model="end" type="datetime-local" required class="input mt-2 w-full"/></label><button class="btn btn-primary sm:col-span-3" :disabled="busy">{{t('companySites.settle')}}</button></form></template>
  <TotpStepUpDialog :controller="stepUp"/></div></AppLayout></template>
 <script setup lang="ts">
-import {onMounted,reactive,ref} from 'vue';import {useI18n} from 'vue-i18n';import AppLayout from '@/components/layout/AppLayout.vue';import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue';import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue';import {NEW_FEATURE_NOTICES} from '@/constants/newFeatureNotices';import {useAuthStore,useAppStore} from '@/stores';import {apiClient} from '@/api/client';import {useStepUp,isStepUpCancelled} from '@/composables/useStepUp';import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue';import type {Subsite,SubsiteGroup} from '@/api/subsites';import {extractTeamErrorMessage} from '@/utils/teamFormat'
+import {computed,onMounted,reactive,ref} from 'vue';import {useI18n} from 'vue-i18n';import AppLayout from '@/components/layout/AppLayout.vue';import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue';import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue';import {NEW_FEATURE_NOTICES} from '@/constants/newFeatureNotices';import {useAuthStore,useAppStore} from '@/stores';import {apiClient} from '@/api/client';import {useStepUp,isStepUpCancelled} from '@/composables/useStepUp';import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue';import type {Subsite,SubsiteGroup} from '@/api/subsites';import {extractTeamErrorMessage} from '@/utils/teamFormat'
 const {t}=useI18n();const auth=useAuthStore();const app=useAppStore();const stepUp=useStepUp();const busy=ref(false);const error=ref('');const sites=ref<Subsite[]>([]);const selected=ref<Subsite|null>(null);const groups=ref<{id:number;name:string}[]>([]);const prices=ref<SubsiteGroup[]>([]);const settings=reactive({teams_enabled:false,subsites_enabled:false});const rate=reactive({group_id:0,purchase_multiplier:1,sell_multiplier:1,enabled:true,display_name:''});const operation=ref('');const start=ref('');const end=ref('')
 interface AdminTeamPoolItem {
   team_id: number
@@ -95,11 +178,30 @@ interface AdminTeamPoolItem {
   owner_email?: string
   allow_crag: boolean
   max_crag_slots: number
+  balance: number
+  frozen_balance?: number
   pools: Array<{ platform: string; status: string }>
+}
+interface AdminTeamBalanceAdjustResp {
+  team_id: number
+  balance_before: number
+  balance_after: number
+  delta: number
+  adjusted: boolean
 }
 const teams=ref<AdminTeamPoolItem[]>([])
 const quotaDrafts=reactive<Record<number,{allow_crag:boolean;max_crag_slots:number}>>({})
 const savingTeamId=ref<number|null>(null)
+const balanceTarget=ref<AdminTeamPoolItem|null>(null)
+const balanceForm=reactive<{operation:'add'|'subtract'|'set';amount:string|number;note:string}>({operation:'add',amount:'',note:''})
+const adjustingBalance=ref(false)
+const balanceError=ref('')
+const parsedBalanceAmount=computed(()=>{const raw=String(balanceForm.amount??'').trim();if(!raw)return null;const n=Number(raw);return Number.isFinite(n)?n:null})
+const projectedBalance=computed(()=>{if(!balanceTarget.value||parsedBalanceAmount.value===null)return null;const cur=Number(balanceTarget.value.balance??0);const amt=parsedBalanceAmount.value;if(balanceForm.operation==='add')return cur+amt;if(balanceForm.operation==='subtract')return cur-amt;return amt})
+const canSubmitBalance=computed(()=>{const amt=parsedBalanceAmount.value;if(!balanceTarget.value||amt===null||amt>1000000)return false;if(balanceForm.operation==='set')return amt>=0;return amt>0&&(projectedBalance.value??-1)>=0})
+const openBalanceModal=(team:AdminTeamPoolItem)=>{balanceTarget.value=team;balanceForm.operation='add';balanceForm.amount='';balanceForm.note='';balanceError.value=''}
+const closeBalanceModal=()=>{if(adjustingBalance.value)return;balanceTarget.value=null;balanceError.value=''}
+const submitTeamBalance=async()=>{if(!balanceTarget.value||!canSubmitBalance.value||adjustingBalance.value)return;const target=balanceTarget.value;const amt=parsedBalanceAmount.value!;adjustingBalance.value=true;balanceError.value='';try{const res=await apiClient.post<AdminTeamBalanceAdjustResp>(`/admin/teams/${target.team_id}/balance`,{operation:balanceForm.operation,amount:amt,note:balanceForm.note.trim()});const nextBalance=Number(res.data?.balance_after??target.balance);const row=teams.value.find(item=>item.team_id===target.team_id);if(row)row.balance=nextBalance;target.balance=nextBalance;app.showSuccess(res.data?.adjusted?`已调整「${target.team_name}」余额至 $${nextBalance.toFixed(4)}`:'余额未发生变化');balanceTarget.value=null}catch(e){balanceError.value=extractTeamErrorMessage(e,t('common.error'))}finally{adjustingBalance.value=false}}
 async function action(fn:()=>Promise<unknown>){if(busy.value)return;busy.value=true;error.value='';try{await fn()}catch(e){if(!isStepUpCancelled(e))error.value=extractTeamErrorMessage(e,t('common.error'))}finally{busy.value=false}}
 async function load(){const [a,b,c,d]=await Promise.all([apiClient.get('/admin/collaboration/settings'),apiClient.get<Subsite[]>('/admin/subsites'),apiClient.get<{items:{id:number;name:string}[]}>('/admin/groups',{params:{page_size:100}}),apiClient.get<{items:AdminTeamPoolItem[]}>('/admin/teams/exclusive-pools')]);Object.assign(settings,a.data);sites.value=b.data;groups.value=c.data.items||[];const list=d.data.items||[];teams.value=list;for(const item of list){quotaDrafts[item.team_id]={allow_crag:Boolean(item.allow_crag),max_crag_slots:Number(item.max_crag_slots||0)}}}
 const saveTeamQuota=async(teamId:number)=>{const draft=quotaDrafts[teamId];if(!draft)return;const quota=Math.max(0,Math.min(1000,Math.trunc(Number(draft.max_crag_slots||0))));savingTeamId.value=teamId;error.value='';try{await apiClient.put(`/admin/teams/${teamId}/crag-quota`,{allow_crag:draft.allow_crag,max_crag_slots:draft.allow_crag?quota:0});draft.max_crag_slots=draft.allow_crag?quota:0;app.showSuccess('已保存团队增强模式配额')}catch(e){error.value=extractTeamErrorMessage(e,t('common.error'))}finally{savingTeamId.value=null}}
