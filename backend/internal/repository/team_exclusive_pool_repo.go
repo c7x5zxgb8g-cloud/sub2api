@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/lib/pq"
 )
 
@@ -397,4 +398,136 @@ func (r *teamExclusivePoolRepository) SyncTeamExclusiveNames(ctx context.Context
 		}
 	}
 	return nil
+}
+
+func (r *teamExclusivePoolRepository) GetTeamCRAGQuota(ctx context.Context, teamID int64) (*service.TeamCRAGQuota, error) {
+	if r == nil || r.db == nil || teamID <= 0 {
+		return nil, infraerrors.NotFound("TEAM_NOT_FOUND", "team not found")
+	}
+	var q service.TeamCRAGQuota
+	err := r.db.QueryRowContext(ctx,
+		`SELECT id, allow_crag, max_crag_slots, updated_at
+		   FROM teams
+		  WHERE id = $1 AND deleted_at IS NULL`,
+		teamID,
+	).Scan(&q.TeamID, &q.AllowCRAG, &q.MaxCRAGSlots, &q.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, infraerrors.NotFound("TEAM_NOT_FOUND", "team not found")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &q, nil
+}
+
+func (r *teamExclusivePoolRepository) UpdateTeamCRAGQuota(ctx context.Context, teamID int64, allowCRAG bool, maxCRAGSlots int) (*service.TeamCRAGQuota, error) {
+	if r == nil || r.db == nil {
+		return nil, service.ErrServiceUnavailable
+	}
+	var q service.TeamCRAGQuota
+	err := r.db.QueryRowContext(ctx,
+		`UPDATE teams
+		    SET allow_crag = $2,
+		        max_crag_slots = $3,
+		        updated_at = NOW()
+		  WHERE id = $1 AND deleted_at IS NULL
+		  RETURNING id, allow_crag, max_crag_slots, updated_at`,
+		teamID, allowCRAG, maxCRAGSlots,
+	).Scan(&q.TeamID, &q.AllowCRAG, &q.MaxCRAGSlots, &q.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, infraerrors.NotFound("TEAM_NOT_FOUND", "team not found")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &q, nil
+}
+
+func (r *teamExclusivePoolRepository) ListTeamsWithExclusivePools(ctx context.Context) ([]service.AdminTeamExclusivePoolOverview, error) {
+	if r == nil || r.db == nil {
+		return []service.AdminTeamExclusivePoolOverview{}, nil
+	}
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT t.id, t.name, t.status, t.allow_crag, t.max_crag_slots, t.created_at, t.updated_at,
+		        COALESCE((SELECT u.email
+		                    FROM team_members tm
+		                    JOIN users u ON u.id = tm.user_id
+		                   WHERE tm.team_id = t.id
+		                     AND tm.role = 'owner'
+		                     AND tm.deleted_at IS NULL
+		                   ORDER BY tm.id ASC
+		                   LIMIT 1), '') AS owner_email
+		   FROM teams t
+		  WHERE t.deleted_at IS NULL
+		  ORDER BY t.id DESC`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	items := make([]service.AdminTeamExclusivePoolOverview, 0)
+	idxByTeam := make(map[int64]int)
+	for rows.Next() {
+		var item service.AdminTeamExclusivePoolOverview
+		if err := rows.Scan(
+			&item.TeamID,
+			&item.TeamName,
+			&item.TeamStatus,
+			&item.AllowCRAG,
+			&item.MaxCRAGSlots,
+			&item.CreatedAt,
+			&item.UpdatedAt,
+			&item.OwnerEmail,
+		); err != nil {
+			return nil, err
+		}
+		item.Pools = []service.TeamExclusivePool{}
+		idxByTeam[item.TeamID] = len(items)
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(items) == 0 {
+		return items, nil
+	}
+
+	pRows, err := r.db.QueryContext(ctx,
+		`SELECT team_id, platform, exclusive_group_id, channel_id, account_id,
+		        vm2api_owner_id, vm2api_pool_id, vm2api_api_key_id,
+		        status, last_error, created_at, updated_at
+		   FROM team_exclusive_pools
+		  ORDER BY team_id ASC,
+		           CASE platform
+		           WHEN 'anthropic' THEN 1
+		           WHEN 'openai' THEN 2
+		           WHEN 'gemini' THEN 3
+		           ELSE 9
+		           END, platform ASC`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = pRows.Close() }()
+
+	for pRows.Next() {
+		rec, err := scanTeamExclusivePool(pRows)
+		if err != nil {
+			return nil, err
+		}
+		idx, ok := idxByTeam[rec.TeamID]
+		if !ok {
+			continue
+		}
+		if items[idx].ChannelID == nil && rec.ChannelID != nil && *rec.ChannelID > 0 {
+			v := *rec.ChannelID
+			items[idx].ChannelID = &v
+		}
+		items[idx].Pools = append(items[idx].Pools, *rec)
+	}
+	if err := pRows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

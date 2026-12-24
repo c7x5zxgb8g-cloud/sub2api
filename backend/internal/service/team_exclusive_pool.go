@@ -95,6 +95,28 @@ type TeamExclusivePool struct {
 	UpdatedAt        time.Time `json:"updated_at"`
 }
 
+// TeamCRAGQuota holds per-team enhanced mode (CRAG) authorization and seat cap.
+type TeamCRAGQuota struct {
+	TeamID       int64     `json:"team_id"`
+	AllowCRAG    bool      `json:"allow_crag"`
+	MaxCRAGSlots int       `json:"max_crag_slots"`
+	UpdatedAt    time.Time `json:"updated_at,omitempty"`
+}
+
+// AdminTeamExclusivePoolOverview summarizes a team and its exclusive pools for admin management.
+type AdminTeamExclusivePoolOverview struct {
+	TeamID       int64               `json:"team_id"`
+	TeamName     string              `json:"team_name"`
+	TeamStatus   string              `json:"team_status"`
+	OwnerEmail   string              `json:"owner_email,omitempty"`
+	AllowCRAG    bool                `json:"allow_crag"`
+	MaxCRAGSlots int                 `json:"max_crag_slots"`
+	ChannelID    *int64              `json:"channel_id,omitempty"`
+	Pools        []TeamExclusivePool `json:"pools"`
+	CreatedAt    time.Time           `json:"created_at"`
+	UpdatedAt    time.Time           `json:"updated_at"`
+}
+
 // TeamExclusivePoolRepository manages persistence for team_exclusive_pools.
 type TeamExclusivePoolRepository interface {
 	ListByTeamID(ctx context.Context, teamID int64) ([]TeamExclusivePool, error)
@@ -106,6 +128,9 @@ type TeamExclusivePoolRepository interface {
 	GetGroupIDsByTeamID(ctx context.Context, teamID int64) ([]int64, error)
 	IsActiveTeamMember(ctx context.Context, teamID, userID int64) (bool, error)
 	SyncTeamExclusiveNames(ctx context.Context, teamID int64, newName string) error
+	GetTeamCRAGQuota(ctx context.Context, teamID int64) (*TeamCRAGQuota, error)
+	UpdateTeamCRAGQuota(ctx context.Context, teamID int64, allowCRAG bool, maxCRAGSlots int) (*TeamCRAGQuota, error)
+	ListTeamsWithExclusivePools(ctx context.Context) ([]AdminTeamExclusivePoolOverview, error)
 }
 
 // TeamExclusivePoolService coordinates team exclusive pool metadata, access checks, and BFF notifications.
@@ -227,6 +252,43 @@ func (s *TeamExclusivePoolService) SyncTeamExclusiveNames(ctx context.Context, t
 		return nil
 	}
 	return s.repo.SyncTeamExclusiveNames(ctx, teamID, newName)
+}
+
+func (s *TeamExclusivePoolService) GetTeamCRAGQuota(ctx context.Context, teamID int64) (*TeamCRAGQuota, error) {
+	if s == nil || s.repo == nil {
+		return nil, ErrServiceUnavailable
+	}
+	if teamID <= 0 {
+		return nil, infraerrors.BadRequest("INVALID_TEAM_ID", "invalid team_id")
+	}
+	return s.repo.GetTeamCRAGQuota(ctx, teamID)
+}
+
+func (s *TeamExclusivePoolService) UpdateTeamCRAGQuota(ctx context.Context, teamID int64, allowCRAG bool, maxCRAGSlots int) (*TeamCRAGQuota, error) {
+	if s == nil || s.repo == nil {
+		return nil, ErrServiceUnavailable
+	}
+	if teamID <= 0 {
+		return nil, infraerrors.BadRequest("INVALID_TEAM_ID", "invalid team_id")
+	}
+	if maxCRAGSlots < 0 || maxCRAGSlots > 1000 {
+		return nil, infraerrors.BadRequest("INVALID_CRAG_QUOTA", "max_crag_slots must be between 0 and 1000")
+	}
+	return s.repo.UpdateTeamCRAGQuota(ctx, teamID, allowCRAG, maxCRAGSlots)
+}
+
+func (s *TeamExclusivePoolService) ListTeamsWithExclusivePools(ctx context.Context) ([]AdminTeamExclusivePoolOverview, error) {
+	if s == nil || s.repo == nil {
+		return nil, ErrServiceUnavailable
+	}
+	list, err := s.repo.ListTeamsWithExclusivePools(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if list == nil {
+		list = []AdminTeamExclusivePoolOverview{}
+	}
+	return list, nil
 }
 
 // NotifyEnsurePool notifies the external team-pool-bff to provision the team's exclusive pool.

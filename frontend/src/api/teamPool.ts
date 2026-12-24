@@ -57,6 +57,9 @@ export interface TeamPoolCragCapability {
   total_slots: number
   enabled_slots: number
   allowed: boolean
+  team_allowed?: boolean
+  team_max_seats?: number
+  team_used_seats?: number
   reason?: string | null
 }
 

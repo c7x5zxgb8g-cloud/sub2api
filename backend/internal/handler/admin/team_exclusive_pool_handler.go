@@ -20,9 +20,16 @@ func NewTeamExclusivePoolHandler(svc *service.TeamExclusivePoolService) *TeamExc
 }
 
 type TeamExclusivePoolsSummaryResponse struct {
-	TeamID    int64                       `json:"team_id"`
-	ChannelID *int64                      `json:"channel_id"`
-	Pools     []service.TeamExclusivePool `json:"pools"`
+	TeamID       int64                       `json:"team_id"`
+	ChannelID    *int64                      `json:"channel_id"`
+	AllowCRAG    bool                        `json:"allow_crag"`
+	MaxCRAGSlots int                         `json:"max_crag_slots"`
+	Pools        []service.TeamExclusivePool `json:"pools"`
+}
+
+type UpdateTeamCRAGQuotaRequest struct {
+	AllowCRAG    bool `json:"allow_crag"`
+	MaxCRAGSlots int  `json:"max_crag_slots"`
 }
 
 type UpsertTeamExclusivePoolRequest struct {
@@ -71,11 +78,51 @@ func (h *TeamExclusivePoolHandler) Get(c *gin.Context) {
 			break
 		}
 	}
+	allowCRAG := false
+	maxCRAGSlots := 0
+	if quota, qErr := h.service.GetTeamCRAGQuota(c.Request.Context(), teamID); qErr == nil && quota != nil {
+		allowCRAG = quota.AllowCRAG
+		maxCRAGSlots = quota.MaxCRAGSlots
+	}
 	response.Success(c, TeamExclusivePoolsSummaryResponse{
-		TeamID:    teamID,
-		ChannelID: channelID,
-		Pools:     pools,
+		TeamID:       teamID,
+		ChannelID:    channelID,
+		AllowCRAG:    allowCRAG,
+		MaxCRAGSlots: maxCRAGSlots,
+		Pools:        pools,
 	})
+}
+
+// List returns all non-deleted teams alongside their exclusive pools and CRAG quota settings.
+// GET /api/v1/admin/teams/exclusive-pools
+func (h *TeamExclusivePoolHandler) List(c *gin.Context) {
+	items, err := h.service.ListTeamsWithExclusivePools(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"items": items})
+}
+
+// UpdateCRAGQuota updates per-team CRAG enhanced mode enablement and seat cap.
+// PUT /api/v1/admin/teams/:id/crag-quota
+func (h *TeamExclusivePoolHandler) UpdateCRAGQuota(c *gin.Context) {
+	teamID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || teamID <= 0 {
+		response.BadRequest(c, "Invalid team ID")
+		return
+	}
+	var req UpdateTeamCRAGQuotaRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	saved, err := h.service.UpdateTeamCRAGQuota(c.Request.Context(), teamID, req.AllowCRAG, req.MaxCRAGSlots)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, saved)
 }
 
 // Upsert creates or updates the team's exclusive pool mapping for a given platform (defaults to "anthropic").

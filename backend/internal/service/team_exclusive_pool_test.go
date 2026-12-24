@@ -215,6 +215,18 @@ func (r *memTeamExclusivePoolRepo) SyncTeamExclusiveNames(_ context.Context, tea
 	return nil
 }
 
+func (r *memTeamExclusivePoolRepo) GetTeamCRAGQuota(_ context.Context, teamID int64) (*TeamCRAGQuota, error) {
+	return &TeamCRAGQuota{TeamID: teamID, AllowCRAG: false, MaxCRAGSlots: 0}, nil
+}
+
+func (r *memTeamExclusivePoolRepo) UpdateTeamCRAGQuota(_ context.Context, teamID int64, allowCRAG bool, maxCRAGSlots int) (*TeamCRAGQuota, error) {
+	return &TeamCRAGQuota{TeamID: teamID, AllowCRAG: allowCRAG, MaxCRAGSlots: maxCRAGSlots}, nil
+}
+
+func (r *memTeamExclusivePoolRepo) ListTeamsWithExclusivePools(context.Context) ([]AdminTeamExclusivePoolOverview, error) {
+	return []AdminTeamExclusivePoolOverview{}, nil
+}
+
 func groupIDsOf(groups []Group) []int64 {
 	ids := make([]int64, 0, len(groups))
 	for _, g := range groups {

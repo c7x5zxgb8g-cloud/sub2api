@@ -21,7 +21,8 @@ type stubPoolKey struct {
 }
 
 type stubAdminTeamExclusivePoolRepo struct {
-	pools map[stubPoolKey]service.TeamExclusivePool
+	pools  map[stubPoolKey]service.TeamExclusivePool
+	quotas map[int64]service.TeamCRAGQuota
 }
 
 func (r *stubAdminTeamExclusivePoolRepo) ListByTeamID(_ context.Context, teamID int64) ([]service.TeamExclusivePool, error) {
@@ -70,6 +71,51 @@ func (r *stubAdminTeamExclusivePoolRepo) IsActiveTeamMember(context.Context, int
 }
 func (r *stubAdminTeamExclusivePoolRepo) SyncTeamExclusiveNames(context.Context, int64, string) error {
 	return nil
+}
+
+func (r *stubAdminTeamExclusivePoolRepo) GetTeamCRAGQuota(_ context.Context, teamID int64) (*service.TeamCRAGQuota, error) {
+	if r.quotas != nil {
+		if q, ok := r.quotas[teamID]; ok {
+			cp := q
+			return &cp, nil
+		}
+	}
+	return &service.TeamCRAGQuota{TeamID: teamID, AllowCRAG: false, MaxCRAGSlots: 0}, nil
+}
+
+func (r *stubAdminTeamExclusivePoolRepo) UpdateTeamCRAGQuota(_ context.Context, teamID int64, allowCRAG bool, maxCRAGSlots int) (*service.TeamCRAGQuota, error) {
+	if r.quotas == nil {
+		r.quotas = make(map[int64]service.TeamCRAGQuota)
+	}
+	q := service.TeamCRAGQuota{
+		TeamID:       teamID,
+		AllowCRAG:    allowCRAG,
+		MaxCRAGSlots: maxCRAGSlots,
+		UpdatedAt:    time.Now(),
+	}
+	r.quotas[teamID] = q
+	return &q, nil
+}
+
+func (r *stubAdminTeamExclusivePoolRepo) ListTeamsWithExclusivePools(_ context.Context) ([]service.AdminTeamExclusivePoolOverview, error) {
+	q := service.TeamCRAGQuota{TeamID: 7}
+	if r.quotas != nil {
+		if found, ok := r.quotas[7]; ok {
+			q = found
+		}
+	}
+	pools, _ := r.ListByTeamID(context.Background(), 7)
+	return []service.AdminTeamExclusivePoolOverview{
+		{
+			TeamID:       7,
+			TeamName:     "Team Seven",
+			TeamStatus:   "active",
+			OwnerEmail:   "owner@example.com",
+			AllowCRAG:    q.AllowCRAG,
+			MaxCRAGSlots: q.MaxCRAGSlots,
+			Pools:        pools,
+		},
+	}, nil
 }
 
 func TestTeamExclusivePoolHandlerMultiPlatform(t *testing.T) {
@@ -154,4 +200,70 @@ func TestTeamExclusivePoolHandlerMultiPlatform(t *testing.T) {
 	require.NotNil(t, emptyResp.Data.ChannelID)
 	require.Equal(t, int64(55), *emptyResp.Data.ChannelID)
 	require.Len(t, emptyResp.Data.Pools, 2)
+}
+
+func TestTeamExclusivePoolHandlerCRAGQuotaAndList(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := &stubAdminTeamExclusivePoolRepo{
+		pools:  make(map[stubPoolKey]service.TeamExclusivePool),
+		quotas: make(map[int64]service.TeamCRAGQuota),
+	}
+	svc := service.NewTeamExclusivePoolService(repo)
+	h := NewTeamExclusivePoolHandler(svc)
+
+	r := gin.New()
+	r.GET("/api/v1/admin/teams/exclusive-pools", h.List)
+	r.GET("/api/v1/admin/teams/:id/exclusive-pool", h.Get)
+	r.PUT("/api/v1/admin/teams/:id/crag-quota", h.UpdateCRAGQuota)
+
+	// Negative quota -> 400
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/teams/7/crag-quota", bytes.NewBufferString(`{"allow_crag":true,"max_crag_slots":-1}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+
+	// >1000 quota -> 400
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/admin/teams/7/crag-quota", bytes.NewBufferString(`{"allow_crag":true,"max_crag_slots":1001}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+
+	// Valid update -> 200
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/admin/teams/7/crag-quota", bytes.NewBufferString(`{"allow_crag":true,"max_crag_slots":5}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	// Summary GET reflects allow_crag & max_crag_slots
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/admin/teams/7/exclusive-pool", nil)
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	var getResp struct {
+		Data struct {
+			AllowCRAG    bool `json:"allow_crag"`
+			MaxCRAGSlots int  `json:"max_crag_slots"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &getResp))
+	require.True(t, getResp.Data.AllowCRAG)
+	require.Equal(t, 5, getResp.Data.MaxCRAGSlots)
+
+	// List GET returns items with updated quota
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/admin/teams/exclusive-pools", nil)
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	var listResp struct {
+		Data struct {
+			Items []service.AdminTeamExclusivePoolOverview `json:"items"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &listResp))
+	require.Len(t, listResp.Data.Items, 1)
+	require.True(t, listResp.Data.Items[0].AllowCRAG)
+	require.Equal(t, 5, listResp.Data.Items[0].MaxCRAGSlots)
 }

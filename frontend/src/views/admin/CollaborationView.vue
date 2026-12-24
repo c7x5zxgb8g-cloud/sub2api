@@ -8,6 +8,79 @@
       </SmartOpsPageHeader>
       <p v-if="error" role="alert" class="rounded-xl bg-red-50 p-4 text-red-700">{{error}}</p>
  <form class="card flex flex-wrap items-center gap-6 p-6" @submit.prevent="saveSettings"><label class="flex gap-2"><input v-model="settings.teams_enabled" type="checkbox"/>{{t('companySites.teamsEnabled')}}</label><label class="flex gap-2"><input v-model="settings.subsites_enabled" type="checkbox"/>{{t('companySites.subsitesEnabled')}}</label><button class="btn btn-primary" :disabled="busy">{{t('companySites.saveSettings')}}</button></form>
+ <div class="card space-y-4 p-6">
+   <div class="flex flex-wrap items-center justify-between gap-2">
+     <div>
+       <h2 class="text-lg font-semibold">团队专属号池 · 增强模式授权与席位配额</h2>
+       <p class="text-sm text-gray-500">默认所有团队关闭增强模式（仅使用标准模式）；开通并设置席位上限后，对应团队方可创建或切换增强模式账号。</p>
+     </div>
+     <button class="btn btn-secondary" type="button" :disabled="busy" @click="action(load)">刷新列表</button>
+   </div>
+   <div v-if="!teams.length" class="py-4 text-sm text-gray-500">暂无团队</div>
+   <div v-else class="overflow-x-auto">
+     <table class="min-w-full divide-y divide-gray-200 text-left text-sm dark:divide-dark-700">
+       <thead>
+         <tr class="text-gray-500">
+           <th class="py-2 pr-4 font-medium">ID</th>
+           <th class="py-2 pr-4 font-medium">团队名称</th>
+           <th class="py-2 pr-4 font-medium">所有者</th>
+           <th class="py-2 pr-4 font-medium">状态</th>
+           <th class="py-2 pr-4 font-medium">专属子池</th>
+           <th class="py-2 pr-4 font-medium">增强模式</th>
+           <th class="py-2 pr-4 font-medium">席位上限</th>
+           <th class="py-2 font-medium text-right">操作</th>
+         </tr>
+       </thead>
+       <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
+         <tr v-for="team in teams" :key="team.team_id">
+           <td class="py-3 pr-4 tabular-nums text-gray-500">#{{ team.team_id }}</td>
+           <td class="py-3 pr-4 font-medium">{{ team.team_name }}</td>
+           <td class="py-3 pr-4 text-gray-500">{{ team.owner_email || '-' }}</td>
+           <td class="py-3 pr-4">{{ team.team_status }}</td>
+           <td class="py-3 pr-4 text-xs text-gray-600 dark:text-gray-300">
+             <span v-if="!team.pools.length">-</span>
+             <span v-else class="inline-flex flex-wrap gap-1.5">
+               <span
+                 v-for="pool in team.pools"
+                 :key="pool.platform"
+                 class="rounded bg-gray-100 px-2 py-0.5 dark:bg-dark-700"
+               >
+                 {{ pool.platform === 'openai' ? 'Codex' : pool.platform === 'gemini' ? 'Gemini' : 'Claude' }} · {{ pool.status }}
+               </span>
+             </span>
+           </td>
+           <td class="py-3 pr-4">
+             <label class="inline-flex items-center gap-2">
+               <input v-model="quotaDrafts[team.team_id].allow_crag" type="checkbox" />
+               <span class="text-xs">{{ quotaDrafts[team.team_id].allow_crag ? '已开通' : '未开通' }}</span>
+             </label>
+           </td>
+           <td class="py-3 pr-4">
+             <input
+               v-model.number="quotaDrafts[team.team_id].max_crag_slots"
+               type="number"
+               min="0"
+               max="1000"
+               step="1"
+               :disabled="!quotaDrafts[team.team_id].allow_crag"
+               class="input w-24"
+             />
+           </td>
+           <td class="py-3 text-right">
+             <button
+               class="btn btn-primary"
+               type="button"
+               :disabled="busy || savingTeamId === team.team_id"
+               @click="saveTeamQuota(team.team_id)"
+             >
+               {{ savingTeamId === team.team_id ? '保存中...' : '保存' }}
+             </button>
+           </td>
+         </tr>
+       </tbody>
+     </table>
+   </div>
+ </div>
  <div class="card space-y-4 p-6"><h2 class="text-lg font-semibold">{{t('companySites.title')}}</h2><div v-for="s in sites" :key="s.id" class="flex flex-wrap items-center justify-between gap-3 border-b pb-4"><div><strong>{{s.site_name}}</strong><p class="text-sm text-gray-500">{{t('companySites.owner')}} #{{s.owner_user_id}} · {{t(`companySites.status.${s.status}`)}}</p></div><div class="flex gap-2"><button class="btn btn-secondary" :disabled="busy" @click="selectSite(s)">{{t('companySites.pricing')}}</button><button v-if="s.status!=='active'&&s.status!=='closed'" class="btn btn-primary" :disabled="busy" @click="status(s,'active')">{{t('companySites.approve')}}</button><button v-if="s.status==='active'" class="btn btn-secondary" :disabled="busy" @click="status(s,'suspended')">{{t('companySites.suspend')}}</button></div></div></div>
  <template v-if="selected"><form class="card grid gap-4 p-6 sm:grid-cols-4" @submit.prevent="saveRate"><h2 class="font-semibold sm:col-span-4">{{selected.site_name}} · {{t('companySites.pricing')}}</h2><label>{{t('companySites.group')}}<select v-model.number="rate.group_id" required class="input mt-2 w-full"><option v-for="g in groups" :key="g.id" :value="g.id">{{g.name}}</option></select></label><label>{{t('companySites.purchase')}}<input v-model.number="rate.purchase_multiplier" type="number" min="0" max="100" step="0.000001" required class="input mt-2 w-full"/></label><label>{{t('companySites.sale')}}<input v-model.number="rate.sell_multiplier" type="number" :min="rate.purchase_multiplier" max="100" step="0.000001" required class="input mt-2 w-full"/></label><button class="btn btn-primary self-end" :disabled="busy">{{t('common.save')}}</button><ul class="text-sm sm:col-span-4"><li v-for="g in prices" :key="g.group_id" class="flex justify-between border-t py-2"><span>{{g.group_name}}</span><span>{{g.purchase_multiplier}}× → {{g.sell_multiplier}}×</span></li></ul></form>
  <form class="card grid gap-4 p-6 sm:grid-cols-3" @submit.prevent="settle"><h2 class="font-semibold sm:col-span-3">{{t('companySites.settle')}}</h2><p class="text-sm text-gray-500 sm:col-span-3">{{t('companySites.settleHint')}}</p><label>{{t('companySites.operation')}}<input v-model="operation" minlength="8" maxlength="128" required class="input mt-2 w-full"/></label><label>{{t('companySites.settleStart')}}<input v-model="start" type="datetime-local" required class="input mt-2 w-full"/></label><label>{{t('companySites.settleEnd')}}<input v-model="end" type="datetime-local" required class="input mt-2 w-full"/></label><button class="btn btn-primary sm:col-span-3" :disabled="busy">{{t('companySites.settle')}}</button></form></template>
@@ -15,8 +88,21 @@
 <script setup lang="ts">
 import {onMounted,reactive,ref} from 'vue';import {useI18n} from 'vue-i18n';import AppLayout from '@/components/layout/AppLayout.vue';import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue';import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue';import {NEW_FEATURE_NOTICES} from '@/constants/newFeatureNotices';import {useAuthStore,useAppStore} from '@/stores';import {apiClient} from '@/api/client';import {useStepUp,isStepUpCancelled} from '@/composables/useStepUp';import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue';import type {Subsite,SubsiteGroup} from '@/api/subsites';import {extractTeamErrorMessage} from '@/utils/teamFormat'
 const {t}=useI18n();const auth=useAuthStore();const app=useAppStore();const stepUp=useStepUp();const busy=ref(false);const error=ref('');const sites=ref<Subsite[]>([]);const selected=ref<Subsite|null>(null);const groups=ref<{id:number;name:string}[]>([]);const prices=ref<SubsiteGroup[]>([]);const settings=reactive({teams_enabled:false,subsites_enabled:false});const rate=reactive({group_id:0,purchase_multiplier:1,sell_multiplier:1,enabled:true,display_name:''});const operation=ref('');const start=ref('');const end=ref('')
+interface AdminTeamPoolItem {
+  team_id: number
+  team_name: string
+  team_status: string
+  owner_email?: string
+  allow_crag: boolean
+  max_crag_slots: number
+  pools: Array<{ platform: string; status: string }>
+}
+const teams=ref<AdminTeamPoolItem[]>([])
+const quotaDrafts=reactive<Record<number,{allow_crag:boolean;max_crag_slots:number}>>({})
+const savingTeamId=ref<number|null>(null)
 async function action(fn:()=>Promise<unknown>){if(busy.value)return;busy.value=true;error.value='';try{await fn()}catch(e){if(!isStepUpCancelled(e))error.value=extractTeamErrorMessage(e,t('common.error'))}finally{busy.value=false}}
-async function load(){const [a,b,c]=await Promise.all([apiClient.get('/admin/collaboration/settings'),apiClient.get<Subsite[]>('/admin/subsites'),apiClient.get<{items:{id:number;name:string}[]}>('/admin/groups',{params:{page_size:100}})]);Object.assign(settings,a.data);sites.value=b.data;groups.value=c.data.items||[]}
+async function load(){const [a,b,c,d]=await Promise.all([apiClient.get('/admin/collaboration/settings'),apiClient.get<Subsite[]>('/admin/subsites'),apiClient.get<{items:{id:number;name:string}[]}>('/admin/groups',{params:{page_size:100}}),apiClient.get<{items:AdminTeamPoolItem[]}>('/admin/teams/exclusive-pools')]);Object.assign(settings,a.data);sites.value=b.data;groups.value=c.data.items||[];const list=d.data.items||[];teams.value=list;for(const item of list){quotaDrafts[item.team_id]={allow_crag:Boolean(item.allow_crag),max_crag_slots:Number(item.max_crag_slots||0)}}}
+const saveTeamQuota=async(teamId:number)=>{const draft=quotaDrafts[teamId];if(!draft)return;const quota=Math.max(0,Math.min(1000,Math.trunc(Number(draft.max_crag_slots||0))));savingTeamId.value=teamId;error.value='';try{await apiClient.put(`/admin/teams/${teamId}/crag-quota`,{allow_crag:draft.allow_crag,max_crag_slots:draft.allow_crag?quota:0});draft.max_crag_slots=draft.allow_crag?quota:0;app.showSuccess('已保存团队增强模式配额')}catch(e){error.value=extractTeamErrorMessage(e,t('common.error'))}finally{savingTeamId.value=null}}
 const saveSettings=()=>action(async()=>{await stepUp.run(()=>apiClient.put('/admin/collaboration/settings',settings));await app.fetchPublicSettings(true)})
 const status=(s:Subsite,value:string)=>action(async()=>{await stepUp.run(()=>apiClient.put(`/admin/subsites/${s.id}/status`,{status:value}));await load()})
 const selectSite=(s:Subsite)=>action(async()=>{selected.value=s;prices.value=(await apiClient.get<SubsiteGroup[]>(`/admin/subsites/${s.id}/groups`)).data})
