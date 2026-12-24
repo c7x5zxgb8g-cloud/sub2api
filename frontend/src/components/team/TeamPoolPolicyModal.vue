@@ -365,7 +365,7 @@
 
     <template #footer>
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="text-xs text-muted">策略保存后立即在 vm2api 调度器生效。</span>
+        <span class="text-xs text-muted">策略保存后立即生效。</span>
         <UButton color="neutral" variant="outline" size="sm" label="关闭" @click="handleClose" />
       </div>
     </template>

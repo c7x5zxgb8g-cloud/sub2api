@@ -88,20 +88,20 @@
     <!-- ==================== Health & KPI Cards ==================== -->
     <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
       <div class="surface-card p-4">
-        <p class="text-xs text-muted">健康槽位</p>
+        <p class="text-xs text-muted">健康账号</p>
         <div class="mt-1.5 flex items-baseline gap-1.5">
           <span class="text-xl font-semibold tabular-nums text-emerald-600 dark:text-emerald-400" data-testid="monitor-kpi-healthy">
             {{ summary.healthy_slots }}
           </span>
-          <span class="text-xs tabular-nums text-muted">/ {{ summary.total_slots }} 总槽位</span>
+          <span class="text-xs tabular-nums text-muted">/ {{ summary.total_slots }} 总账号</span>
         </div>
         <p class="mt-1 text-[11px] tabular-nums text-muted">
-          在线 {{ summary.online_slots }} · 可调度 {{ summary.schedulable_slots }}
+          在线 {{ summary.online_slots }} · 可用 {{ summary.schedulable_slots }}
         </p>
       </div>
 
       <div class="surface-card p-4">
-        <p class="text-xs text-muted">冷却 / 熔断槽位</p>
+        <p class="text-xs text-muted">异常账号</p>
         <div class="mt-1.5 flex items-baseline gap-1.5">
           <span
             class="text-xl font-semibold tabular-nums"
@@ -111,7 +111,7 @@
             {{ summary.cooling_slots + summary.circuit_open_slots }}
           </span>
           <span class="text-xs tabular-nums text-muted">
-            (冷却 {{ summary.cooling_slots }} / 熔断 {{ summary.circuit_open_slots }})
+            (冷却 {{ summary.cooling_slots }} / 暂停 {{ summary.circuit_open_slots }})
           </span>
         </div>
         <p class="mt-1 text-[11px] tabular-nums text-muted">
@@ -120,7 +120,7 @@
       </div>
 
       <div class="surface-card p-4">
-        <p class="text-xs text-muted">高配额预警 (≥80%)</p>
+        <p class="text-xs text-muted">高额度预警 (≥80%)</p>
         <div class="mt-1.5 flex items-baseline gap-1.5">
           <span
             class="text-xl font-semibold tabular-nums"
@@ -129,23 +129,23 @@
           >
             {{ summary.high_quota_slots }}
           </span>
-          <span class="text-xs text-muted">个槽位</span>
+          <span class="text-xs text-muted">个账号</span>
         </div>
         <p class="mt-1 text-[11px] text-muted">
-          5h 或 7d 配额使用率达到 80%
+          5h 或 7d 额度使用率达到 80%
         </p>
       </div>
 
       <div class="surface-card p-4">
-        <p class="text-xs text-muted">活跃会话 / 粘性绑定</p>
+        <p class="text-xs text-muted">当前活跃会话</p>
         <div class="mt-1.5 flex items-baseline gap-1.5">
           <span class="text-xl font-semibold tabular-nums text-highlighted" data-testid="monitor-kpi-sessions">
             {{ summary.active_sessions_count }}
           </span>
-          <span class="text-xs text-muted">活跃会话</span>
+          <span class="text-xs text-muted">个会话</span>
         </div>
         <p class="mt-1 text-[11px] tabular-nums text-muted">
-          粘性绑定 {{ summary.sticky_bindings_count }} 条
+          实时进行中的团队请求
         </p>
       </div>
 
@@ -169,32 +169,32 @@
     <div class="surface-card overflow-hidden">
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default p-4 sm:px-5">
         <div>
-          <h3 class="text-sm font-semibold text-highlighted">槽位健康与实时负载</h3>
+          <h3 class="text-sm font-semibold text-highlighted">账号健康与负载</h3>
           <p class="mt-0.5 text-xs text-muted">
-            展示每个槽位的健康状态、5h / 7d 配额、24h 流量与错误，并支持快速暂停调度或一键自愈。
+            查看每个账号的运行状态、5h / 7d 额度与近 24 小时用量。
           </p>
         </div>
-        <span class="text-xs tabular-nums text-muted">共 {{ monitorSlots.length }} 个槽位</span>
+        <span class="text-xs tabular-nums text-muted">共 {{ monitorSlots.length }} 个账号</span>
       </div>
 
       <div v-if="loading && !monitorSlots.length" class="p-8 text-center text-xs text-muted" role="status">
-        正在加载槽位健康状态...
+        正在加载账号状态...
       </div>
 
       <div v-else-if="!monitorSlots.length" class="p-6 text-center text-xs text-muted">
-        当前筛选条件下暂无槽位数据。
+        当前筛选条件下暂无账号数据。
       </div>
 
       <div v-else class="overflow-x-auto">
         <table class="min-w-full divide-y divide-gray-100 text-left text-xs dark:divide-dark-700">
           <thead class="bg-muted/30 text-muted">
             <tr>
-              <th class="px-4 py-2.5 font-medium sm:px-5">槽位 / 平台</th>
-              <th class="px-4 py-2.5 font-medium">健康状态</th>
-              <th class="px-4 py-2.5 font-medium">5h / 7d 配额</th>
+              <th class="px-4 py-2.5 font-medium sm:px-5">账号 / 平台</th>
+              <th class="px-4 py-2.5 font-medium">状态</th>
+              <th class="px-4 py-2.5 font-medium">5h / 7d 额度</th>
               <th class="px-4 py-2.5 font-medium">24h 请求 / 错误 / Token</th>
               <th class="px-4 py-2.5 font-medium">活跃会话</th>
-              <th class="px-4 py-2.5 text-right font-medium sm:px-5">快捷操作</th>
+              <th class="px-4 py-2.5 text-right font-medium sm:px-5">操作</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
@@ -214,9 +214,8 @@
                       已暂停
                     </UBadge>
                   </div>
-                  <span class="font-mono text-[11px] text-muted">
-                    {{ slot.vm_id }}
-                    <template v-if="slot.exit_ip"> · {{ slot.exit_ip }}</template>
+                  <span v-if="slot.exit_ip" class="font-mono text-[11px] text-muted">
+                    {{ slot.exit_ip }}
                   </span>
                 </div>
               </td>
@@ -291,7 +290,7 @@
                     variant="outline"
                     size="xs"
                     :icon="slot.schedulable === false ? 'i-lucide-circle-check' : 'i-lucide-circle-pause'"
-                    :label="slot.schedulable === false ? '恢复调度' : '暂停调度'"
+                    :label="slot.schedulable === false ? '恢复使用' : '暂停使用'"
                     :loading="isActionBusy(slot.vm_id, 'schedulable')"
                     @click="handleToggleSchedulable(slot)"
                   />
@@ -300,7 +299,7 @@
                     :variant="isSlotNeedsRecovery(slot) ? 'solid' : 'outline'"
                     size="xs"
                     icon="i-lucide-rotate-ccw"
-                    label="一键自愈"
+                    label="一键恢复"
                     :loading="isActionBusy(slot.vm_id, 'recover')"
                     @click="handleRecoverSlot(slot)"
                   />
@@ -371,8 +370,8 @@
     <div class="surface-card overflow-hidden">
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-default p-4 sm:px-5">
         <div>
-          <h3 class="text-sm font-semibold text-highlighted">最近请求日志</h3>
-          <p class="mt-0.5 text-xs text-muted">仅展示本团队专属号池的请求轨迹（严格租户隔离）。</p>
+          <h3 class="text-sm font-semibold text-highlighted">最近请求记录</h3>
+          <p class="mt-0.5 text-xs text-muted">仅展示本团队专属账号的调用记录。</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <Select
@@ -415,7 +414,7 @@
             <tr>
               <th class="px-4 py-2.5 font-medium sm:px-5">时间</th>
               <th class="px-4 py-2.5 font-medium">模型</th>
-              <th class="px-4 py-2.5 font-medium">槽位</th>
+              <th class="px-4 py-2.5 font-medium">账号</th>
               <th class="px-4 py-2.5 font-medium">状态码</th>
               <th class="px-4 py-2.5 font-medium">耗时</th>
               <th class="px-4 py-2.5 font-medium">Tokens</th>
@@ -452,324 +451,6 @@
         </table>
       </div>
     </div>
-
-    <!-- ==================== Scheduler Tools Sub-Section ==================== -->
-    <div class="grid grid-cols-1 gap-5 xl:grid-cols-2">
-      <!-- 1. Decision Simulation Sandbox (Explain) -->
-      <section class="surface-card overflow-hidden">
-        <div class="border-b border-default p-4 sm:px-5">
-          <h3 class="text-sm font-semibold text-highlighted">决策模拟沙箱（Explain）</h3>
-          <p class="mt-0.5 text-xs text-muted">
-            无副作用 Dry-Run 演练路由选择，查看本团队号池选中的目标槽位、评分与排除原因。
-          </p>
-        </div>
-
-        <form class="space-y-3 p-4 sm:px-5" @submit.prevent="handleRunExplain">
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <UFormField label="平台" required>
-              <Select
-                v-model="explainForm.platform"
-                :options="explainPlatformOptions"
-                :searchable="false"
-                data-testid="explain-platform-select"
-              />
-            </UFormField>
-            <UFormField label="目标模型" required>
-              <UInput
-                v-model.trim="explainForm.model"
-                class="font-mono text-xs"
-                :placeholder="explainForm.platform === 'openai' ? 'gpt-5-codex' : 'claude-sonnet-4-5'"
-                data-testid="explain-model-input"
-              />
-            </UFormField>
-          </div>
-
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <UFormField label="Session ID（可选）">
-              <UInput
-                v-model.trim="explainForm.session_id"
-                class="font-mono text-xs"
-                placeholder="模拟会话粘性命中"
-                data-testid="explain-session-input"
-              />
-            </UFormField>
-            <UFormField label="Machine ID（可选）">
-              <UInput
-                v-model.trim="explainForm.machine_id"
-                class="font-mono text-xs"
-                placeholder="模拟机器粘性命中"
-              />
-            </UFormField>
-          </div>
-
-          <div class="flex justify-end">
-            <UButton
-              type="submit"
-              color="primary"
-              size="xs"
-              icon="i-lucide-activity"
-              label="运行决策模拟"
-              :loading="runningExplain"
-              :disabled="!explainForm.model.trim()"
-              data-testid="explain-run-btn"
-            />
-          </div>
-
-          <UAlert
-            v-if="explainError"
-            color="error"
-            variant="subtle"
-            icon="i-lucide-circle-alert"
-            :description="explainError"
-          />
-
-          <div v-if="explainResult" class="space-y-3 rounded-xl border border-default bg-muted/20 p-3.5 text-xs">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="font-semibold text-highlighted">选中槽位：</span>
-                <UBadge :color="explainSelectedVmId ? 'success' : 'warning'" variant="subtle" size="xs">
-                  {{ explainSelectedLabel }}
-                </UBadge>
-                <UBadge v-if="explainHasStickyHit" color="info" variant="subtle" size="xs">
-                  命中粘性
-                </UBadge>
-                <UBadge v-if="explainResult.strategy" color="neutral" variant="outline" size="xs">
-                  {{ explainResult.strategy }}
-                </UBadge>
-              </div>
-              <code v-if="explainResult.resolved_pool_id || explainResult.pool_id" class="font-mono text-[11px] text-muted">
-                池 {{ explainResult.resolved_pool_id || explainResult.pool_id }}
-              </code>
-            </div>
-
-            <p v-if="explainResult.error" class="text-error">
-              模拟异常：{{ explainResult.error }}
-            </p>
-            <p v-else-if="explainResult.reason || explainResult.decision" class="text-muted">
-              决策说明：{{ explainResult.reason || explainResult.decision }}
-            </p>
-
-            <!-- Eligible / Scored Candidates -->
-            <div v-if="explainEligibleCandidates.length" class="space-y-1">
-              <p class="font-medium text-highlighted">候选槽位排序与评分（{{ explainEligibleCandidates.length }}）</p>
-              <div class="divide-y divide-gray-100 rounded-lg border border-default bg-white/60 dark:divide-dark-700 dark:bg-dark-800/50">
-                <div
-                  v-for="(cand, idx) in explainEligibleCandidates"
-                  :key="candidateId(cand) || idx"
-                  class="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5"
-                >
-                  <div class="flex items-center gap-1.5">
-                    <span class="font-medium text-highlighted">{{ candidateLabel(cand) }}</span>
-                    <UBadge v-if="cand.selected || (explainSelectedVmId && candidateId(cand) === explainSelectedVmId)" color="success" variant="subtle" size="xs">
-                      已选中
-                    </UBadge>
-                    <span v-if="(cand.tier ?? cand.weight_tier) != null" class="text-[11px] text-muted">T{{ cand.tier ?? cand.weight_tier }}</span>
-                    <span v-if="(cand.weight ?? cand.sub_weight) != null" class="text-[11px] text-muted">W{{ cand.weight ?? cand.sub_weight }}</span>
-                  </div>
-                  <div class="flex items-center gap-2 text-[11px] text-muted">
-                    <span v-if="cand.score != null" class="font-mono text-highlighted">得分 {{ cand.score }}</span>
-                    <span v-if="cand.reason">{{ cand.reason }}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Excluded Candidates -->
-            <div v-if="explainExcludedCandidates.length" class="space-y-1">
-              <p class="font-medium text-highlighted">排除候选（{{ explainExcludedCandidates.length }}）</p>
-              <div class="divide-y divide-gray-100 rounded-lg border border-default bg-white/60 dark:divide-dark-700 dark:bg-dark-800/50">
-                <div
-                  v-for="(cand, idx) in explainExcludedCandidates"
-                  :key="candidateId(cand) || idx"
-                  class="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5"
-                >
-                  <span class="font-mono text-muted">{{ candidateLabel(cand) }}</span>
-                  <span class="text-error">{{ cand.exclude_reason || cand.rejection_reason || cand.reason || '不符合调度条件' }}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </form>
-      </section>
-
-      <!-- 2. Sticky Bindings List -->
-      <section class="surface-card overflow-hidden">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default p-4 sm:px-5">
-          <div>
-            <h3 class="text-sm font-semibold text-highlighted">粘性绑定列表（{{ stickyBindings.length }}）</h3>
-            <p class="mt-0.5 text-xs text-muted">查看并清理本团队号池当前的会话 / 机器粘性映射。</p>
-          </div>
-          <div class="flex flex-wrap items-center gap-1.5">
-            <UButton
-              color="neutral"
-              variant="outline"
-              size="xs"
-              icon="i-lucide-refresh-cw"
-              label="刷新"
-              :loading="loadingSticky"
-              @click="loadStickyBindings"
-            />
-            <UButton
-              color="warning"
-              variant="outline"
-              size="xs"
-              icon="i-lucide-rotate-ccw"
-              label="清空机器粘性"
-              :loading="resettingMachineSticky"
-              data-testid="monitor-reset-machine-sticky-btn"
-              @click="confirmResetMachineStickyOpen = true"
-            />
-          </div>
-        </div>
-
-        <div v-if="loadingSticky && !stickyBindings.length" class="p-6 text-center text-xs text-muted" role="status">
-          正在加载粘性绑定...
-        </div>
-
-        <div v-else-if="!stickyBindings.length" class="p-6 text-center text-xs text-muted">
-          当前暂无活跃的粘性绑定记录。
-        </div>
-
-        <div v-else class="max-h-80 overflow-auto">
-          <table class="min-w-full divide-y divide-gray-100 text-left text-xs dark:divide-dark-700">
-            <thead class="bg-muted/30 text-muted">
-              <tr>
-                <th class="px-4 py-2 font-medium">类型 / 平台</th>
-                <th class="px-4 py-2 font-medium">会话 / 机器标识</th>
-                <th class="px-4 py-2 font-medium">绑定槽位</th>
-                <th class="px-4 py-2 font-medium">过期时间</th>
-                <th class="px-4 py-2 text-right font-medium">操作</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
-              <tr v-for="(item, idx) in stickyBindings" :key="stickyRowKey(item, idx)">
-                <td class="whitespace-nowrap px-4 py-2">
-                  <div class="flex items-center gap-1">
-                    <UBadge :color="platformBadgeColor(item.platform)" variant="subtle" size="xs">
-                      {{ platformLabel(item.platform) }}
-                    </UBadge>
-                    <UBadge color="neutral" variant="outline" size="xs">
-                      {{ stickyScopeLabel(item.scope_kind || item.scope) }}
-                    </UBadge>
-                  </div>
-                </td>
-                <td class="max-w-[160px] truncate px-4 py-2 font-mono text-[11px] text-default" :title="item.session_id || item.identity_id || item.machine_id">
-                  {{ item.session_id || item.identity_id || item.machine_id || '—' }}
-                </td>
-                <td class="px-4 py-2 text-highlighted">
-                  {{ item.slot_name || item.vm_name || item.vm_id || '—' }}
-                </td>
-                <td class="whitespace-nowrap px-4 py-2 tabular-nums text-muted">
-                  {{ item.expires_at ? formatTeamDateTime(item.expires_at) : (item.ttl_seconds != null ? `${item.ttl_seconds}s` : '—') }}
-                </td>
-                <td class="px-4 py-2 text-right">
-                  <UButton
-                    color="error"
-                    variant="ghost"
-                    size="xs"
-                    icon="i-lucide-trash-2"
-                    label="清除"
-                    :loading="deletingStickyKey === stickyRowKey(item, idx)"
-                    @click="handleDeleteSticky(item, idx)"
-                  />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </div>
-
-    <!-- ==================== 3. Realtime Scheduler Event Stream (SSE) ==================== -->
-    <section class="surface-card overflow-hidden">
-      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-default p-4 sm:px-5">
-        <div class="flex flex-wrap items-center gap-2">
-          <h3 class="text-sm font-semibold text-highlighted">实时调度事件流（SSE）</h3>
-          <UBadge :color="sseStatusBadgeColor" variant="subtle" size="xs" data-testid="monitor-sse-status">
-            {{ sseStatusText }}
-          </UBadge>
-          <span class="text-xs text-muted">仅推送本团队号池的路由决策与调度状态轨迹。</span>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-          <Select
-            v-model="ssePlatform"
-            :options="ssePlatformOptions"
-            :searchable="false"
-            class="w-36"
-            @update:model-value="handleSsePlatformChange"
-          />
-          <UButton
-            v-if="sseState !== 'connected' && sseState !== 'connecting'"
-            color="primary"
-            size="xs"
-            icon="i-lucide-activity"
-            label="连接事件流"
-            data-testid="monitor-sse-connect-btn"
-            @click="connectSse"
-          />
-          <UButton
-            v-else
-            color="warning"
-            variant="outline"
-            size="xs"
-            icon="i-lucide-circle-pause"
-            label="暂停监听"
-            data-testid="monitor-sse-disconnect-btn"
-            @click="disconnectSse"
-          />
-          <UButton
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            label="清空"
-            :disabled="sseEvents.length === 0"
-            @click="sseEvents = []"
-          />
-        </div>
-      </div>
-
-      <UAlert
-        v-if="sseError"
-        color="error"
-        variant="subtle"
-        icon="i-lucide-circle-alert"
-        class="m-4 sm:mx-5"
-        :description="sseError"
-      />
-
-      <div
-        ref="sseListRef"
-        class="max-h-72 divide-y divide-gray-100 overflow-auto font-mono text-xs dark:divide-dark-700"
-      >
-        <div v-if="!sseEvents.length" class="p-6 text-center font-sans text-xs text-muted">
-          {{ sseState === 'connected' ? '已建立实时连接，等待新的调度事件...' : '点击右上角“连接事件流”开始实时监听本池调度决策轨迹。' }}
-        </div>
-        <div
-          v-for="(ev, idx) in sseEvents"
-          :key="`${ev.received_at}-${ev.id || idx}`"
-          class="flex flex-col gap-1 px-4 py-2.5 sm:flex-row sm:items-start sm:justify-between sm:px-5"
-        >
-          <div class="min-w-0 flex-1 space-y-0.5">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <span class="tabular-nums text-[11px] text-muted">{{ formatTeamDateTime(ev.received_at) }}</span>
-              <UBadge color="info" variant="subtle" size="xs">{{ ev.event }}</UBadge>
-              <span v-if="extractEventSlot(ev)" class="text-highlighted">{{ extractEventSlot(ev) }}</span>
-              <span v-if="extractEventModel(ev)" class="text-muted">{{ extractEventModel(ev) }}</span>
-            </div>
-            <p class="break-all text-[11px] leading-5 text-default">{{ formatEventSummary(ev) }}</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <ConfirmDialog
-      :show="confirmResetMachineStickyOpen"
-      title="一键清空机器粘性"
-      :message="`确定清空当前所选平台（${platformFilter === 'all' ? 'Claude 与 Codex' : platformLabel(platformFilter)}）的全部机器粘性绑定吗？`"
-      @confirm="handleResetMachineSticky"
-      @cancel="confirmResetMachineStickyOpen = false"
-    />
   </div>
 </template>
 
@@ -778,18 +459,12 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import UAlert from '@/components/teams/Alert.vue'
 import UBadge from '@/components/teams/Badge.vue'
 import UButton from '@/components/teams/Button.vue'
-import UFormField from '@/components/teams/FormField.vue'
-import UInput from '@/components/teams/Input.vue'
 import USwitch from '@/components/teams/Switch.vue'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
 import { useAppStore } from '@/stores/app'
 import { extractTeamErrorMessage, formatTeamDateTime } from '@/utils/teamFormat'
 import {
   teamPoolAPI,
-  type TeamPoolExplainCandidate,
-  type TeamPoolExplainResult,
-  type TeamPoolMonitorEvent,
   type TeamPoolMonitorHourlyBucket,
   type TeamPoolMonitorLogItem,
   type TeamPoolMonitorOverview,
@@ -797,8 +472,6 @@ import {
   type TeamPoolMonitorSummary,
   type TeamPoolMonitorUsage,
   type TeamPoolPlatformId,
-  type TeamPoolSSEHandle,
-  type TeamPoolStickyBinding,
 } from '@/api/teamPool'
 
 const props = defineProps<{
@@ -825,17 +498,6 @@ const rangeOptions: Array<{ hours: number; label: string }> = [
   { hours: 72, label: '72h' },
 ]
 
-const explainPlatformOptions: SelectOption[] = [
-  { value: 'anthropic', label: 'Claude (Anthropic)' },
-  { value: 'openai', label: 'Codex (OpenAI)' },
-]
-
-const ssePlatformOptions: SelectOption[] = [
-  { value: 'all', label: '全部平台' },
-  { value: 'anthropic', label: 'Claude (Anthropic)' },
-  { value: 'openai', label: 'Codex (OpenAI)' },
-]
-
 const logStatusFilterOptions: SelectOption[] = [
   { value: 'all', label: '全部状态' },
   { value: 'success', label: '仅成功 (2xx)' },
@@ -856,12 +518,6 @@ const logs = ref<TeamPoolMonitorLogItem[]>([])
 const loadingLogs = ref(false)
 const logVmFilter = ref<string>('all')
 const logStatusFilter = ref<string>('all')
-
-const stickyBindings = ref<TeamPoolStickyBinding[]>([])
-const loadingSticky = ref(false)
-const deletingStickyKey = ref('')
-const resettingMachineSticky = ref(false)
-const confirmResetMachineStickyOpen = ref(false)
 
 const actionBusyMap = reactive<Record<string, Record<string, boolean>>>({})
 
@@ -924,7 +580,7 @@ const successRateBadgeColor = computed(() => {
 })
 
 const logSlotFilterOptions = computed<SelectOption[]>(() => {
-  const opts: SelectOption[] = [{ value: 'all', label: '全部槽位' }]
+  const opts: SelectOption[] = [{ value: 'all', label: '全部账号' }]
   for (const s of monitorSlots.value) {
     opts.push({
       value: s.vm_id,
@@ -1084,17 +740,6 @@ function formatLogTokens(log: TeamPoolMonitorLogItem): string {
   return formatCompactNumber(total)
 }
 
-function stickyScopeLabel(scope?: string): string {
-  const s = String(scope || '').toLowerCase()
-  if (s === 'session') return '会话'
-  if (s === 'machine' || s === 'identity') return '机器'
-  return scope || '粘性'
-}
-
-function stickyRowKey(item: TeamPoolStickyBinding, idx: number): string {
-  return item.id || `${item.platform || ''}-${item.scope_kind || item.scope || ''}-${item.session_id || item.identity_id || idx}`
-}
-
 // ==================== Data Loading ====================
 let overviewSeq = 0
 let isUnmounted = false
@@ -1135,29 +780,13 @@ async function loadLogs(): Promise<void> {
   }
 }
 
-async function loadStickyBindings(): Promise<void> {
-  if (!props.teamId) return
-  loadingSticky.value = true
-  try {
-    const res = await teamPoolAPI.getMonitorSticky(props.teamId, {
-      platform: platformFilter.value,
-    })
-    if (isUnmounted) return
-    stickyBindings.value = res.items
-  } catch {
-    // Keep existing bindings on transient failure
-  } finally {
-    loadingSticky.value = false
-  }
-}
-
 async function refreshAll(): Promise<void> {
   if (!props.teamId) return
   const initial = !overview.value
   if (initial) loading.value = true
   else refreshing.value = true
   try {
-    await Promise.allSettled([loadOverview(), loadLogs(), loadStickyBindings()])
+    await Promise.allSettled([loadOverview(), loadLogs()])
   } finally {
     loading.value = false
     refreshing.value = false
@@ -1168,9 +797,6 @@ function setPlatformFilter(val: 'all' | 'anthropic' | 'openai'): void {
   if (platformFilter.value === val) return
   platformFilter.value = val
   logVmFilter.value = 'all'
-  if (val !== 'all') {
-    explainForm.platform = val
-  }
   void refreshAll()
 }
 
@@ -1186,7 +812,7 @@ async function handleToggleSchedulable(slot: TeamPoolMonitorSlotHealth): Promise
   setActionBusy(slot.vm_id, 'schedulable', true)
   try {
     await teamPoolAPI.setSlotSchedulable(props.teamId, slot.vm_id, next)
-    appStore.showSuccess(next ? `已恢复槽位 ${slot.name || slot.vm_id} 调度` : `已暂停槽位 ${slot.name || slot.vm_id} 调度`)
+    appStore.showSuccess(next ? `已恢复账号 ${slot.name || slot.vm_id} 调度` : `已暂停账号 ${slot.name || slot.vm_id} 调度`)
     emit('slot-mutated')
     await loadOverview()
   } catch (err) {
@@ -1200,271 +826,13 @@ async function handleRecoverSlot(slot: TeamPoolMonitorSlotHealth): Promise<void>
   setActionBusy(slot.vm_id, 'recover', true)
   try {
     const res = await teamPoolAPI.recoverSlot(props.teamId, slot.vm_id, { action: 'all' })
-    appStore.showSuccess(res?.message || `已对槽位 ${slot.name || slot.vm_id} 执行一键自愈`)
+    appStore.showSuccess(res?.message || `已对账号 ${slot.name || slot.vm_id} 执行一键恢复`)
     emit('slot-mutated')
     await loadOverview()
   } catch (err) {
-    appStore.showError(extractTeamErrorMessage(err, '执行一键自愈失败'))
+    appStore.showError(extractTeamErrorMessage(err, '执行一键恢复失败'))
   } finally {
     setActionBusy(slot.vm_id, 'recover', false)
-  }
-}
-
-// ==================== Explain Sandbox ====================
-const explainForm = reactive<{
-  platform: 'anthropic' | 'openai'
-  model: string
-  session_id: string
-  machine_id: string
-}>({
-  platform: 'anthropic',
-  model: 'claude-sonnet-4-5',
-  session_id: '',
-  machine_id: '',
-})
-const runningExplain = ref(false)
-const explainError = ref('')
-const explainResult = ref<TeamPoolExplainResult | null>(null)
-
-watch(
-  () => explainForm.platform,
-  (plat) => {
-    if (plat === 'openai' && explainForm.model === 'claude-sonnet-4-5') {
-      explainForm.model = 'gpt-5-codex'
-    } else if (plat === 'anthropic' && explainForm.model === 'gpt-5-codex') {
-      explainForm.model = 'claude-sonnet-4-5'
-    }
-  },
-)
-
-function parseNodeKeyId(nodeKey?: string): string {
-  const raw = String(nodeKey || '').trim()
-  if (!raw) return ''
-  const idx = raw.indexOf(':')
-  return idx >= 0 ? raw.slice(idx + 1).trim() : raw
-}
-
-function candidateId(cand: TeamPoolExplainCandidate | null | undefined): string {
-  if (!cand) return ''
-  return String(cand.vm_id || cand.node_id || cand.slot_id || parseNodeKeyId(cand.node_key) || '')
-}
-
-function candidateLabel(cand: TeamPoolExplainCandidate | null | undefined): string {
-  if (!cand) return '—'
-  const id = candidateId(cand)
-  const slotMatch = monitorSlots.value.find((s) => s.vm_id === id)
-  return String(cand.name || cand.vm_name || slotMatch?.name || slotMatch?.label || id || cand.node_key || '—')
-}
-
-const explainSelectedNode = computed<TeamPoolExplainCandidate | null>(() => {
-  const r = explainResult.value
-  if (!r) return null
-  return r.selected_node ?? r.selected ?? null
-})
-
-const explainSelectedVmId = computed(() => {
-  const r = explainResult.value
-  if (!r) return ''
-  return String(r.selected_vm_id || candidateId(explainSelectedNode.value) || '')
-})
-
-const explainSelectedLabel = computed(() => {
-  const r = explainResult.value
-  if (!r) return '未选中'
-  if (r.selected_vm_name) return r.selected_vm_name
-  if (explainSelectedNode.value) return candidateLabel(explainSelectedNode.value)
-  return explainSelectedVmId.value || '无可用槽位'
-})
-
-const explainHasStickyHit = computed(() => {
-  const r = explainResult.value
-  if (!r) return false
-  if (r.sticky_hit) return true
-  if (r.affinity && typeof r.affinity === 'object') {
-    const aff = r.affinity as Record<string, unknown>
-    return Boolean(aff.hit || aff.matched || aff.node_key || aff.vm_id)
-  }
-  return false
-})
-
-const explainEligibleCandidates = computed<TeamPoolExplainCandidate[]>(() => {
-  const r = explainResult.value
-  if (!r) return []
-  const list = Array.isArray(r.order) && r.order.length > 0
-    ? r.order
-    : Array.isArray(r.candidates)
-      ? r.candidates
-      : []
-  return list.filter((c) => c.eligible !== false && !c.exclude_reason && !c.rejection_reason)
-})
-
-const explainExcludedCandidates = computed<TeamPoolExplainCandidate[]>(() => {
-  const r = explainResult.value
-  if (!r) return []
-  const explicit = [
-    ...(Array.isArray(r.excluded) ? r.excluded : []),
-    ...(Array.isArray(r.rejected) ? r.rejected : []),
-  ]
-  if (explicit.length > 0) return explicit
-  if (!Array.isArray(r.candidates)) return []
-  return r.candidates.filter((c) => c.eligible === false || Boolean(c.exclude_reason || c.rejection_reason))
-})
-
-async function handleRunExplain(): Promise<void> {
-  if (runningExplain.value || !explainForm.model.trim()) return
-  runningExplain.value = true
-  explainError.value = ''
-  try {
-    explainResult.value = await teamPoolAPI.explainScheduler(props.teamId, {
-      platform: explainForm.platform,
-      model: explainForm.model.trim(),
-      session_id: explainForm.session_id.trim() || undefined,
-      machine_id: explainForm.machine_id.trim() || undefined,
-    })
-  } catch (err) {
-    explainError.value = extractTeamErrorMessage(err, '决策模拟执行失败')
-  } finally {
-    runningExplain.value = false
-  }
-}
-
-// ==================== Sticky Actions ====================
-async function handleDeleteSticky(item: TeamPoolStickyBinding, idx: number): Promise<void> {
-  const key = stickyRowKey(item, idx)
-  deletingStickyKey.value = key
-  try {
-    await teamPoolAPI.deleteMonitorSticky(props.teamId, {
-      platform: item.platform || (platformFilter.value !== 'all' ? platformFilter.value : 'anthropic'),
-      scope_kind: item.scope_kind || item.scope,
-      model_family: item.model_family,
-      session_id: item.session_id,
-      identity_id: item.identity_id || item.machine_id,
-    })
-    appStore.showSuccess('已清除粘性绑定')
-    await Promise.allSettled([loadStickyBindings(), loadOverview()])
-  } catch (err) {
-    appStore.showError(extractTeamErrorMessage(err, '清除粘性绑定失败'))
-  } finally {
-    deletingStickyKey.value = ''
-  }
-}
-
-async function handleResetMachineSticky(): Promise<void> {
-  confirmResetMachineStickyOpen.value = false
-  if (resettingMachineSticky.value) return
-  resettingMachineSticky.value = true
-  try {
-    const targets: Array<'anthropic' | 'openai'> =
-      platformFilter.value === 'all' ? ['anthropic', 'openai'] : [platformFilter.value]
-    const results = await Promise.allSettled(
-      targets.map((plat) => teamPoolAPI.resetPoolSticky(props.teamId, plat)),
-    )
-    const okCount = results.filter((r) => r.status === 'fulfilled').length
-    if (okCount > 0) {
-      appStore.showSuccess('已清空机器粘性绑定')
-    } else {
-      const firstErr = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')
-      appStore.showError(extractTeamErrorMessage(firstErr?.reason, '清空机器粘性失败'))
-    }
-    await Promise.allSettled([loadStickyBindings(), loadOverview()])
-  } finally {
-    resettingMachineSticky.value = false
-  }
-}
-
-// ==================== Realtime SSE Stream ====================
-const ssePlatform = ref<'all' | 'anthropic' | 'openai'>('anthropic')
-const sseState = ref<'idle' | 'connecting' | 'connected' | 'error'>('idle')
-const sseError = ref('')
-const sseEvents = ref<TeamPoolMonitorEvent[]>([])
-const sseListRef = ref<HTMLElement | null>(null)
-let sseHandle: TeamPoolSSEHandle | null = null
-
-const sseStatusBadgeColor = computed(() => {
-  if (sseState.value === 'connected') return 'success'
-  if (sseState.value === 'connecting') return 'warning'
-  if (sseState.value === 'error') return 'error'
-  return 'neutral'
-})
-
-const sseStatusText = computed(() => {
-  switch (sseState.value) {
-    case 'connected':
-      return '监听中'
-    case 'connecting':
-      return '连接中...'
-    case 'error':
-      return '连接异常'
-    default:
-      return '已暂停'
-  }
-})
-
-function disconnectSse(): void {
-  if (sseHandle) {
-    const handle = sseHandle
-    sseHandle = null
-    handle.close()
-  }
-  if (sseState.value !== 'error') {
-    sseState.value = 'idle'
-  }
-}
-
-function connectSse(): void {
-  if (!props.teamId) return
-  disconnectSse()
-  sseError.value = ''
-  sseState.value = 'connecting'
-  sseHandle = teamPoolAPI.streamMonitorEvents(props.teamId, {
-    platform: ssePlatform.value,
-    onOpen: () => {
-      sseState.value = 'connected'
-    },
-    onEvent: (event) => {
-      sseEvents.value = [event, ...sseEvents.value].slice(0, 120)
-    },
-    onError: (err) => {
-      sseState.value = 'error'
-      sseError.value = err.message || '实时事件流中断'
-    },
-    onClose: () => {
-      if (sseState.value !== 'error') {
-        sseState.value = 'idle'
-      }
-      sseHandle = null
-    },
-  })
-}
-
-function handleSsePlatformChange(): void {
-  if (sseState.value === 'connected' || sseState.value === 'connecting') {
-    connectSse()
-  }
-}
-
-function extractEventSlot(ev: TeamPoolMonitorEvent): string {
-  if (ev.data && typeof ev.data === 'object') {
-    const obj = ev.data as Record<string, unknown>
-    return String(obj.vm_name || obj.slot_name || obj.selected_vm_id || obj.vm_id || '')
-  }
-  return ''
-}
-
-function extractEventModel(ev: TeamPoolMonitorEvent): string {
-  if (ev.data && typeof ev.data === 'object') {
-    const obj = ev.data as Record<string, unknown>
-    return String(obj.model || '')
-  }
-  return ''
-}
-
-function formatEventSummary(ev: TeamPoolMonitorEvent): string {
-  if (typeof ev.data === 'string') return ev.data
-  try {
-    return JSON.stringify(ev.data)
-  } catch {
-    return ev.raw
   }
 }
 
@@ -1502,12 +870,8 @@ watch(autoRefresh, (enabled) => {
 watch(
   () => props.teamId,
   () => {
-    disconnectSse()
     overview.value = null
     logs.value = []
-    stickyBindings.value = []
-    explainResult.value = null
-    sseEvents.value = []
     void refreshAll()
   },
   { immediate: true },
@@ -1523,7 +887,6 @@ onMounted(() => {
 onUnmounted(() => {
   isUnmounted = true
   stopAutoRefreshTimer()
-  disconnectSse()
   if (typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', handleVisibilityChange)
   }
