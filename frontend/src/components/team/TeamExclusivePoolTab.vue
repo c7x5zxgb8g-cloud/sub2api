@@ -2711,6 +2711,8 @@ function resetWizardTransientState(): void {
   wizardError.value = ''
   wizardSuccess.value = ''
   oauthUrl.value = ''
+  oauthSessionId.value = ''
+  oauthFlavor.value = ''
   oauthCallbackInput.value = ''
   credentialInput.value = ''
   credentialNote.value = ''
@@ -3030,6 +3032,8 @@ function switchAuthMode(next: AuthMode): void {
 const generatingOAuth = ref(false)
 const exchangingOAuth = ref(false)
 const oauthUrl = ref('')
+const oauthSessionId = ref('')
+const oauthFlavor = ref('')
 const oauthCallbackInput = ref('')
 
 async function handleGenerateOAuthURL(): Promise<void> {
@@ -3039,8 +3043,11 @@ async function handleGenerateOAuthURL(): Promise<void> {
   wizardError.value = ''
   wizardSuccess.value = ''
   try {
-    const res = await teamPoolAPI.generateOAuthURL(props.teamId, vmId)
+    const flavor = activeSlotPlatform.value === 'openai' ? 'codex' : undefined
+    const res = await teamPoolAPI.generateOAuthURL(props.teamId, vmId, flavor)
     oauthUrl.value = res?.url || res?.auth_url || res?.authorize_url || ''
+    oauthSessionId.value = res?.session_id || ''
+    oauthFlavor.value = res?.flavor || flavor || ''
     if (!oauthUrl.value) {
       wizardError.value = '接口未返回有效的授权链接'
     }
@@ -3059,7 +3066,12 @@ async function handleExchangeOAuthCode(): Promise<void> {
   wizardError.value = ''
   wizardSuccess.value = ''
   try {
-    const res = await teamPoolAPI.exchangeOAuthCode(props.teamId, vmId, code)
+    const fallbackFlavor = activeSlotPlatform.value === 'openai' ? 'codex' : undefined
+    const res = await teamPoolAPI.exchangeOAuthCode(props.teamId, vmId, code, {
+      session_id: oauthSessionId.value || undefined,
+      flavor: oauthFlavor.value || fallbackFlavor,
+    })
+    oauthSessionId.value = ''
     wizardSuccess.value = res?.message || '授权码校验成功，正在进入上线初始化'
     appStore.showSuccess('授权成功')
     emit('pool-updated')

@@ -248,6 +248,8 @@ export interface TeamPoolOAuthURLResult {
   url?: string
   auth_url?: string
   authorize_url?: string
+  session_id?: string
+  proxy_hint?: string
   state?: string
   flavor?: string
   expires_at?: string
@@ -1372,10 +1374,14 @@ export async function exchangeOAuthCode(
   teamId: number,
   vmId: string,
   code: string,
+  options?: { session_id?: string; flavor?: string },
 ): Promise<TeamPoolOAuthExchangeResult> {
+  const payload: Record<string, string> = { code }
+  if (options?.session_id) payload.session_id = options.session_id
+  if (options?.flavor) payload.flavor = options.flavor
   const { data } = await apiClient.post<TeamPoolOAuthExchangeResult>(
     `/teams/${teamId}/slots/${encodeURIComponent(vmId)}/oauth/exchange-code`,
-    { code },
+    payload,
     cfg(),
   )
   return data
