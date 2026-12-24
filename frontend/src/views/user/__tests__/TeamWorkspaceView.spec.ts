@@ -9,23 +9,49 @@ const mocks = vi.hoisted(() => ({
   claimKey: vi.fn(), showWarning: vi.fn(), setActiveTeamId: vi.fn(),
   depositToTeam: vi.fn(), depositPreview: vi.fn(), showError: vi.fn(), showSuccess: vi.fn(),
   refreshUser: vi.fn(), role: 'member',
+  availableGroups: [] as Array<Record<string, unknown>>,
+  teamKeys: [] as Array<Record<string, unknown>>,
+  listTeamAPIKeys: vi.fn(),
+  createTeamAPIKey: vi.fn(),
+  updateTeamAPIKey: vi.fn(),
+  listMembers: vi.fn(),
+  needsKeyVerification: true,
+  cachedPublicSettings: { api_key_multi_group_enabled: true } as Record<string, unknown>,
 }))
 vi.mock('@/api/teams', () => ({
   teamsAPI: {
-    getTeamDetail: async (id: number) => ({ id, name: 'Team', status: 'active', my_role: mocks.role }),
+    getTeamDetail: async (id: number) => ({
+      id,
+      name: 'Team',
+      status: 'active',
+      my_role: mocks.role,
+      my_status: 'active',
+      allow_member_key_creation: true,
+    }),
     listWalletLedger: async () => ({ items: [], total: 0 }),
+    listTeamAPIKeys: (...args: unknown[]) => mocks.listTeamAPIKeys(...args),
+    createTeamAPIKey: (...args: unknown[]) => mocks.createTeamAPIKey(...args),
+    updateTeamAPIKey: (...args: unknown[]) => mocks.updateTeamAPIKey(...args),
+    listMembers: (...args: unknown[]) => mocks.listMembers(...args),
     depositToTeam: mocks.depositToTeam,
     depositPreview: mocks.depositPreview,
     claimKey: mocks.claimKey,
   },
 }))
-vi.mock('@/api/groups', () => ({ userGroupsAPI: { getAvailable: async () => [] } }))
+vi.mock('@/api/groups', () => ({
+  userGroupsAPI: {
+    getAvailable: async () => mocks.availableGroups,
+  },
+}))
 vi.mock('@/api/teamKeyVerification', () => ({
   teamKeyVerificationAPI: { getVerificationFactors: async () => null },
-  needsKeyVerification: () => true,
+  needsKeyVerification: () => mocks.needsKeyVerification,
 }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({
-  showWarning: mocks.showWarning, showError: mocks.showError, showSuccess: mocks.showSuccess,
+  showWarning: mocks.showWarning,
+  showError: mocks.showError,
+  showSuccess: mocks.showSuccess,
+  cachedPublicSettings: mocks.cachedPublicSettings,
 }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 17 }, refreshUser: mocks.refreshUser }) }))
 vi.mock('@/stores/teams', () => ({
@@ -45,9 +71,15 @@ beforeEach(() => {
   clearViewCache()
   vi.clearAllMocks()
   mocks.role = 'member'
+  mocks.availableGroups = []
+  mocks.teamKeys = []
+  mocks.needsKeyVerification = true
+  mocks.cachedPublicSettings = { api_key_multi_group_enabled: true }
+  mocks.listTeamAPIKeys.mockImplementation(async () => ({ items: mocks.teamKeys, total: mocks.teamKeys.length }))
+  mocks.listMembers.mockResolvedValue([])
 })
 
-async function mountWorkspace(tab: 'requests' | 'billing') {
+async function mountWorkspace(tab: 'requests' | 'billing' | 'keys') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -63,6 +95,18 @@ async function mountWorkspace(tab: 'requests' | 'billing') {
         TeamWorkspaceView: false,
         ...(tab === 'billing' ? {
           TeamDepositCheck: false,
+          UInput: false,
+          UButton: false,
+          UFormField: { template: '<div><slot /></div>' },
+          BaseDialog: { props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' },
+        } : {}),
+        ...(tab === 'keys' ? {
+          DataTable: {
+            props: ['data'],
+            template: '<div><div v-for="row in data" :key="row.id" :data-testid="`key-row-${row.id}`"><slot name="cell-group" :row="row" /><slot name="cell-actions" :row="row" /></div></div>',
+          },
+          GroupBadge: { props: ['name'], template: '<span class="group-badge">{{ name }}</span>' },
+          UBadge: { props: ['title'], template: '<span :title="title"><slot /></span>' },
           UInput: false,
           UButton: false,
           UFormField: { template: '<div><slot /></div>' },
@@ -183,5 +227,122 @@ describe('one-time team key receipt', () => {
     expect(unloadPrevented()).toBe(false)
     await router.push('/teams/8?tab=requests')
     expect(router.currentRoute.value.path).toBe('/teams/8')
+  })
+})
+
+describe('team api key multi-group binding', () => {
+  const sampleGroups = [
+    { id: 2, name: 'Public Claude', platform: 'anthropic', subscription_type: 'standard', rate_multiplier: 0.5, status: 'active', is_exclusive: false },
+    { id: 14, name: 'Team Exclusive Claude', platform: 'anthropic', subscription_type: 'standard', rate_multiplier: 1.0, status: 'active', is_exclusive: true },
+    { id: 3, name: 'Public Codex', platform: 'openai', subscription_type: 'standard', rate_multiplier: 0.8, status: 'active', is_exclusive: false },
+    { id: 15, name: 'Team Exclusive Codex', platform: 'openai', subscription_type: 'standard', rate_multiplier: 1.0, status: 'active', is_exclusive: true },
+  ]
+
+  it('defaults to selecting all bindable groups with exclusive groups first and submits group_id + group_ids on create', async () => {
+    mocks.role = 'admin'
+    mocks.needsKeyVerification = false
+    mocks.availableGroups = sampleGroups
+    mocks.createTeamAPIKey.mockResolvedValueOnce({
+      id: 101,
+      name: 'Multi Pool Key',
+      key: 'tk_test_secret',
+      group_id: 14,
+      group_ids: [14, 15, 2, 3],
+      status: 'active',
+    })
+
+    const { wrapper } = await mountWorkspace('keys')
+    await wrapper.get('[data-testid="create-team-key-btn"]').trigger('click')
+    await flushPromises()
+
+    const panel = wrapper.get('[data-testid="team-key-group-select"]')
+    expect(panel.text()).toContain('已选 4 / 4')
+    expect(wrapper.get('[data-testid="team-key-group-exclusive-badge-14"]').text()).toContain('团队专属')
+    expect(wrapper.get('[data-testid="team-key-group-exclusive-badge-15"]').text()).toContain('团队专属')
+    expect(wrapper.find('[data-testid="team-key-group-exclusive-badge-2"]').exists()).toBe(false)
+
+    // Verify quick-select exclusive button and select-all button
+    await wrapper.get('[data-testid="team-key-groups-select-exclusive"]').trigger('click')
+    expect(wrapper.get('[data-testid="team-key-groups-count"]').text()).toContain('已选 2 / 4')
+    expect((wrapper.get('[data-testid="team-key-group-option-14"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.get('[data-testid="team-key-group-option-2"]').element as HTMLInputElement).checked).toBe(false)
+
+    await wrapper.get('[data-testid="team-key-groups-select-all"]').trigger('click')
+    expect(wrapper.get('[data-testid="team-key-groups-count"]').text()).toContain('已选 4 / 4')
+
+    await wrapper.get('[data-testid="team-key-name-input"]').setValue('Multi Pool Key')
+    await wrapper.get('#team-api-key-form').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.createTeamAPIKey).toHaveBeenCalledTimes(1)
+    expect(mocks.createTeamAPIKey).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({
+        name: 'Multi Pool Key',
+        group_id: 14,
+        group_ids: [14, 15, 2, 3],
+      }),
+    )
+  })
+
+  it('displays +N extra pools badge in list and hydrates/updates group_ids when editing a team key', async () => {
+    mocks.role = 'admin'
+    mocks.needsKeyVerification = false
+    mocks.availableGroups = sampleGroups
+    mocks.teamKeys = [
+      {
+        id: 202,
+        user_id: 17,
+        name: 'Existing Multi Key',
+        group_id: 14,
+        group_ids: [14, 15, 2],
+        group: sampleGroups[1],
+        quota: 0,
+        quota_used: 0,
+        concurrency_limit: 0,
+        rate_limit_5h: 0,
+        rate_limit_1d: 0,
+        rate_limit_7d: 0,
+        status: 'active',
+        ip_whitelist: [],
+      },
+    ]
+    mocks.updateTeamAPIKey.mockResolvedValueOnce({
+      ...mocks.teamKeys[0],
+      group_id: 14,
+      group_ids: [14, 15, 3],
+    })
+
+    const { wrapper } = await mountWorkspace('keys')
+    const extraBadge = wrapper.get('[data-testid="team-key-extra-groups-202"]')
+    expect(extraBadge.text()).toContain('+2 个号池')
+    expect(extraBadge.attributes('title')).toBe('Team Exclusive Claude、Team Exclusive Codex、Public Claude')
+
+    await wrapper.get('[data-testid="edit-team-key-202"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="team-key-groups-count"]').text()).toContain('已选 3 / 4')
+    expect((wrapper.get('[data-testid="team-key-group-option-14"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.get('[data-testid="team-key-group-option-15"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.get('[data-testid="team-key-group-option-2"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.get('[data-testid="team-key-group-option-3"]').element as HTMLInputElement).checked).toBe(false)
+
+    // Uncheck group 2 and check group 3
+    await wrapper.get('[data-testid="team-key-group-option-2"]').trigger('change')
+    await wrapper.get('[data-testid="team-key-group-option-3"]').trigger('change')
+    expect(wrapper.get('[data-testid="team-key-groups-count"]').text()).toContain('已选 3 / 4')
+
+    await wrapper.get('#team-api-key-form').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.updateTeamAPIKey).toHaveBeenCalledTimes(1)
+    expect(mocks.updateTeamAPIKey).toHaveBeenCalledWith(
+      7,
+      202,
+      expect.objectContaining({
+        group_id: 14,
+        group_ids: [14, 15, 3],
+      }),
+    )
   })
 })

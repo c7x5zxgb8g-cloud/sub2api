@@ -184,9 +184,10 @@ func (s *APIKeyService) BillingGroups(ctx context.Context, key *APIKey) ([]*APIK
 }
 
 type apiKeyGroupCandidate struct {
-	key          *APIKey
-	rate         float64
-	availability APIKeyGroupAvailability
+	key             *APIKey
+	rate            float64
+	isTeamExclusive bool
+	availability    APIKeyGroupAvailability
 }
 
 // ModelListingGroups checks only read entitlements. It never selects a billing
@@ -262,6 +263,15 @@ func (s *APIKeyService) SelectRequestGroup(ctx context.Context, key *APIKey, mod
 	}
 	// Capacity probes run before admission installs the request constraints.
 	ctx = WithAPIKeyGroupConstraint(ctx, key)
+	var teamExclusiveSet map[int64]bool
+	if key.TeamID != nil && *key.TeamID > 0 && s.teamExclusivePools != nil {
+		if gids, err := s.teamExclusivePools.GetGroupIDsByTeamID(ctx, *key.TeamID); err == nil && len(gids) > 0 {
+			teamExclusiveSet = make(map[int64]bool, len(gids))
+			for _, gid := range gids {
+				teamExclusiveSet[gid] = true
+			}
+		}
+	}
 	var candidates []apiKeyGroupCandidate
 	now := time.Now()
 	var lastErr error
@@ -338,7 +348,11 @@ func (s *APIKeyService) SelectRequestGroup(ctx context.Context, key *APIKey, mod
 		if math.IsNaN(rate) || math.IsInf(rate, 0) || rate < 0 {
 			continue
 		}
-		candidates = append(candidates, apiKeyGroupCandidate{key: candidate, rate: rate})
+		candidates = append(candidates, apiKeyGroupCandidate{
+			key:             candidate,
+			rate:            rate,
+			isTeamExclusive: teamExclusiveSet[id],
+		})
 	}
 	if len(candidates) == 0 {
 		if lastErr != nil {
@@ -354,7 +368,12 @@ func (s *APIKeyService) SelectRequestGroup(ctx context.Context, key *APIKey, mod
 	}
 	// Shuffle before stable sorting so exact ties share traffic.
 	rand.Shuffle(len(candidates), func(i, j int) { candidates[i], candidates[j] = candidates[j], candidates[i] })
-	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].rate < candidates[j].rate })
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].isTeamExclusive != candidates[j].isTeamExclusive {
+			return candidates[i].isTeamExclusive
+		}
+		return candidates[i].rate < candidates[j].rate
+	})
 	var best *apiKeyGroupCandidate
 	for i := range candidates {
 		candidate := &candidates[i]
@@ -374,9 +393,14 @@ func (s *APIKeyService) SelectRequestGroup(ctx context.Context, key *APIKey, mod
 		if best == nil || apiKeyGroupLess(*candidate, *best) {
 			best = candidate
 		}
-		// Every remaining group costs more and cannot beat an idle group.
-		if best != nil && !best.availability.Busy && i+1 < len(candidates) && candidates[i+1].rate > best.rate {
-			break
+		// Do not short-circuit across exclusive -> public boundaries or before
+		// checking equal-priority, equal-rate candidates for lower load.
+		if best != nil && !best.availability.Busy && i+1 < len(candidates) {
+			next := candidates[i+1]
+			if (best.isTeamExclusive && !next.isTeamExclusive) ||
+				(best.isTeamExclusive == next.isTeamExclusive && next.rate > best.rate) {
+				break
+			}
 		}
 	}
 	if best == nil {
@@ -391,6 +415,9 @@ func (s *APIKeyService) SelectRequestGroup(ctx context.Context, key *APIKey, mod
 func apiKeyGroupLess(a, b apiKeyGroupCandidate) bool {
 	if a.availability.Busy != b.availability.Busy {
 		return !a.availability.Busy
+	}
+	if a.isTeamExclusive != b.isTeamExclusive {
+		return a.isTeamExclusive
 	}
 	if a.rate != b.rate {
 		return a.rate < b.rate

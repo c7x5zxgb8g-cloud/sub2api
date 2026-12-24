@@ -487,13 +487,26 @@
               </template>
 
               <template #cell-group="{ row }">
-                <GroupBadge
-                  v-if="row.group"
-                  :name="row.group.name"
-                  :platform="row.group.platform"
-                  :subscription-type="row.group.subscription_type"
-                  :rate-multiplier="row.group.rate_multiplier"
-                />
+                <div v-if="primaryGroupForKey(row) || (row.group_ids?.length ?? 0) > 0" class="flex flex-wrap items-center gap-1.5">
+                  <GroupBadge
+                    v-if="primaryGroupForKey(row)"
+                    :name="primaryGroupForKey(row)!.name"
+                    :platform="primaryGroupForKey(row)!.platform"
+                    :subscription-type="primaryGroupForKey(row)!.subscription_type"
+                    :rate-multiplier="primaryGroupForKey(row)!.rate_multiplier"
+                  />
+                  <span v-else class="text-xs text-muted">#{{ row.group_id || row.group_ids?.[0] }}</span>
+                  <UBadge
+                    v-if="(row.group_ids?.length ?? 0) > 1"
+                    color="primary"
+                    variant="subtle"
+                    size="xs"
+                    :title="formatKeyBoundGroupNames(row)"
+                    :data-testid="`team-key-extra-groups-${row.id}`"
+                  >
+                    +{{ row.group_ids!.length - 1 }} 个号池
+                  </UBadge>
+                </div>
                 <span v-else class="text-xs text-dimmed">—</span>
               </template>
 
@@ -1100,7 +1113,111 @@
           />
         </UFormField>
 
-        <UFormField :label="t('teams.keys.groupLabel')" required>
+        <div v-if="multiGroupEnabled" class="space-y-2" data-testid="team-key-group-select">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-medium text-highlighted">绑定可用号池 *</span>
+              <span class="text-xs tabular-nums text-muted" data-testid="team-key-groups-count">
+                已选 {{ keyForm.group_ids.length }} / {{ keyHolderGroups.length }}（最多 {{ MAX_API_KEY_GROUPS }} 个）
+              </span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <UButton
+                color="neutral"
+                variant="outline"
+                size="xs"
+                label="全选全部号池"
+                :disabled="keyHolderGroups.length === 0"
+                data-testid="team-key-groups-select-all"
+                @click="selectAllKeyGroups"
+              />
+              <UButton
+                v-if="keyHolderExclusiveGroups.length > 0"
+                color="primary"
+                variant="outline"
+                size="xs"
+                label="仅选专属号池"
+                data-testid="team-key-groups-select-exclusive"
+                @click="selectExclusiveKeyGroups"
+              />
+              <UButton
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                label="清空"
+                :disabled="keyForm.group_ids.length === 0"
+                data-testid="team-key-groups-clear"
+                @click="clearKeyGroups"
+              />
+            </div>
+          </div>
+
+          <UInput
+            v-if="keyHolderGroups.length > 6"
+            v-model.trim="keyGroupSearch"
+            type="search"
+            class="w-full text-xs"
+            placeholder="搜索号池名称或平台..."
+            data-testid="team-key-groups-search"
+          />
+
+          <div
+            v-if="keyHolderGroups.length === 0"
+            class="rounded-xl border border-dashed border-default bg-muted/20 p-4 text-center text-xs text-muted"
+          >
+            暂无可绑定的可用号池
+          </div>
+          <div
+            v-else-if="filteredKeyHolderGroups.length === 0"
+            class="rounded-xl border border-dashed border-default bg-muted/20 p-4 text-center text-xs text-muted"
+          >
+            未找到匹配的号池
+          </div>
+          <div
+            v-else
+            class="max-h-56 divide-y divide-gray-100 overflow-y-auto rounded-xl border border-default bg-white/60 dark:divide-dark-700 dark:bg-dark-800/40"
+          >
+            <label
+              v-for="group in filteredKeyHolderGroups"
+              :key="group.id"
+              class="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-xs transition-colors hover:bg-muted/40"
+              :class="{ 'bg-primary-50/40 dark:bg-primary-900/20': keyForm.group_ids.includes(group.id) }"
+            >
+              <div class="flex min-w-0 items-center gap-2">
+                <input
+                  type="checkbox"
+                  class="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                  :checked="keyForm.group_ids.includes(group.id)"
+                  :disabled="!keyForm.group_ids.includes(group.id) && keyForm.group_ids.length >= MAX_API_KEY_GROUPS"
+                  :data-testid="`team-key-group-option-${group.id}`"
+                  @change="toggleKeyFormGroup(group.id)"
+                />
+                <span class="truncate font-medium text-highlighted">{{ group.name }}</span>
+                <UBadge
+                  v-if="group.is_exclusive"
+                  color="primary"
+                  variant="subtle"
+                  size="xs"
+                  :data-testid="`team-key-group-exclusive-badge-${group.id}`"
+                >
+                  团队专属
+                </UBadge>
+              </div>
+              <span class="shrink-0 tabular-nums text-[11px] text-muted">
+                {{ group.platform }}<template v-if="group.subscription_type"> · {{ group.subscription_type }}</template> · {{ group.rate_multiplier }}x
+              </span>
+            </label>
+          </div>
+
+          <p v-if="keyForm.group_ids.length === 0 && keyHolderGroups.length > 0" class="text-xs text-error">
+            请至少选择一个号池
+          </p>
+          <p class="text-xs leading-5 text-muted">
+            可多选多个号池，一把密钥即可调用所有已选号池的模型；同模型优先使用团队专属号池，不可用时自动切换公共号池。
+          </p>
+        </div>
+
+        <UFormField v-else :label="t('teams.keys.groupLabel')" required>
           <Select
             v-model="keyForm.group_id"
             :options="teamBindableGroupOptions"
@@ -1956,14 +2073,27 @@ function handleTeamSwitch(nextId: unknown): void {
 }
 
 // ==================== Verification & Groups ====================
+const MAX_API_KEY_GROUPS = 20
+const multiGroupEnabled = computed(() => appStore.cachedPublicSettings?.api_key_multi_group_enabled !== false)
 const verificationFactors = ref<ApiKeyVerificationFactors | null>(null)
 const availableGroups = ref<Group[]>([])
 
 const requiresKeyVerification = computed(() => needsKeyVerification(verificationFactors.value))
 const hasAnyVerificationFactor = computed(() => (verificationFactors.value?.available_methods?.length ?? 0) > 0)
 
+function sortGroupsExclusiveFirst(list: Group[]): Group[] {
+  return [...list].sort((a, b) => {
+    const aExcl = a.is_exclusive === true ? 1 : 0
+    const bExcl = b.is_exclusive === true ? 1 : 0
+    if (aExcl !== bExcl) return bExcl - aExcl
+    return 0
+  })
+}
+
 const bindableGroups = computed(() =>
-  availableGroups.value.filter((g) => g.status === 'active' && g.subscription_type !== 'subscription'),
+  sortGroupsExclusiveFirst(
+    availableGroups.value.filter((g) => g.status === 'active' && g.subscription_type !== 'subscription'),
+  ),
 )
 
 const myGroups = computed(() => {
@@ -1976,12 +2106,45 @@ const keyHolderGroups = computed(() => {
   const allowed = members.value.find(m => m.user_id === id)?.allowed_group_ids
   return allowed?.length ? bindableGroups.value.filter(g => allowed.includes(g.id)) : bindableGroups.value
 })
+const keyHolderExclusiveGroups = computed(() =>
+  keyHolderGroups.value.filter((g) => g.is_exclusive === true),
+)
+const keyGroupSearch = ref('')
+const filteredKeyHolderGroups = computed(() => {
+  const term = keyGroupSearch.value.trim().toLowerCase()
+  if (!term || keyHolderGroups.value.length <= 6) return keyHolderGroups.value
+  return keyHolderGroups.value.filter((g) =>
+    `${g.name} ${g.platform || ''} ${g.subscription_type || ''} ${g.description || ''}`.toLowerCase().includes(term),
+  )
+})
 const teamBindableGroupOptions = computed<SelectOption[]>(() =>
   keyHolderGroups.value.map((g) => ({
     value: g.id,
-    label: `${g.name} (${g.platform} · ${g.rate_multiplier}x)`,
+    label: `${g.is_exclusive ? '[团队专属] ' : ''}${g.name} (${g.platform} · ${g.rate_multiplier}x)`,
   })),
 )
+
+function primaryGroupForKey(row: TeamAPIKey): Group | undefined {
+  if (row.group) return row.group
+  const primaryId = row.group_id ?? row.group_ids?.[0]
+  if (!primaryId) return undefined
+  return availableGroups.value.find((g) => g.id === primaryId)
+}
+
+function formatKeyBoundGroupNames(row: TeamAPIKey): string {
+  const ids = Array.isArray(row.group_ids) && row.group_ids.length > 0
+    ? row.group_ids
+    : row.group_id != null
+      ? [row.group_id]
+      : []
+  return ids
+    .map((id) => {
+      if (row.group && row.group.id === id) return row.group.name
+      const found = availableGroups.value.find((g) => g.id === id)
+      return found ? found.name : `#${id}`
+    })
+    .join('、')
+}
 
 const keyGroupFilterOptions = computed<SelectOption[]>(() => [
   { value: '', label: t('teams.keys.allGroups') },
@@ -1995,6 +2158,7 @@ async function loadAuxiliaryData(): Promise<void> {
   const [factorsRes, groupsRes] = await Promise.allSettled([
     keysAPI.getVerificationFactors(),
     userGroupsAPI.getAvailable(teamId.value > 0 ? teamId.value : undefined),
+    appStore.fetchPublicSettings ? appStore.fetchPublicSettings().catch(() => null) : Promise.resolve(null),
   ])
   if (seq !== auxReqSeq) return
   if (factorsRes.status === 'fulfilled') {
@@ -2470,6 +2634,7 @@ const createKeyVerificationRef = ref<FactorRef>(null)
 const keyForm = reactive<{
   name: string
   group_id: number | null
+  group_ids: number[]
   quota: string | number
   concurrency_limit: string | number
   rate_limit_5h: string | number
@@ -2481,6 +2646,7 @@ const keyForm = reactive<{
 }>({
   name: '',
   group_id: null as number | null,
+  group_ids: [],
   quota: '0',
   concurrency_limit: '0',
   rate_limit_5h: '0',
@@ -2491,11 +2657,64 @@ const keyForm = reactive<{
   ip_whitelist: '',
 })
 
+function normalizeSelectedGroupIds(ids: ReadonlyArray<number | null | undefined>): number[] {
+  const seen = new Set<number>()
+  const out: number[] = []
+  for (const raw of ids) {
+    const id = Number(raw)
+    if (!Number.isInteger(id) || id <= 0 || seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+    if (out.length >= MAX_API_KEY_GROUPS) break
+  }
+  return out
+}
+
+function setKeyFormGroupIds(ids: ReadonlyArray<number | null | undefined>): void {
+  const normalized = normalizeSelectedGroupIds(ids)
+  keyForm.group_ids = normalized
+  keyForm.group_id = normalized[0] ?? null
+}
+
+function toggleKeyFormGroup(groupId: number): void {
+  if (keyForm.group_ids.includes(groupId)) {
+    setKeyFormGroupIds(keyForm.group_ids.filter((id) => id !== groupId))
+    return
+  }
+  if (keyForm.group_ids.length >= MAX_API_KEY_GROUPS) {
+    appStore.showWarning(`最多只能绑定 ${MAX_API_KEY_GROUPS} 个号池`)
+    return
+  }
+  const nextSet = new Set([...keyForm.group_ids, groupId])
+  const ordered = keyHolderGroups.value.map((g) => g.id).filter((id) => nextSet.has(id))
+  for (const id of nextSet) {
+    if (!ordered.includes(id)) ordered.push(id)
+  }
+  setKeyFormGroupIds(ordered)
+}
+
+function selectAllKeyGroups(): void {
+  setKeyFormGroupIds(keyHolderGroups.value.map((g) => g.id))
+}
+
+function selectExclusiveKeyGroups(): void {
+  setKeyFormGroupIds(keyHolderExclusiveGroups.value.map((g) => g.id))
+}
+
+function clearKeyGroups(): void {
+  setKeyFormGroupIds([])
+}
+
 function openCreateKeyModal(): void {
   if (!canCreateTeamKey.value) return
   editingKey.value = null
+  keyGroupSearch.value = ''
   keyForm.name = ''
-  keyForm.group_id = myGroups.value[0]?.id ?? null
+  if (multiGroupEnabled.value) {
+    setKeyFormGroupIds(myGroups.value.map((g) => g.id))
+  } else {
+    setKeyFormGroupIds(myGroups.value[0] ? [myGroups.value[0].id] : [])
+  }
   keyForm.quota = '0'
   keyForm.concurrency_limit = '0'
   keyForm.rate_limit_5h = '0'
@@ -2511,8 +2730,15 @@ function openEditKeyModal(row: TeamAPIKey): void {
   if (!canCreateTeamKey.value) return
   confirmClearIPs.value = false
   editingKey.value = row
+  keyGroupSearch.value = ''
   keyForm.name = row.name
-  keyForm.group_id = row.group_id
+  const existingIds =
+    Array.isArray(row.group_ids) && row.group_ids.length > 0
+      ? row.group_ids
+      : row.group_id != null && row.group_id > 0
+        ? [row.group_id]
+        : []
+  setKeyFormGroupIds(multiGroupEnabled.value ? existingIds : existingIds.slice(0, 1))
   keyForm.quota = String(row.quota ?? 0)
   keyForm.concurrency_limit = String(row.concurrency_limit ?? 0)
   keyForm.rate_limit_5h = String(row.rate_limit_5h ?? 0)
@@ -2580,6 +2806,17 @@ async function handleSaveTeamKey(): Promise<void> {
   const name = keyForm.name.trim()
   if (!name) return
 
+  const selectedGroupIds = normalizeSelectedGroupIds(
+    multiGroupEnabled.value ? keyForm.group_ids : [keyForm.group_id],
+  )
+  if (selectedGroupIds.length === 0) {
+    appStore.showError('请至少选择一个可用号池')
+    return
+  }
+  const primaryGroupId = selectedGroupIds[0]
+  keyForm.group_id = primaryGroupId
+  keyForm.group_ids = selectedGroupIds
+
   let verification: ApiKeyVerificationPayload | undefined
   if (!editingKey.value && requiresKeyVerification.value) {
     const built = createKeyVerificationRef.value?.buildVerification()
@@ -2598,7 +2835,8 @@ async function handleSaveTeamKey(): Promise<void> {
     if (targetEditKey) {
       const payload: UpdateApiKeyRequest & {verification?:ApiKeyVerificationPayload} = {
         name,
-        group_id: keyForm.group_id,
+        group_id: primaryGroupId,
+        group_ids: selectedGroupIds,
         quota: parseNonNegNum(keyForm.quota),
         concurrency_limit: Math.floor(parseNonNegNum(keyForm.concurrency_limit)),
         rate_limit_5h: parseNonNegNum(keyForm.rate_limit_5h),
@@ -2612,8 +2850,21 @@ async function handleSaveTeamKey(): Promise<void> {
       ) {
         payload.status = keyForm.status
       }
+      const existingGroupIds = normalizeSelectedGroupIds(
+        Array.isArray(targetEditKey.group_ids) && targetEditKey.group_ids.length > 0
+          ? targetEditKey.group_ids
+          : [targetEditKey.group_id],
+      )
+      const groupsChanged =
+        selectedGroupIds.length !== existingGroupIds.length ||
+        selectedGroupIds.some((id, idx) => id !== existingGroupIds[idx])
+
       const changes = keyChanges(targetEditKey, payload)
       if (changes.ip_whitelist?.length === 0 && !confirmClearIPs.value) return
+      if (groupsChanged || Object.keys(changes).length > 0) {
+        changes.group_id = primaryGroupId
+        changes.group_ids = selectedGroupIds
+      }
       if (!Object.keys(changes).length) {
         keyModalOpen.value = false
         return
@@ -2624,7 +2875,8 @@ async function handleSaveTeamKey(): Promise<void> {
       const expiresDays = Number.parseInt(String(keyForm.expires_in_days ?? '').trim(), 10)
       const created = await teamsAPI.createTeamAPIKey(targetTeamId, {
         name,
-        group_id: keyForm.group_id,
+        group_id: primaryGroupId,
+        group_ids: selectedGroupIds,
         quota: parseNonNegNum(keyForm.quota),
         concurrency_limit: Math.floor(parseNonNegNum(keyForm.concurrency_limit)),
         rate_limit_5h: parseNonNegNum(keyForm.rate_limit_5h),
