@@ -144,13 +144,26 @@ func QuotaPlatform(ctx context.Context, apiKey *APIKey) string {
 	return platform
 }
 
+func (p *postUsageBillingParams) quotaCost() float64 {
+	if p == nil || p.Cost == nil {
+		return 0
+	}
+	if p.Cost.ActualCost > 0 {
+		return p.Cost.ActualCost
+	}
+	if p.APIKey != nil && p.APIKey.IsTeamSelfOwnedFreeGroup(p.APIKey.Group) && p.Cost.TotalCost > 0 {
+		return p.Cost.TotalCost
+	}
+	return 0
+}
+
 func (p *postUsageBillingParams) shouldDeductAPIKeyQuota() bool {
 	// Managed keys retain cumulative spend when an app later sets a cap.
-	return p.Cost.ActualCost > 0 && (p.APIKey.Quota > 0 || strings.HasPrefix(p.APIKey.Key, "app:")) && p.APIKeyService != nil
+	return p.quotaCost() > 0 && (p.APIKey.Quota > 0 || strings.HasPrefix(p.APIKey.Key, "app:")) && p.APIKeyService != nil
 }
 
 func (p *postUsageBillingParams) shouldUpdateRateLimits() bool {
-	return p.Cost.ActualCost > 0 && p.APIKey.HasRateLimits() && p.APIKeyService != nil
+	return p.quotaCost() > 0 && p.APIKey.HasRateLimits() && p.APIKeyService != nil
 }
 
 func (p *postUsageBillingParams) shouldUpdateAccountQuota() bool {
@@ -167,8 +180,8 @@ func postUsageBilling(ctx context.Context, p *postUsageBillingParams, deps *bill
 	cost := p.Cost
 
 	if p.APIKey != nil && p.APIKey.TeamID != nil {
-		if p.APIKey.HasRateLimits() && deps.billingCacheService != nil {
-			deps.billingCacheService.QueueUpdateAPIKeyRateLimitUsage(p.APIKey.ID, p.Cost.ActualCost)
+		if p.APIKey.HasRateLimits() && deps.billingCacheService != nil && p.quotaCost() > 0 {
+			deps.billingCacheService.QueueUpdateAPIKeyRateLimitUsage(p.APIKey.ID, p.quotaCost())
 		}
 		if deps.deferredService != nil && p.Account != nil {
 			deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
@@ -367,12 +380,16 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 	} else if p.Cost.ActualCost > 0 {
 		cmd.BalanceCost = p.Cost.ActualCost
 	}
+	cmd.TotalCost = p.Cost.TotalCost
+	if p.APIKey.TeamID != nil && p.APIKey.IsTeamSelfOwnedFreeGroup(p.APIKey.Group) && p.Cost.ActualCost == 0 && p.Cost.TotalCost > 0 {
+		cmd.TeamQuotaCost = p.Cost.TotalCost
+	}
 
 	if p.shouldDeductAPIKeyQuota() {
-		cmd.APIKeyQuotaCost = p.Cost.ActualCost
+		cmd.APIKeyQuotaCost = p.quotaCost()
 	}
 	if p.shouldUpdateRateLimits() {
-		cmd.APIKeyRateLimitCost = p.Cost.ActualCost
+		cmd.APIKeyRateLimitCost = p.quotaCost()
 	}
 	if p.shouldUpdateAccountQuota() {
 		cmd.AccountQuotaCost = p.Cost.TotalCost * p.AccountRateMultiplier
@@ -500,8 +517,8 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 	}
 
 	if p.APIKey != nil && p.APIKey.TeamID != nil {
-		if p.APIKey.HasRateLimits() && deps.billingCacheService != nil {
-			deps.billingCacheService.QueueUpdateAPIKeyRateLimitUsage(p.APIKey.ID, p.Cost.ActualCost)
+		if p.APIKey.HasRateLimits() && deps.billingCacheService != nil && p.quotaCost() > 0 {
+			deps.billingCacheService.QueueUpdateAPIKeyRateLimitUsage(p.APIKey.ID, p.quotaCost())
 		}
 		if deps.deferredService != nil && p.Account != nil {
 			deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)

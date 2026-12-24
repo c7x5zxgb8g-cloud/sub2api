@@ -1103,6 +1103,9 @@
     >
       <form id="team-api-key-form" class="space-y-4" @submit.prevent="handleSaveTeamKey">
         <p class="rounded-lg bg-gray-50 px-3 py-2 text-sm dark:bg-gray-800">{{ t('teams.keys.teamScope', { team: team?.name }) }}</p>
+        <p class="rounded-lg bg-primary-50/60 px-3 py-2 text-xs leading-5 text-primary-800 dark:bg-primary-900/20 dark:text-primary-200">
+          调用本团队免扣费专属号池（0x）不扣除团队钱包余额（仍计入成员/密钥内部额度）；调用公共号池时从团队钱包扣费。
+        </p>
         <UFormField :label="t('teams.keys.nameLabel')" required>
           <UInput
             v-model.trim="keyForm.name"
@@ -1204,7 +1207,7 @@
                 </UBadge>
               </div>
               <span class="shrink-0 tabular-nums text-[11px] text-muted">
-                {{ group.platform }}<template v-if="group.subscription_type"> · {{ group.subscription_type }}</template> · {{ group.rate_multiplier }}x
+                {{ group.platform }}<template v-if="group.subscription_type"> · {{ group.subscription_type }}</template> · {{ formatGroupRateLabel(group) }}
               </span>
             </label>
           </div>
@@ -2117,10 +2120,14 @@ const filteredKeyHolderGroups = computed(() => {
     `${g.name} ${g.platform || ''} ${g.subscription_type || ''} ${g.description || ''}`.toLowerCase().includes(term),
   )
 })
+function formatGroupRateLabel(g: Group): string {
+  return g.is_exclusive && g.rate_multiplier === 0 ? '免扣费 (0x)' : `${g.rate_multiplier}x`
+}
+
 const teamBindableGroupOptions = computed<SelectOption[]>(() =>
   keyHolderGroups.value.map((g) => ({
     value: g.id,
-    label: `${g.is_exclusive ? '[团队专属] ' : ''}${g.name} (${g.platform} · ${g.rate_multiplier}x)`,
+    label: `${g.is_exclusive ? '[团队专属] ' : ''}${g.name} (${g.platform} · ${formatGroupRateLabel(g)})`,
   })),
 )
 

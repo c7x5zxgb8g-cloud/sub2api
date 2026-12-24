@@ -46,6 +46,12 @@ type UsageBillingCommand struct {
 	APIKeyQuotaCost     float64
 	APIKeyRateLimitCost float64
 	AccountQuotaCost    float64
+	// TeamQuotaCost tracks internal team member quota delta when different from BalanceCost
+	// (e.g., team self-owned 0x exclusive pools track reference TotalCost). Zero falls back to BalanceCost.
+	TeamQuotaCost float64 `json:"team_quota_cost,omitempty"`
+	// TotalCost stores pre-multiplier reference cost for team_usage_daily.total_cost.
+	// Zero falls back to BalanceCost.
+	TotalCost float64 `json:"total_cost,omitempty"`
 	// QuotedActualCost preserves the original quote before the existing eight-place
 	// monetary rounding. It does not replace TotalCost or account-cost accounting.
 	QuotedActualCost *float64
@@ -104,6 +110,8 @@ func (c *UsageBillingCommand) quantizeMonetaryFields() {
 	c.APIKeyRateLimitCost = QuantizeUsageBillingAmount(c.APIKeyRateLimitCost)
 	c.AccountQuotaCost = QuantizeUsageBillingAmount(c.AccountQuotaCost)
 	c.PlatformQuotaCost = QuantizeUsageBillingAmount(c.PlatformQuotaCost)
+	c.TeamQuotaCost = QuantizeUsageBillingAmount(c.TeamQuotaCost)
+	c.TotalCost = QuantizeUsageBillingAmount(c.TotalCost)
 }
 
 // QuantizeUsageBillingAmount 把金额舍入到 UsageBillingMonetaryScale 位小数，
@@ -155,6 +163,9 @@ func buildUsageBillingFingerprint(c *UsageBillingCommand) string {
 	}
 	if c.TeamID != nil {
 		raw += fmt.Sprintf("|team:%d", *c.TeamID)
+	}
+	if c.TeamQuotaCost > 0 {
+		raw += fmt.Sprintf("|tq:%0.10f", c.TeamQuotaCost)
 	}
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])

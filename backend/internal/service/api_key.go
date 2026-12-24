@@ -28,8 +28,9 @@ func IsWindowExpired(windowStart *time.Time, duration time.Duration) bool {
 }
 
 type APIKey struct {
-	FundingLeaseID string `json:"-"` // Request-local asynchronous settlement handoff.
-	TeamID         *int64
+	FundingLeaseID        string  `json:"-"` // Request-local asynchronous settlement handoff.
+	TeamExclusiveGroupIDs []int64 `json:"-"` // Team's own exclusive pool group IDs populated on credential lookup.
+	TeamID                *int64
 	Team           *Team
 	TeamMember     *TeamMember
 	// Request-local agent terms; excluded from shared auth caches and public DTOs.
@@ -115,6 +116,25 @@ func (k *APIKey) IsQuotaExhausted() bool {
 		return false // unlimited
 	}
 	return k.QuotaUsed >= k.Quota
+}
+
+// IsTeamExclusiveGroup reports whether groupID belongs to this team key's own exclusive pool.
+func (k *APIKey) IsTeamExclusiveGroup(groupID int64) bool {
+	if k == nil || k.TeamID == nil || *k.TeamID <= 0 || groupID <= 0 {
+		return false
+	}
+	for _, id := range k.TeamExclusiveGroupIDs {
+		if id == groupID {
+			return true
+		}
+	}
+	return false
+}
+
+// IsTeamSelfOwnedFreeGroup reports whether group is this team key's own exclusive pool
+// configured at 0x rate (wallet-free; internal member/key quotas still track reference total cost).
+func (k *APIKey) IsTeamSelfOwnedFreeGroup(group *Group) bool {
+	return k != nil && group != nil && k.IsTeamExclusiveGroup(group.ID) && group.RateMultiplier == 0
 }
 
 // GetQuotaRemaining returns remaining quota (-1 for unlimited)

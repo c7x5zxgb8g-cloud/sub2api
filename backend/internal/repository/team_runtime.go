@@ -124,10 +124,11 @@ func (r *teamRepository) BeginRequest(ctx context.Context, id, user, key int64, 
 	if err != nil {
 		return err
 	}
-	if balance <= 0 {
+	skipBalance := service.IsTeamSkipBalanceCheck(ctx)
+	if !skipBalance && balance <= 0 {
 		return service.ErrTeamInsufficientBalance
 	}
-	if limit > 0 && used >= limit || dailyLimit > 0 && daily >= dailyLimit || monthlyLimit > 0 && monthly >= monthlyLimit {
+	if limit > 0 && used >= limit || (!skipBalance && (dailyLimit > 0 && daily >= dailyLimit || monthlyLimit > 0 && monthly >= monthlyLimit)) {
 		return service.ErrAPIKeyQuotaExhausted
 	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO team_request_leases(id,team_id,user_id,api_key_id) VALUES($1,$2,$3,$4)", lease, id, user, key)
@@ -154,6 +155,14 @@ func applyTeamBilling(ctx context.Context, tx *sql.Tx, c *service.UsageBillingCo
 		return service.ErrUsageBillingRequestConflict
 	}
 	amount := c.BalanceCost
+	quotaAmount := amount
+	if c.TeamQuotaCost > 0 {
+		quotaAmount = c.TeamQuotaCost
+	}
+	dailyTotalCost := c.TotalCost
+	if dailyTotalCost == 0 {
+		dailyTotalCost = amount
+	}
 	var balance float64
 	err := tx.QueryRowContext(ctx, `UPDATE teams SET balance=balance-$2,
  daily_usage_usd=(CASE WHEN daily_window_start>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' THEN daily_usage_usd ELSE 0 END)+$2,
@@ -165,7 +174,7 @@ func applyTeamBilling(ctx context.Context, tx *sql.Tx, c *service.UsageBillingCo
 	}
 	result.NewBalance = &balance
 	result.BalanceOverdrafted = balance < 0
-	_, err = tx.ExecContext(ctx, "UPDATE team_members SET quota_used=team_quota_used(quota_period,quota_month_start,quota_used)+$3,quota_month_start=team_current_month(),updated_at=now() WHERE team_id=$1 AND user_id=$2 AND deleted_at IS NULL", team, c.UserID, amount)
+	_, err = tx.ExecContext(ctx, "UPDATE team_members SET quota_used=team_quota_used(quota_period,quota_month_start,quota_used)+$3,quota_month_start=team_current_month(),updated_at=now() WHERE team_id=$1 AND user_id=$2 AND deleted_at IS NULL", team, c.UserID, quotaAmount)
 	if err != nil {
 		return err
 	}
@@ -173,8 +182,8 @@ func applyTeamBilling(ctx context.Context, tx *sql.Tx, c *service.UsageBillingCo
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO team_usage_daily(team_id,user_id,bucket_date,requests,input_tokens,output_tokens,cache_tokens,total_cost,actual_cost) VALUES($1,$2,$3,1,$4,$5,$6,$7,$7)
- ON CONFLICT(team_id,user_id,bucket_date) DO UPDATE SET requests=team_usage_daily.requests+1,input_tokens=team_usage_daily.input_tokens+excluded.input_tokens,output_tokens=team_usage_daily.output_tokens+excluded.output_tokens,cache_tokens=team_usage_daily.cache_tokens+excluded.cache_tokens,total_cost=team_usage_daily.total_cost+excluded.total_cost,actual_cost=team_usage_daily.actual_cost+excluded.actual_cost,updated_at=now()`, team, c.UserID, at.UTC().Format("2006-01-02"), c.InputTokens, c.OutputTokens, c.CacheCreationTokens+c.CacheReadTokens, amount)
+	_, err = tx.ExecContext(ctx, `INSERT INTO team_usage_daily(team_id,user_id,bucket_date,requests,input_tokens,output_tokens,cache_tokens,total_cost,actual_cost) VALUES($1,$2,$3,1,$4,$5,$6,$7,$8)
+ ON CONFLICT(team_id,user_id,bucket_date) DO UPDATE SET requests=team_usage_daily.requests+1,input_tokens=team_usage_daily.input_tokens+excluded.input_tokens,output_tokens=team_usage_daily.output_tokens+excluded.output_tokens,cache_tokens=team_usage_daily.cache_tokens+excluded.cache_tokens,total_cost=team_usage_daily.total_cost+excluded.total_cost,actual_cost=team_usage_daily.actual_cost+excluded.actual_cost,updated_at=now()`, team, c.UserID, at.UTC().Format("2006-01-02"), c.InputTokens, c.OutputTokens, c.CacheCreationTokens+c.CacheReadTokens, dailyTotalCost, amount)
 	return err
 }
 

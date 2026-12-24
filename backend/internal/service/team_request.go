@@ -14,6 +14,25 @@ import (
 )
 
 type teamRequestContextKey struct{}
+type teamSkipBalanceCheckContextKey struct{}
+
+// WithTeamSkipBalanceCheck marks ctx so team request admission skips wallet balance
+// and wallet spend-cap checks (used for a team's own 0x exclusive pools).
+func WithTeamSkipBalanceCheck(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, teamSkipBalanceCheckContextKey{}, true)
+}
+
+// IsTeamSkipBalanceCheck reports whether wallet balance checks should be bypassed on team admission.
+func IsTeamSkipBalanceCheck(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(teamSkipBalanceCheckContextKey{}).(bool)
+	return v
+}
 
 // PersonalLeaseOrigin correlates unfinished admissions with Ops request logs.
 // Never store a credential or use a trace ID as evidence of a debit.
@@ -78,7 +97,11 @@ func (s *APIKeyService) BeginTeamRequest(ctx context.Context, k *APIKey) (contex
 		lease.userID = k.UserID
 		return context.WithValue(ctx, teamRequestContextKey{}, lease), lease.releaseOwner, nil
 	}
-	if err := r.BeginRequest(ctx, *k.TeamID, k.UserID, k.ID, lease.id); err != nil {
+	reqCtx := ctx
+	if k.IsTeamSelfOwnedFreeGroup(k.Group) {
+		reqCtx = WithTeamSkipBalanceCheck(reqCtx)
+	}
+	if err := r.BeginRequest(reqCtx, *k.TeamID, k.UserID, k.ID, lease.id); err != nil {
 		return ctx, func() {}, err
 	}
 	return context.WithValue(ctx, teamRequestContextKey{}, lease), lease.release, nil

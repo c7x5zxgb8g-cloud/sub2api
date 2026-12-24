@@ -790,12 +790,13 @@ func (s *BillingCacheService) CheckBillingEligibility(ctx context.Context, user 
 
 	// 判断计费模式
 	isSubscriptionMode := group != nil && group.IsSubscriptionType() && subscription != nil
+	isTeamSelfOwnedFree := apiKey != nil && apiKey.IsTeamSelfOwnedFreeGroup(group)
 
 	if isSubscriptionMode {
 		if err := s.checkSubscriptionEligibility(ctx, user.ID, group, subscription); err != nil {
 			return err
 		}
-	} else {
+	} else if !isTeamSelfOwnedFree {
 		if err := s.checkBalanceEligibility(ctx, user, apiKey); err != nil {
 			return err
 		}

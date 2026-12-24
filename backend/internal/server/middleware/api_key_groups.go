@@ -225,7 +225,7 @@ func selectAPIKeyRequestGroup(c *gin.Context, keys *service.APIKeyService, subsc
 		}
 		// Report balance only after this group passes every request policy.
 		// A forbidden model/client must not become a misleading top-up prompt.
-		if checkBilling && !group.IsSubscriptionType() && needsRecovery && !canRecoverBalance {
+		if checkBilling && !group.IsSubscriptionType() && !candidate.IsTeamSelfOwnedFreeGroup(group) && needsRecovery && !canRecoverBalance {
 			balanceDenied = true
 			return false
 		}

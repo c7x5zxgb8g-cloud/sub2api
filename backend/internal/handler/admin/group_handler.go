@@ -172,7 +172,8 @@ func sanitizeCreateGroupRequestForSimpleMode(req *CreateGroupRequest) {
 		return
 	}
 	allowed := CreateGroupRequest{Name: req.Name, Description: req.Description, I18n: req.I18n, Platform: req.Platform}
-	allowed.RateMultiplier = 1
+	defaultRate := 1.0
+	allowed.RateMultiplier = &defaultRate
 	allowed.SubscriptionType = service.SubscriptionTypeStandard
 	*req = allowed
 }
@@ -190,7 +191,7 @@ type CreateGroupRequest struct {
 	Description               string                        `json:"description"`
 	I18n                      service.GroupI18n             `json:"i18n"` // 名称与描述的界面语言译文
 	Platform                  string                        `json:"platform" binding:"omitempty,group_platform"`
-	RateMultiplier            float64                       `json:"rate_multiplier"`
+	RateMultiplier            *float64                      `json:"rate_multiplier"`
 	IsExclusive               bool                          `json:"is_exclusive"`
 	SubscriptionType          string                        `json:"subscription_type" binding:"omitempty,oneof=standard subscription"`
 	DailyLimitUSD             optionalLimitField            `json:"daily_limit_usd"`
@@ -692,12 +693,16 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		return
 	}
 
+	rateMultiplier := 1.0
+	if req.RateMultiplier != nil {
+		rateMultiplier = *req.RateMultiplier
+	}
 	group, err := h.adminService.CreateGroup(c.Request.Context(), &service.CreateGroupInput{
 		Name:                            req.Name,
 		Description:                     req.Description,
 		I18n:                            req.I18n,
 		Platform:                        req.Platform,
-		RateMultiplier:                  req.RateMultiplier,
+		RateMultiplier:                  rateMultiplier,
 		IsExclusive:                     req.IsExclusive,
 		SubscriptionType:                req.SubscriptionType,
 		DailyLimitUSD:                   req.DailyLimitUSD.ToServiceInput(),

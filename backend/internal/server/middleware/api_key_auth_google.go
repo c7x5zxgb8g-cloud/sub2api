@@ -246,7 +246,7 @@ func APIKeyAuthWithSubscriptionGoogle(apiKeyService *service.APIKeyService, subs
 			}
 
 			c.Set(string(ContextKeySubscription), subscription)
-		} else {
+		} else if !apiKey.IsTeamSelfOwnedFreeGroup(apiKey.Group) {
 			if apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
 				if !c.GetBool("auto_credit.attempted") {
 					c.Set("auto_credit.attempted", true)

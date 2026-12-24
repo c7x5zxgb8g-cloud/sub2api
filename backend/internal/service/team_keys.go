@@ -240,6 +240,7 @@ func (s *APIKeyService) lookupTeamCredential(ctx context.Context, raw string) (*
 	u.Balance = t.Balance
 	if s.teamExclusivePools != nil {
 		if gids, err := s.teamExclusivePools.GetGroupIDsByTeamID(ctx, *k.TeamID); err == nil && len(gids) > 0 {
+			k.TeamExclusiveGroupIDs = append([]int64(nil), gids...)
 			allowed := make([]int64, len(u.AllowedGroups), len(u.AllowedGroups)+len(gids))
 			copy(allowed, u.AllowedGroups)
 			allowed = append(allowed, gids...)
