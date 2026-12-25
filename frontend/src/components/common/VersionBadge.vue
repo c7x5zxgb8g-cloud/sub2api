@@ -10,7 +10,7 @@
             ? 'bg-amber-100 text-amber-700 hover:bg-amber-200 dark:bg-amber-900/30 dark:text-amber-400 dark:hover:bg-amber-900/50'
             : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-dark-800 dark:text-dark-400 dark:hover:bg-dark-700'
         ]"
-        :title="hasUpdate ? t('version.updateAvailable') : t('version.upToDate')"
+        :title="isCustomBuild ? '定制二开版本' : (hasUpdate ? t('version.updateAvailable') : t('version.upToDate'))"
       >
         <span v-if="currentVersion" class="font-medium">v{{ currentVersion }}</span>
         <span
@@ -42,6 +42,7 @@
               t('version.currentVersion')
             }}</span>
             <button
+              v-if="!isCustomBuild"
               @click="refreshVersion(true)"
               class="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-dark-700 dark:hover:text-dark-200"
               :disabled="loading"
@@ -107,15 +108,27 @@
                 </div>
                 <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">
                   {{
-                    hasUpdate
-                      ? t('version.latestVersion') + ': v' + latestVersion
-                      : t('version.upToDate')
+                    isCustomBuild
+                      ? '定制二开版本'
+                      : hasUpdate
+                        ? t('version.latestVersion') + ': v' + latestVersion
+                        : t('version.upToDate')
                   }}
                 </p>
               </div>
 
+              <!-- Custom fork build: disable upstream update push and online rollback controls -->
+              <div
+                v-if="isCustomBuild"
+                class="flex items-start gap-2 rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-dark-600 dark:bg-dark-700/40"
+              >
+                <p class="text-xs leading-5 text-gray-600 dark:text-dark-300">
+                  已关闭上游更新推送与在线更新，如需同步上游改动请先评估再通过代码合并发布。
+                </p>
+              </div>
+
               <!-- Read-only recovery takes precedence over all mutation controls. -->
-              <div v-if="!updateStore.ready || updateStore.running" class="space-y-2" role="status">
+              <div v-else-if="!updateStore.ready || updateStore.running" class="space-y-2" role="status">
                 <p class="text-sm text-gray-600 dark:text-dark-300">
                   {{ !updateStore.ready ? t('version.checkingStatus') : rollingBack ? t('version.rollingBack') : t('version.updating') }}
                 </p>
@@ -680,7 +693,8 @@ const dropdownRef = ref<HTMLElement | null>(null)
 const loading = computed(() => appStore.versionLoading)
 const currentVersion = computed(() => appStore.currentVersion || props.version || '')
 const latestVersion = computed(() => appStore.latestVersion)
-const hasUpdate = computed(() => appStore.hasUpdate)
+const isCustomBuild = computed(() => buildType.value === 'custom')
+const hasUpdate = computed(() => !isCustomBuild.value && appStore.hasUpdate)
 const releaseInfo = computed(() => appStore.releaseInfo)
 const buildType = computed(() => appStore.buildType)
 

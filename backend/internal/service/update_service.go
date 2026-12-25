@@ -27,6 +27,7 @@ import (
 
 var (
 	ErrNoUpdateAvailable         = infraerrors.Conflict("ALREADY_UP_TO_DATE", "no update available; current version is latest")
+	ErrOnlineUpdateDisabled      = infraerrors.Conflict("ONLINE_UPDATE_DISABLED", "当前为定制二开版本，已关闭上游更新推送与在线覆盖更新，请人工评估后通过代码合并升级")
 	ErrRollbackVersionNotAllowed = infraerrors.BadRequest("ROLLBACK_VERSION_NOT_ALLOWED", "version is not in the allowed rollback list")
 	ErrSystemRestartRequired     = infraerrors.Conflict("SYSTEM_RESTART_REQUIRED", "an update or rollback is already installed; restart the service before another update or rollback")
 )
@@ -70,9 +71,10 @@ type GitHubReleaseClient interface {
 type UpdateService struct {
 	cache           UpdateCache
 	githubClient    GitHubReleaseClient
-	currentVersion  string
-	buildType       string // "source" for manual builds, "release" for CI builds
-	installMu       sync.Mutex
+	currentVersion       string
+	buildType            string // "source" for manual builds, "release" for CI builds
+	disableUpstreamCheck bool
+	installMu            sync.Mutex
 	stateMu         sync.RWMutex // Never held during release lookup, download or installation.
 	operation       string
 	inProgress      bool
@@ -190,8 +192,25 @@ type GitHubAsset struct {
 	Size               int64  `json:"size"`
 }
 
+// SetDisableUpstreamCheck disables GitHub release checks, online updates, and online rollbacks
+// for customized forks that should only upgrade via deliberate code merges.
+func (s *UpdateService) SetDisableUpstreamCheck(disabled bool) {
+	if s != nil {
+		s.disableUpstreamCheck = disabled
+	}
+}
+
 // CheckUpdate checks for available updates
 func (s *UpdateService) CheckUpdate(ctx context.Context, force bool) (*UpdateInfo, error) {
+	if s.disableUpstreamCheck {
+		return &UpdateInfo{
+			CurrentVersion: s.currentVersion,
+			LatestVersion:  s.currentVersion,
+			HasUpdate:      false,
+			Cached:         true,
+			BuildType:      "custom",
+		}, nil
+	}
 	// Try cache first
 	if !force {
 		if cached, err := s.getFromCache(ctx); err == nil && cached != nil {
@@ -224,6 +243,9 @@ func (s *UpdateService) CheckUpdate(ctx context.Context, force bool) (*UpdateInf
 // PerformUpdate downloads and applies the update
 // Uses atomic file replacement pattern for safe in-place updates
 func (s *UpdateService) PerformUpdate(ctx context.Context) error {
+	if s.disableUpstreamCheck {
+		return ErrOnlineUpdateDisabled
+	}
 	if err := s.beginOperation("update"); err != nil {
 		return err
 	}
@@ -375,6 +397,9 @@ func (s *UpdateService) applyReleaseAssets(ctx context.Context, releaseAssets []
 
 // Rollback restores the previous version
 func (s *UpdateService) Rollback() error {
+	if s.disableUpstreamCheck {
+		return ErrOnlineUpdateDisabled
+	}
 	if err := s.beginOperation("rollback"); err != nil {
 		return err
 	}
@@ -442,6 +467,9 @@ func (s *UpdateService) verifyBinary(ctx context.Context, path string) error {
 // strictly older than the current version (the current version itself is excluded),
 // newest first. Draft and prerelease entries are skipped.
 func (s *UpdateService) ListRollbackVersions(ctx context.Context) ([]RollbackVersion, error) {
+	if s.disableUpstreamCheck {
+		return []RollbackVersion{}, nil
+	}
 	releases, err := s.fetchRollbackCandidates(ctx)
 	if err != nil {
 		return nil, err
@@ -462,6 +490,9 @@ func (s *UpdateService) ListRollbackVersions(ctx context.Context) ([]RollbackVer
 // The target must be one of the versions returned by ListRollbackVersions;
 // anything else (including the current version) is rejected.
 func (s *UpdateService) RollbackToVersion(ctx context.Context, version string) error {
+	if s.disableUpstreamCheck {
+		return ErrOnlineUpdateDisabled
+	}
 	if err := s.beginOperation("rollback"); err != nil {
 		return err
 	}

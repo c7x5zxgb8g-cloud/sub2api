@@ -366,3 +366,29 @@ func TestUpdateServiceRollbackAfterRestartUsesCanonicalExePath(t *testing.T) {
 	_, err = os.Stat(exePath + ".backup")
 	require.True(t, os.IsNotExist(err))
 }
+
+func TestUpdateServiceDisabledUpstreamCheck(t *testing.T) {
+	gh := &updateServiceGitHubClientStub{
+		release:        &GitHubRelease{TagName: "v9.9.9"},
+		recentReleases: []*GitHubRelease{{TagName: "v0.0.1"}},
+	}
+	svc := NewUpdateService(&updateServiceCacheStub{}, gh, "0.1.0", "release")
+	svc.SetDisableUpstreamCheck(true)
+
+	info, err := svc.CheckUpdate(context.Background(), true)
+	require.NoError(t, err)
+	require.NotNil(t, info)
+	require.False(t, info.HasUpdate)
+	require.Equal(t, "0.1.0", info.CurrentVersion)
+	require.Equal(t, "0.1.0", info.LatestVersion)
+	require.Equal(t, "custom", info.BuildType)
+	require.Empty(t, gh.latestRepo, "must not query GitHub when upstream checks are disabled")
+
+	versions, err := svc.ListRollbackVersions(context.Background())
+	require.NoError(t, err)
+	require.Empty(t, versions)
+
+	require.ErrorIs(t, svc.PerformUpdate(context.Background()), ErrOnlineUpdateDisabled)
+	require.ErrorIs(t, svc.Rollback(), ErrOnlineUpdateDisabled)
+	require.ErrorIs(t, svc.RollbackToVersion(context.Background(), "0.0.1"), ErrOnlineUpdateDisabled)
+}

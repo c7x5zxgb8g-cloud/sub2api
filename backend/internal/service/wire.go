@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"strings"
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
@@ -65,7 +66,10 @@ func ProvidePricingService(cfg *config.Config, remoteClient PricingRemoteClient,
 
 // ProvideUpdateService creates UpdateService with BuildInfo
 func ProvideUpdateService(cache UpdateCache, githubClient GitHubReleaseClient, buildInfo BuildInfo) *UpdateService {
-	return NewUpdateService(cache, githubClient, buildInfo.Version, buildInfo.BuildType)
+	svc := NewUpdateService(cache, githubClient, buildInfo.Version, buildInfo.BuildType)
+	// Custom fork: disable upstream GitHub update checks & pushes unless explicitly opted in.
+	svc.SetDisableUpstreamCheck(!strings.EqualFold(strings.TrimSpace(os.Getenv("ENABLE_UPSTREAM_UPDATE_CHECK")), "true"))
+	return svc
 }
 
 // ProvideEmailQueueService creates EmailQueueService with default worker count

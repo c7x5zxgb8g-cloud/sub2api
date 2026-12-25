@@ -34,8 +34,8 @@ export default {
     "suspended": "已暂停",
     "closed": "已关闭"
   },
-  "adminDescription": "设置团队和分站功能，管理分站费率与结算。",
-  "adminTitle": "团队分站",
+  "adminDescription": "管理团队钱包余额、专属号池与增强模式配额，以及分站配置与结算。",
+  "adminTitle": "团队管理",
   "teamsEnabled": "启用团队账号",
   "subsitesEnabled": "启用分站中心",
   "approve": "批准启用",

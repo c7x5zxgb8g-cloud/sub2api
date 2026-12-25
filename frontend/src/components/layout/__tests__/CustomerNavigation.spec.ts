@@ -154,16 +154,16 @@ describe('customer navigation rendered behavior', () => {
     await flushPromises()
     expect(wrapper!.get('nav a.sidebar-link-active').attributes('href')).toBe('/admin/lottery')
   })
-  it('groups load balancing and collaboration under smart ops and preserves simple mode', async () => {
+  it('promotes team management to top level and preserves load balancing under smart ops', async () => {
     fixture.auth.isAdmin = true
     const router = await setup()
     expect(paths()).not.toContain('/admin/load-balancer')
-    expect(paths()).not.toContain('/admin/collaboration')
+    expect(paths()).toContain('/admin/collaboration')
+    expect(wrapper!.get('nav a[href="/admin/collaboration"]').text()).toBe('团队管理')
 
     await router.push('/admin/load-balancer')
     await flushPromises()
     expect(wrapper!.get('nav a.sidebar-link-active').text()).toBe('负载均衡')
-    expect(wrapper!.get('nav a[href="/admin/collaboration"]').text()).toBe('团队分站')
     fixture.auth.isSimpleMode = true
     await flushPromises()
     expect(paths()).toContain('/admin/load-balancer')
