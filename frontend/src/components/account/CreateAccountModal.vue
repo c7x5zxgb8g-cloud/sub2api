@@ -49,6 +49,12 @@
       @submit.prevent="handleSubmit"
       class="space-y-5"
     >
+      <div
+        v-if="isClean"
+        class="rounded-xl border border-blue-200 bg-blue-50/80 px-3.5 py-2.5 text-xs leading-relaxed text-blue-900 dark:border-blue-800/60 dark:bg-blue-950/30 dark:text-blue-200"
+      >
+        <strong>快速添加 3 步指引：</strong>1. 选择平台与认证方式 → 2. 填写账号名称与 API Key / OAuth 授权 → 3. 绑定目标分组与出站代理；其余高级并发、限流与成本保护保持默认即可。
+      </div>
       <div>
         <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
           <label class="input-label mb-0">{{ t('admin.accounts.accountName') }}</label>
@@ -3499,6 +3505,14 @@
           <p class="input-hint">{{ t('admin.accounts.costMultiplierHint') }}</p>
         </div>
       </div>
+      <details
+        :open="!isClean"
+        class="rounded-xl border border-gray-200 p-3 dark:border-dark-700"
+      >
+        <summary class="cursor-pointer select-none text-sm font-medium text-gray-700 dark:text-gray-200">
+          高级调度与安全参数（选填，常规使用无需修改）
+        </summary>
+        <div class="mt-4 space-y-5">
       <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <label class="input-label">{{ t('admin.accounts.expiresAt') }}</label>
         <input v-model="expiresAtInput" type="datetime-local" class="input" />
@@ -4223,6 +4237,8 @@
           </button>
         </div>
       </div>
+        </div>
+      </details>
 
       <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <!-- Mixed Scheduling (only for antigravity accounts) -->
@@ -4655,6 +4671,7 @@ import { ref, reactive, computed, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
+import { useUIProfile } from '@/config/uiProfile'
 
 import {
   claudeModels,
@@ -4907,6 +4924,7 @@ const emit = defineEmits<{
 
 const appStore = useAppStore()
 const authStore = useAuthStore()
+const { isClean } = useUIProfile()
 const { proxyOptions, nativeIpv6, ensureStatus } = useAccountProxies(props)
 const preparingOAuthProxy = ref(false)
 const oauthProxyError = ref('')

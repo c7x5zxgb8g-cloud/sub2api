@@ -20,8 +20,8 @@
           >
             <template #after>
 <NewFeatureBadge v-if="authStore.user?.id != null" :notice-id="NEW_FEATURE_NOTICES.accountUpstreamErrors" :user-id="authStore.user?.id" />
-              <a href="/admin/upstream-channels" class="btn btn-secondary" data-testid="manage-upstream-channels">{{ t('upstreamEntities.manage') }}</a>
-              <button v-if="authStore.isAdmin" type="button" class="btn btn-secondary" data-testid="open-upstream-pools" @click="showUpstreamPools = true">{{ t('upstreamPools.upstreamAccountsAndSharedConcurrency') }}</button>
+              <a v-if="!isClean" href="/admin/upstream-channels" class="btn btn-secondary" data-testid="manage-upstream-channels">{{ t('upstreamEntities.manage') }}</a>
+              <button v-if="authStore.isAdmin && !isClean" type="button" class="btn btn-secondary" data-testid="open-upstream-pools" @click="showUpstreamPools = true">{{ t('upstreamPools.upstreamAccountsAndSharedConcurrency') }}</button>
               <!-- Auto Refresh Dropdown -->
               <div class="relative" ref="autoRefreshDropdownRef" data-testid="account-auto-refresh">
                 <div class="flex items-center gap-1">
@@ -164,6 +164,18 @@
                           {{ t('admin.accounts.toolActions') }}
                         </div>
                       </div>
+                      <a v-if="isClean" href="/admin/upstream-channels" class="account-tools-menu-item" data-testid="manage-upstream-channels">
+                        <span class="account-tools-menu-icon bg-cyan-50 text-cyan-600 dark:bg-cyan-900/30 dark:text-cyan-300">
+                          <Icon name="grid" size="sm" />
+                        </span>
+                        <span class="flex-1 text-left">{{ t('upstreamEntities.manage') }}</span>
+                      </a>
+                      <button v-if="authStore.isAdmin && isClean" type="button" class="account-tools-menu-item" data-testid="open-upstream-pools" @click="showUpstreamPools = true; showAccountToolsDropdown = false">
+                        <span class="account-tools-menu-icon bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-300">
+                          <Icon name="server" size="sm" />
+                        </span>
+                        <span class="flex-1 text-left">{{ t('upstreamPools.upstreamAccountsAndSharedConcurrency') }}</span>
+                      </button>
                       <button v-if="authStore.isAdmin" class="account-tools-menu-item" @click="openErrorPassthrough">
                         <span class="account-tools-menu-icon bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-300">
                           <Icon name="shield" size="sm" />
@@ -599,6 +611,7 @@ import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
+import { useUIProfile } from '@/config/uiProfile'
 import { adminAPI } from '@/api/admin'
 import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
@@ -661,6 +674,7 @@ const whitelistBatchStatusTarget = ref<HTMLElement | null>(null)
 const { t } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
+const { isClean } = useUIProfile()
 const concurrencyUpgradeEnabled = ref(false)
 let concurrencyUpgradeRequest = 0
 
@@ -850,6 +864,24 @@ const accountToolsDropdownStyle = computed(() => ({
 const hiddenColumns = reactive<Set<string>>(new Set())
 const DEFAULT_HIDDEN_COLUMNS = ['today_stats', 'proxy', 'notes', 'scheduler_score', 'rate_multiplier']
 const HIDDEN_COLUMNS_KEY = 'account-hidden-columns'
+const cleanHiddenColumns = reactive<Set<string>>(new Set())
+// Keep core 8 columns visible by default in Clean UI mode: name, platform_type, status, schedulable, groups, usage, proxy, actions.
+const CLEAN_DEFAULT_HIDDEN_COLUMNS = [
+  'id',
+  'capacity',
+  'performance',
+  'today_stats',
+  'priority',
+  'scheduler_score',
+  'rate_multiplier',
+  'upstream_billing_rate',
+  'last_used_at',
+  'created_at',
+  'expires_at',
+  'notes',
+]
+const CLEAN_HIDDEN_COLUMNS_KEY = 'account-hidden-columns-clean'
+const activeHiddenColumns = computed(() => (isClean.value ? cleanHiddenColumns : hiddenColumns))
 // One-time migration: hide scheduler score for existing admins too, because showing it opt-ins to heavy backend scoring.
 const HIDDEN_COLUMNS_VERSION_KEY = 'account-hidden-columns-version'
 const HIDDEN_COLUMNS_CURRENT_VERSION = 'scheduler-score-hidden-by-default'
@@ -1134,7 +1166,7 @@ const refreshTodayStatsBatch = async () => {
   todayStatsAbort = controller
   todayStatsContext = context
   todayStatsByAccountId.value = Object.fromEntries(Object.entries(todayStatsByAccountId.value).filter(([id]) => ids.includes(Number(id))))
-  if (!ids.length || (hiddenColumns.has('today_stats') && hiddenColumns.has('usage'))) {
+  if (!ids.length || (activeHiddenColumns.value.has('today_stats') && activeHiddenColumns.value.has('usage'))) {
     todayStatsLoading.value = false
     todayStatsError.value = null
     return
@@ -1231,12 +1263,34 @@ const loadSavedColumns = () => {
       hiddenColumns.add(key)
     })
   }
+  try {
+    const cleanSaved = localStorage.getItem(CLEAN_HIDDEN_COLUMNS_KEY)
+    if (cleanSaved) {
+      const parsed = JSON.parse(cleanSaved) as string[]
+      parsed.forEach(key => {
+        cleanHiddenColumns.add(key)
+      })
+    } else {
+      CLEAN_DEFAULT_HIDDEN_COLUMNS.forEach(key => {
+        cleanHiddenColumns.add(key)
+      })
+    }
+  } catch (e) {
+    console.error('Failed to load clean saved columns:', e)
+    CLEAN_DEFAULT_HIDDEN_COLUMNS.forEach(key => {
+      cleanHiddenColumns.add(key)
+    })
+  }
 }
 
 const saveColumnsToStorage = () => {
   try {
-    localStorage.setItem(HIDDEN_COLUMNS_KEY, JSON.stringify([...hiddenColumns]))
-    localStorage.setItem(HIDDEN_COLUMNS_VERSION_KEY, HIDDEN_COLUMNS_CURRENT_VERSION)
+    if (isClean.value) {
+      localStorage.setItem(CLEAN_HIDDEN_COLUMNS_KEY, JSON.stringify([...cleanHiddenColumns]))
+    } else {
+      localStorage.setItem(HIDDEN_COLUMNS_KEY, JSON.stringify([...hiddenColumns]))
+      localStorage.setItem(HIDDEN_COLUMNS_VERSION_KEY, HIDDEN_COLUMNS_CURRENT_VERSION)
+    }
   } catch (e) {
     console.error('Failed to save columns:', e)
   }
@@ -1319,11 +1373,12 @@ const setAutoRefreshUpstreamModels = (accountType: (typeof upstreamModelSyncAcco
 }
 
 const toggleColumn = (key: string) => {
-  const wasHidden = hiddenColumns.has(key)
-  if (hiddenColumns.has(key)) {
-    hiddenColumns.delete(key)
+  const target = activeHiddenColumns.value
+  const wasHidden = target.has(key)
+  if (target.has(key)) {
+    target.delete(key)
   } else {
-    hiddenColumns.add(key)
+    target.add(key)
   }
   saveColumnsToStorage()
   if ((key === 'today_stats' || key === 'usage') && wasHidden) {
@@ -1340,7 +1395,7 @@ const toggleColumn = (key: string) => {
   }
 }
 
-const isColumnVisible = (key: string) => !hiddenColumns.has(key)
+const isColumnVisible = (key: string) => !activeHiddenColumns.value.has(key)
 const shouldIncludeSchedulerScore = () => isColumnVisible('scheduler_score')
 const syncAccountListDerivedParams = () => {
   // Keep every load path, including auto-refresh and sorting, aligned with the current column visibility.
@@ -2284,7 +2339,7 @@ const toggleableColumns = computed(() =>
 // Filtered columns based on visibility
 const cols = computed(() =>
   allColumns.value.filter(col =>
-    col.key === 'select' || col.key === 'name' || col.key === 'actions' || !hiddenColumns.has(col.key)
+    col.key === 'select' || col.key === 'name' || col.key === 'actions' || !activeHiddenColumns.value.has(col.key)
   )
 )
 

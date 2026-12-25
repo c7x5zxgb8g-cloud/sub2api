@@ -1,6 +1,89 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
+      <!-- Clean UI: Quick Operations Guide Card -->
+      <div v-if="isClean" class="card p-4" data-testid="admin-ops-quick-guide">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold text-gray-900 dark:text-white">常用运维入口与操作指引</h2>
+            <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+              点击卡片直达对应页面，按提示填写核心必填项即可完成配置；如需访问完整原版后台，可在右上角头像菜单随时切换。
+            </p>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <button
+            type="button"
+            class="group rounded-xl border border-gray-200/80 bg-gray-50/70 p-3 text-left transition-colors hover:border-primary-300 hover:bg-primary-50/50 dark:border-dark-700 dark:bg-dark-800/50 dark:hover:border-primary-700 dark:hover:bg-primary-900/20"
+            @click="router.push('/admin/collaboration')"
+          >
+            <div class="flex items-center gap-2 text-xs font-semibold text-gray-900 group-hover:text-primary-700 dark:text-white dark:group-hover:text-primary-300">
+              <Icon name="users" size="sm" class="text-primary-600 dark:text-primary-400" />
+              <span>1. 团队建档与钱包充值</span>
+            </div>
+            <p class="mt-1.5 text-xs leading-5 text-gray-500 dark:text-gray-400">
+              给团队直接充值/扣款调账、开通增强模式（CRAG）与席位上限。
+            </p>
+          </button>
+
+          <button
+            type="button"
+            class="group rounded-xl border border-gray-200/80 bg-gray-50/70 p-3 text-left transition-colors hover:border-primary-300 hover:bg-primary-50/50 dark:border-dark-700 dark:bg-dark-800/50 dark:hover:border-primary-700 dark:hover:bg-primary-900/20"
+            @click="router.push('/admin/accounts')"
+          >
+            <div class="flex items-center gap-2 text-xs font-semibold text-gray-900 group-hover:text-primary-700 dark:text-white dark:group-hover:text-primary-300">
+              <Icon name="server" size="sm" class="text-purple-600 dark:text-purple-400" />
+              <span>2. 添加公共号池账号</span>
+            </div>
+            <p class="mt-1.5 text-xs leading-5 text-gray-500 dark:text-gray-400">
+              选平台 → 填名称与 API Key/OAuth 凭证 → 绑定分组与代理即可上线。
+            </p>
+          </button>
+
+          <button
+            type="button"
+            class="group rounded-xl border border-gray-200/80 bg-gray-50/70 p-3 text-left transition-colors hover:border-primary-300 hover:bg-primary-50/50 dark:border-dark-700 dark:bg-dark-800/50 dark:hover:border-primary-700 dark:hover:bg-primary-900/20"
+            @click="router.push('/admin/groups')"
+          >
+            <div class="flex items-center gap-2 text-xs font-semibold text-gray-900 group-hover:text-primary-700 dark:text-white dark:group-hover:text-primary-300">
+              <Icon name="grid" size="sm" class="text-emerald-600 dark:text-emerald-400" />
+              <span>3. 配置调度分组与倍率</span>
+            </div>
+            <p class="mt-1.5 text-xs leading-5 text-gray-500 dark:text-gray-400">
+              填写名称、目标平台与倍率，团队专属池默认 0x 独立隔离。
+            </p>
+          </button>
+
+          <button
+            type="button"
+            class="group rounded-xl border border-gray-200/80 bg-gray-50/70 p-3 text-left transition-colors hover:border-primary-300 hover:bg-primary-50/50 dark:border-dark-700 dark:bg-dark-800/50 dark:hover:border-primary-700 dark:hover:bg-primary-900/20"
+            @click="router.push('/admin/proxies')"
+          >
+            <div class="flex items-center gap-2 text-xs font-semibold text-gray-900 group-hover:text-primary-700 dark:text-white dark:group-hover:text-primary-300">
+              <Icon name="globe" size="sm" class="text-amber-600 dark:text-amber-400" />
+              <span>4. 管理出站代理</span>
+            </div>
+            <p class="mt-1.5 text-xs leading-5 text-gray-500 dark:text-gray-400">
+              导入 SOCKS5 / HTTP 代理并一键探活，为上游账号提供稳定出口。
+            </p>
+          </button>
+
+          <div class="rounded-xl border border-gray-200/80 bg-gray-50/70 p-3 dark:border-dark-700 dark:bg-dark-800/50">
+            <div class="flex items-center gap-2 text-xs font-semibold text-gray-900 dark:text-white">
+              <Icon name="chart" size="sm" class="text-rose-600 dark:text-rose-400" />
+              <span>5. 排查故障与调用日志</span>
+            </div>
+            <p class="mt-1.5 text-xs leading-5 text-gray-500 dark:text-gray-400">
+              查看实时错误分布与单次请求 Token/费用明细。
+            </p>
+            <div class="mt-2 flex flex-wrap gap-2 text-xs font-medium">
+              <button type="button" class="text-primary-600 hover:underline dark:text-primary-400" @click="router.push('/admin/ops')">实时运维 →</button>
+              <button type="button" class="text-primary-600 hover:underline dark:text-primary-400" @click="router.push('/admin/usage')">调用日志 →</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Loading State -->
       <div v-if="loading" class="flex items-center justify-center py-12">
         <LoadingSpinner />
@@ -391,6 +474,7 @@ import ModelDistributionChart from '@/components/charts/ModelDistributionChart.v
 import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 import { useThemeChartColors } from '@/composables/useThemeChartColors'
+import { useUIProfile } from '@/config/uiProfile'
 
 import {
   Chart as ChartJS,
@@ -418,6 +502,7 @@ ChartJS.register(
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const router = useRouter()
+const { isClean } = useUIProfile()
 const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
 const stats = ref<DashboardStats | null>(null)
 const accountConcurrency = ref<number | null>(null)

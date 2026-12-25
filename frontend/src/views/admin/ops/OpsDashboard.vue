@@ -44,7 +44,7 @@
         <div class="lg:col-span-1 min-h-[360px]">
           <OpsConcurrencyCard :platform-filter="platform" :group-id-filter="groupId" :refresh-token="dashboardRefreshToken" />
         </div>
-        <div class="lg:col-span-1 h-[360px]">
+        <div v-if="!isClean" class="lg:col-span-1 h-[360px]">
           <OpsSwitchRateTrendChart
             :points="switchTrend?.points ?? []"
             :loading="loadingSwitchTrend"
@@ -52,7 +52,7 @@
             :fullscreen="isFullscreen"
           />
         </div>
-        <div class="lg:col-span-2 h-[360px]">
+        <div :class="isClean ? 'lg:col-span-3 h-[360px]' : 'lg:col-span-2 h-[360px]'">
           <OpsThroughputTrendChart
             :points="throughputTrend?.points ?? []"
             :by-platform="throughputTrend?.by_platform ?? []"
@@ -84,17 +84,46 @@
         />
       </div>
 
+      <!-- Clean UI: fold low-frequency diagnostic charts -->
+      <details
+        v-if="opsEnabled && !(loading && !hasLoadedOnce) && isClean"
+        class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-dark-700 dark:bg-dark-900"
+      >
+        <summary class="cursor-pointer select-none text-sm font-medium text-gray-700 dark:text-gray-200">
+          更多深度诊断图表（切换率 / 网络 / 细分统计）
+        </summary>
+        <div class="mt-4 space-y-6">
+          <div class="h-[360px]">
+            <OpsSwitchRateTrendChart
+              :points="switchTrend?.points ?? []"
+              :loading="loadingSwitchTrend"
+              :time-range="switchTrendTimeRange"
+              :fullscreen="isFullscreen"
+            />
+          </div>
+          <OpsNetworkChart v-if="hasLoadedOnce" :refresh-token="dashboardRefreshToken" />
+          <div v-if="showOpenAITokenStats" class="grid grid-cols-1 gap-6">
+            <OpsOpenAITokenStatsCard
+              :platform-filter="platform"
+              :group-id-filter="groupId"
+              :refresh-token="dashboardRefreshToken"
+            />
+          </div>
+        </div>
+      </details>
 
-      <OpsNetworkChart v-if="opsEnabled && hasLoadedOnce" :refresh-token="dashboardRefreshToken" />
+      <template v-else-if="!isClean">
+        <OpsNetworkChart v-if="opsEnabled && hasLoadedOnce" :refresh-token="dashboardRefreshToken" />
 
-      <!-- Row: Token Stats -->
-      <div v-if="opsEnabled && showOpenAITokenStats && !(loading && !hasLoadedOnce)" class="grid grid-cols-1 gap-6">
-        <OpsOpenAITokenStatsCard
-          :platform-filter="platform"
-          :group-id-filter="groupId"
-          :refresh-token="dashboardRefreshToken"
-        />
-      </div>
+        <!-- Row: Token Stats -->
+        <div v-if="opsEnabled && showOpenAITokenStats && !(loading && !hasLoadedOnce)" class="grid grid-cols-1 gap-6">
+          <OpsOpenAITokenStatsCard
+            :platform-filter="platform"
+            :group-id-filter="groupId"
+            :refresh-token="dashboardRefreshToken"
+          />
+        </div>
+      </template>
 
       <!-- Alert Events -->
       <OpsAlertEventsCard v-if="opsEnabled && showAlertEvents && !(loading && !hasLoadedOnce)" />
@@ -161,6 +190,7 @@ import {
   type OpsMetricThresholds
 } from '@/api/admin/ops'
 import { useAdminSettingsStore, useAppStore } from '@/stores'
+import { useUIProfile } from '@/config/uiProfile'
 import OpsDashboardHeader from './components/OpsDashboardHeader.vue'
 import OpsDashboardSkeleton from './components/OpsDashboardSkeleton.vue'
 import OpsConcurrencyCard from './components/OpsConcurrencyCard.vue'
@@ -182,6 +212,7 @@ const route = useRoute()
 const router = useRouter()
 const appStore = useAppStore()
 const adminSettingsStore = useAdminSettingsStore()
+const { isClean } = useUIProfile()
 const { t } = useI18n()
 
 const opsEnabled = computed(() => adminSettingsStore.opsMonitoringEnabled)

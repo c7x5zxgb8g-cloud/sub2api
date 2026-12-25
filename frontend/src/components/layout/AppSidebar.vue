@@ -25,13 +25,13 @@
           {{ siteName }}
         </router-link>
         <!-- Version Badge -->
-        <VersionBadge :version="siteVersion" />
+        <VersionBadge v-if="!isClean" :version="siteVersion" />
       </div>
     </div>
 
     <FeatureSearch v-if="isAdmin || showCustomerNavigation" :items="searchNavItems" :collapsed="sidebarCollapsed" @navigate="handleMenuItemClick" />
 
-    <CustomerSidebarSummary v-if="showCustomerNavigation && !authStore.isSimpleMode && !sidebarCollapsed" :show-purchase="flagPayment() !== false" @navigate="handleMenuItemClick" />
+    <CustomerSidebarSummary v-if="showCustomerNavigation && !authStore.isSimpleMode && !sidebarCollapsed && !isClean" :show-purchase="flagPayment() !== false" @navigate="handleMenuItemClick" />
 
     <!-- Navigation -->
     <nav ref="sidebarNavRef" class="sidebar-nav scrollbar-hide">
@@ -162,33 +162,70 @@
           </template>
         </div>
 
-        <!-- Personal Section for Admin (hidden in simple mode) -->
-        <div v-if="!authStore.isSimpleMode" class="sidebar-section">
-          <div class="sidebar-section-title" :class="{ 'sidebar-section-title-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">
-            <span class="sidebar-section-title-text" :class="{ 'sidebar-section-title-text-collapsed': sidebarCollapsed }">
-              {{ t('nav.myAccount') }}
-            </span>
-          </div>
+        <!-- Personal Section for Admin (hidden in simple mode; collapsed into 1 expandable group in clean mode) -->
+        <div v-if="!authStore.isSimpleMode && personalNavItems.length" class="sidebar-section">
+          <template v-if="isClean && !sidebarCollapsed">
+            <button
+              type="button"
+              class="sidebar-link mb-1 w-full"
+              :class="{ 'sidebar-link-active': isPersonalSectionActive && !adminPersonalExpanded }"
+              :aria-expanded="adminPersonalExpanded"
+              data-testid="admin-personal-toggle"
+              @click="adminPersonalExpanded = !adminPersonalExpanded"
+            >
+              <UserIcon class="h-5 w-5 flex-shrink-0" />
+              <span class="sidebar-label sidebar-label-flex">
+                <span class="min-w-0 truncate">{{ t('nav.myAccount') }}</span>
+                <ChevronDownIcon
+                  class="h-4 w-4 flex-shrink-0 transition-transform duration-200"
+                  :class="adminPersonalExpanded ? 'rotate-180' : ''"
+                />
+              </span>
+            </button>
+            <div v-if="adminPersonalExpanded" class="mb-1 ml-4 border-l border-gray-200 pl-2 dark:border-dark-600">
+              <router-link
+                v-for="item in personalNavItems"
+                :key="item.path"
+                :to="item.path"
+                class="sidebar-link mb-0.5 py-1.5 text-sm"
+                :class="{ 'sidebar-link-active': isActive(item.path) }"
+                :data-tour="item.path === '/keys' ? 'sidebar-my-keys' : undefined"
+                @click="handleMenuItemClick(item.path)"
+              >
+                <span v-if="item.iconSvg" class="h-4 w-4 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
+                <component v-else :is="item.icon" class="h-4 w-4 flex-shrink-0" />
+                <span>{{ item.label }}</span>
+                <span v-if="navBadge(item)" class="sidebar-nav-badge" data-testid="sidebar-nav-badge">{{ navBadgeText(item) }}</span>
+              </router-link>
+            </div>
+          </template>
+          <template v-else>
+            <div class="sidebar-section-title" :class="{ 'sidebar-section-title-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">
+              <span class="sidebar-section-title-text" :class="{ 'sidebar-section-title-text-collapsed': sidebarCollapsed }">
+                {{ t('nav.myAccount') }}
+              </span>
+            </div>
 
-          <router-link
-            v-for="item in personalNavItems"
-            :key="item.path"
-            :to="item.path"
-            class="sidebar-link mb-1"
-            :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed }"
-            :title="sidebarCollapsed ? item.label : undefined"
-            :data-tour="item.path === '/keys' ? 'sidebar-my-keys' : undefined"
-            @click="handleMenuItemClick(item.path)"
-          >
-            <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
-            <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
-            <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
-            <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/teams'" :notice-id="NEW_FEATURE_NOTICES.teamWorkspace" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
-            <NewFeatureBadge v-if="authStore.isAdmin && ['/connect', '/billing'].includes(item.path)" :notice-id="item.path === '/connect' ? NEW_FEATURE_NOTICES.connectHub : NEW_FEATURE_NOTICES.customerBilling" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
-            <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/settings/app-grants'" :notice-id="NEW_FEATURE_NOTICES.oauthApplications" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
-            <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/settings/mcp'" :notice-id="NEW_FEATURE_NOTICES.managementMCP" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
-<span v-if="navBadge(item)" class="sidebar-nav-badge" :class="{ 'sidebar-nav-badge-collapsed': sidebarCollapsed }" data-testid="sidebar-nav-badge">{{ sidebarCollapsed ? '' : navBadgeText(item) }}</span>
-          </router-link>
+            <router-link
+              v-for="item in personalNavItems"
+              :key="item.path"
+              :to="item.path"
+              class="sidebar-link mb-1"
+              :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed }"
+              :title="sidebarCollapsed ? item.label : undefined"
+              :data-tour="item.path === '/keys' ? 'sidebar-my-keys' : undefined"
+              @click="handleMenuItemClick(item.path)"
+            >
+              <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
+              <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
+              <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
+              <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/teams'" :notice-id="NEW_FEATURE_NOTICES.teamWorkspace" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
+              <NewFeatureBadge v-if="authStore.isAdmin && ['/connect', '/billing'].includes(item.path)" :notice-id="item.path === '/connect' ? NEW_FEATURE_NOTICES.connectHub : NEW_FEATURE_NOTICES.customerBilling" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
+              <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/settings/app-grants'" :notice-id="NEW_FEATURE_NOTICES.oauthApplications" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
+              <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/settings/mcp'" :notice-id="NEW_FEATURE_NOTICES.managementMCP" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
+              <span v-if="navBadge(item)" class="sidebar-nav-badge" :class="{ 'sidebar-nav-badge-collapsed': sidebarCollapsed }" data-testid="sidebar-nav-badge">{{ sidebarCollapsed ? '' : navBadgeText(item) }}</span>
+            </router-link>
+          </template>
         </div>
       </template>
 
@@ -292,6 +329,11 @@ import { getCustomMenuLabel } from '@/utils/customMenu'
 import { filterSmartOpsSidebar, smartOpsMenuPath } from '@/utils/smartOpsSidebar'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useSiteColorMode } from '@/composables/useSiteTheme'
+import {
+  filterAdminNavItemsByUIProfile,
+  filterUserNavSectionsByUIProfile,
+  useUIProfile,
+} from '@/config/uiProfile'
 
 interface NavItem {
   path: string
@@ -341,6 +383,8 @@ const authStore = useAuthStore()
 const onboardingStore = useOnboardingStore()
 const adminSettingsStore = useAdminSettingsStore()
 const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
+const { mode: uiMode, isClean } = useUIProfile()
+const adminPersonalExpanded = ref(false)
 
 const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
 const mobileOpen = computed(() => appStore.mobileOpen)
@@ -921,8 +965,9 @@ function buildSelfNavSections(withDashboard: boolean): NavSection[] {
       ],
     },
   ]
-  return sections.map(section => ({ ...section, items: finalizeNav(section.items) }))
+  const finalized = sections.map(section => ({ ...section, items: finalizeNav(section.items) }))
     .filter(section => section.items.length || (withDashboard && section.id === 'support'))
+  return filterUserNavSectionsByUIProfile(finalized, uiMode.value)
 }
 function buildSelfNavItems(withDashboard: boolean): NavItem[] {
   return buildSelfNavSections(withDashboard).flatMap(section => section.items)
@@ -951,6 +996,7 @@ watch(() => route.path, () => {
 // Personal navigation items (for admin's "My Account" section, without Dashboard).
 // In simple mode the channel links move into the single admin menu.
 const personalNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems(false)))
+const isPersonalSectionActive = computed(() => personalNavItems.value.some(item => isActive(item.path)))
 
 // Custom menu items filtered by visibility
 const customMenuItemsForUser = computed(() => {
@@ -1091,7 +1137,7 @@ const adminNavItems = computed((): NavItem[] => {
       iconSvg: cm.icon_svg,
     })
   }
-  return visible
+  return filterAdminNavItemsByUIProfile(visible, uiMode.value, ShieldIcon)
 })
 
 // Use exactly the visible navigation, including the personal section only when shown.

@@ -21,21 +21,21 @@
         </div>
       </div>
 
-      <AnnouncementTicker v-if="user" @open="announcementBell?.openDetail($event)" />
+      <AnnouncementTicker v-if="user && !isClean" @open="announcementBell?.openDetail($event)" />
 
       <!-- Right: Announcements + Docs + Language + Subscriptions + Balance + User Dropdown -->
       <div class="flex shrink-0 items-center gap-1 sm:gap-3">
         <!-- Public data shortcut: keep this discoverable without adding another
              primary navigation item to the admin sidebar. -->
         <router-link
-          v-if="authStore.isAdmin"
+          v-if="authStore.isAdmin && !isClean"
           to="/admin/public-transit"
           class="hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white sm:flex"
         >
           <Icon name="globe" size="sm" />
           <span class="hidden sm:inline">{{ t('publicTransit.nav') }}</span>
         </router-link>
-        <NewFeatureBadge v-if="authStore.isAdmin" class="hidden sm:inline-flex" :notice-id="NEW_FEATURE_NOTICES.publicTransit" :user-id="authStore.user?.id" />
+        <NewFeatureBadge v-if="authStore.isAdmin && !isClean" class="hidden sm:inline-flex" :notice-id="NEW_FEATURE_NOTICES.publicTransit" :user-id="authStore.user?.id" />
 
         <!-- Announcement Bell -->
         <AnnouncementBell v-if="user" ref="announcementBell" />
@@ -64,7 +64,7 @@
           <span class="hidden sm:inline">{{ t('nav.modelPlaza') }}</span>
         </router-link>
 
-        <ThemePicker />
+        <ThemePicker v-if="!isClean" />
 
         <!-- Language Switcher -->
         <LocaleSwitcher />
@@ -198,13 +198,24 @@
                   {{ t('nav.apiKeys') }}
                 </router-link>
 
-                <div v-if="yesterdaySiteRank" class="dropdown-item" data-testid="yesterday-site-rank">
+                <div v-if="!isClean && yesterdaySiteRank" class="dropdown-item" data-testid="yesterday-site-rank">
                   <Icon name="trophy" size="sm" aria-hidden="true" />
                   <span>{{ t('common.yesterdaySiteRank', { rank: yesterdaySiteRank.rank }) }}</span>
                 </div>
 
-                <a
+                <button
                   v-if="authStore.isAdmin"
+                  type="button"
+                  class="dropdown-item w-full"
+                  data-testid="toggle-ui-mode-btn"
+                  @click="handleToggleUIMode"
+                >
+                  <Icon name="cog" size="sm" />
+                  <span>{{ isClean ? '切换到完整原版后台' : '切回精简工作台' }}</span>
+                </button>
+
+                <a
+                  v-if="authStore.isAdmin && !isClean"
                   href="https://github.com/Wei-Shaw/sub2api"
                   target="_blank"
                   rel="noopener noreferrer"
@@ -310,6 +321,7 @@ import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { resolveRouteMetaKeys } from '@/router/title'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { getCustomMenuLabel } from '@/utils/customMenu'
+import { useUIProfile } from '@/config/uiProfile'
 
 const router = useRouter()
 const route = useRoute()
@@ -319,6 +331,7 @@ const authStore = useAuthStore()
 const adminSettingsStore = useAdminSettingsStore()
 const onboardingStore = useOnboardingStore()
 const { copyToClipboard } = useClipboard()
+const { isClean, toggleMode } = useUIProfile()
 
 const announcementBell = ref<InstanceType<typeof AnnouncementBell> | null>(null)
 const dropdownOpen = ref(false)
@@ -428,6 +441,11 @@ async function handleLogout() {
 function handleReplayGuide() {
   closeDropdown()
   onboardingStore.replay()
+}
+
+function handleToggleUIMode() {
+  toggleMode()
+  closeDropdown()
 }
 
 function formatHeaderMoney(value: number) {

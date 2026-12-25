@@ -2,6 +2,12 @@
   <AppLayout>
     <div class="mx-auto max-w-6xl space-y-6">
       <div><h1 class="text-2xl font-bold">{{ t('admin.settings.title') }}</h1><p class="mt-1 text-gray-500">{{ t('admin.settings.description') }}</p></div>
+      <div
+        v-if="isClean"
+        class="rounded-xl border border-blue-200 bg-blue-50/80 px-4 py-2.5 text-sm text-blue-900 dark:border-blue-800/60 dark:bg-blue-950/30 dark:text-blue-200"
+      >
+        当前为精简设置视图，如需配置实验性或第三方扩展功能，可在右上角用户菜单切换「完整原版后台」。
+      </div>
       <!-- Loading State -->
       <div v-if="loading" class="flex items-center justify-center py-12">
         <div
@@ -282,7 +288,7 @@
         <!-- Tab: Gateway -->
         <div v-show="activeTab === 'gateway'" class="space-y-6">
           <ServerlessSettings v-if="activeTab === 'gateway'" :user-id="authStore.user?.id" />
-          <div class="card" data-testid="prism-browser-settings">
+          <div v-show="!isClean" class="card" data-testid="prism-browser-settings">
             <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
               <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Prism 浏览器桥</h2>
               <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">账号可单独选择 Prism 模型范围。</p>
@@ -2791,7 +2797,7 @@
           </div>
 
           <!-- LinuxDo Connect OAuth 登录 -->
-          <div class="card">
+          <div v-show="!isClean" class="card">
             <div
               class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
             >
@@ -3135,7 +3141,7 @@
           </div>
 
           <!-- WeChat Connect OAuth 登录 -->
-          <div class="card">
+          <div v-show="!isClean" class="card">
             <div
               class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
             >
@@ -3477,7 +3483,7 @@
           </div>
 
           <!-- DingTalk Connect OAuth 登录 -->
-          <div class="card">
+          <div v-show="!isClean" class="card">
             <div
               class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
             >
@@ -3764,7 +3770,7 @@
             </div>
           </div>
 
-          <div class="card">
+          <div v-show="!isClean" class="card">
             <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
               <h2 id="settings-section-qq-connect" tabindex="-1" class="flex items-center gap-2 text-lg font-semibold text-gray-900 dark:text-white">
                 {{ t("admin.settings.qqConnect.title") }}
@@ -5301,7 +5307,7 @@
           </div>
 
           <!-- Ollama Cloud Usage Settings -->
-          <div class="card" data-testid="ollama-cloud-usage-global-settings">
+          <div v-show="!isClean" class="card" data-testid="ollama-cloud-usage-global-settings">
             <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
               <h2 id="settings-section-ollama-cloud-usage" tabindex="-1" class="text-lg font-semibold text-gray-900 dark:text-white">
                 {{ t("admin.settings.ollamaCloudUsage.title") }}
@@ -5385,7 +5391,7 @@
           </div>
 
           <!-- OpenCode Go Usage Settings -->
-          <div class="card" data-testid="opencode-go-usage-global-settings">
+          <div v-show="!isClean" class="card" data-testid="opencode-go-usage-global-settings">
             <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
               <h2 id="settings-section-opencode-go-usage" tabindex="-1" class="text-lg font-semibold text-gray-900 dark:text-white">
                 {{ t("admin.settings.opencodeGoUsage.title") }}
@@ -8136,7 +8142,7 @@
         </div>
 
         <!-- The Pelican showcase is configured with its group tests under Smart Ops. -->
-        <div class="card" data-testid="pelican-showcase-moved">
+        <div v-show="!isClean" class="card" data-testid="pelican-showcase-moved">
           <div class="px-6 py-4">
             <h2 id="settings-section-features-pelican-showcase" tabindex="-1" class="text-lg font-semibold text-gray-900 dark:text-white">
               {{ t('admin.settings.features.pelicanShowcase.title') }}
@@ -8277,7 +8283,7 @@
           </div>
         </div>
 
-        <div class="card">
+        <div v-show="!isClean" class="card">
           <div class="flex items-start justify-between gap-4 border-b border-gray-100 px-6 py-4 dark:border-dark-700">
             <div>
               <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('admin.settings.features.publicTransit.title') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.publicTransit" :user-id="authStore.user?.id" /></h2>
@@ -9726,7 +9732,7 @@
             </div>
           </div>
 
-          <div class="card space-y-4 p-6">
+          <div v-show="!isClean" class="card space-y-4 p-6">
             <div class="flex items-center justify-between gap-4">
               <div>
                 <div class="flex items-center gap-2">
@@ -10359,6 +10365,7 @@ import { listPlatformIds } from "@/constants/platformCatalog";
 import { useI18n } from "vue-i18n";
 import { defaultEmailCodeProtection, emailCodeLimits, invalidEmailCodeLimit } from "@/utils/emailCodeProtection";
 import { useSettingsNavigation } from "@/composables/useSettingsNavigation";
+import { useUIProfile } from "@/config/uiProfile";
 import type { SettingsTab } from "@/utils/settingsSearch";
 import { adminAPI } from "@/api";
 import {
@@ -10483,6 +10490,7 @@ import {
 const { t, locale } = useI18n();
 const appStore = useAppStore();
 const authStore = useAuthStore();
+const { isClean } = useUIProfile();
 // 关闭 step-up 开关是敏感操作：后端返回 STEP_UP_REQUIRED 时弹 TOTP 码重试
 const settingsStepUp = useStepUp();
 const adminSettingsStore = useAdminSettingsStore();

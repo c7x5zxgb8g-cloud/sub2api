@@ -11,6 +11,12 @@
       @submit.prevent="handleSubmit"
       class="space-y-5"
     >
+      <div
+        v-if="isClean"
+        class="rounded-xl border border-blue-200 bg-blue-50/80 px-3.5 py-2.5 text-xs leading-relaxed text-blue-900 dark:border-blue-800/60 dark:bg-blue-950/30 dark:text-blue-200"
+      >
+        <strong>快速编辑 3 步指引：</strong>1. 确认平台与凭证 → 2. 检查出站代理与基础并发/优先级 → 3. 在底部绑定目标分组与状态；其余高级调度与安全参数已默认收起。
+      </div>
       <div data-testid="edit-account-platform-section">
         <label class="input-label flex items-center gap-2" for="edit-account-platform">
           {{ t('admin.accounts.platform') }}
@@ -2309,6 +2315,14 @@
       </div>
       <ProbePenaltySettings v-if="editingAccount?.platform === 'anthropic'" v-model:enabled="probePenaltyEnabled" v-model:minimum="probePenaltyMinimum" />
 
+      <details
+        :open="!isClean"
+        class="rounded-xl border border-gray-200 p-3 dark:border-dark-700"
+      >
+        <summary class="cursor-pointer select-none text-sm font-medium text-gray-700 dark:text-gray-200">
+          高级调度与安全参数（选填，常规使用无需修改）
+        </summary>
+        <div class="mt-4 space-y-5">
       <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <label class="input-label">{{ t('admin.accounts.expiresAt') }}</label>
         <input v-model="expiresAtInput" type="datetime-local" class="input" />
@@ -3941,6 +3955,8 @@
           </div>
         </div>
       </div>
+        </div>
+      </details>
 
       <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <div>
@@ -4091,6 +4107,7 @@ import { useExcelBPSDefaults } from '@/composables/useExcelBPSDefaults'
 import { DEFAULT_BPS_RECOVERY_INTERVAL_MINUTES, MAX_BPS_RECOVERY_INTERVAL_MINUTES, isValidBPSRecoveryInterval, bpsRecoveryIntervalOrDefault } from '@/utils/excelBPSRecovery'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
+import { useUIProfile } from '@/config/uiProfile'
 import GatewayAccountFields from './GatewayAccountFields.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import OpenAIAzureResponseHeaders from './OpenAIAzureResponseHeaders.vue'
@@ -4279,6 +4296,7 @@ const { t } = useI18n()
 const siwcEnabled = ref(false)
 const appStore = useAppStore()
 const authStore = useAuthStore()
+const { isClean } = useUIProfile()
 const { proxyOptions, nativeIpv6 } = useAccountProxies(props)
 const gatewayKind = ref<'sub2api' | 'new_api'>('sub2api')
 const globalBpsEnabled = computed(() => appStore.cachedPublicSettings?.excel_bps_enabled !== false)

@@ -513,6 +513,12 @@
         @submit.prevent="handleCreateGroup"
         class="space-y-5"
       >
+        <div
+          v-if="isClean"
+          class="rounded-xl border border-blue-200 bg-blue-50/80 px-3.5 py-2.5 text-xs leading-relaxed text-blue-900 dark:border-blue-800/60 dark:bg-blue-950/30 dark:text-blue-200"
+        >
+          <strong>快速新建指引：</strong>只需填写下方的<strong>基础配置</strong>（分组名称、目标平台、计费倍率、是否专属）即可保存；复杂协议限制与图片/视频计价已收起至「高级配置」。
+        </div>
         <div>
           <GroupI18nField
             v-model="createForm.name"
@@ -654,6 +660,14 @@
           />
           <p class="input-hint">{{ t("admin.groups.form.rpmLimitHint") }}</p>
         </div>
+        <details
+          :open="!isClean"
+          class="rounded-xl border border-gray-200 p-3 dark:border-dark-700"
+        >
+          <summary class="cursor-pointer select-none text-sm font-medium text-gray-700 dark:text-gray-200">
+            协议限制与防蒸馏（选填，常规使用无需修改）
+          </summary>
+          <div class="mt-4 space-y-4">
         <div v-if="['openai', 'anthropic'].includes(createForm.platform)" class="rounded-lg border border-gray-200 p-4 dark:border-dark-600">
           <div class="flex flex-wrap items-center gap-2">
             <h4 class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ t("admin.groups.antiDistillation.title") }}</h4>
@@ -707,6 +721,8 @@
           v-model:over-limit="createForm.max_reasoning_effort_over_limit"
           v-model:mappings="createForm.reasoning_effort_mappings"
         />
+          </div>
+        </details>
         <div
           v-if="createForm.subscription_type !== 'subscription'"
           data-tour="group-form-exclusive"
@@ -817,6 +833,14 @@
           </div>
         </div>
 
+        <details
+          :open="!isClean"
+          class="rounded-xl border border-gray-200 p-3 dark:border-dark-700"
+        >
+          <summary class="cursor-pointer select-none text-sm font-medium text-gray-700 dark:text-gray-200">
+            高级协议、路由与多媒体计价（选填，常规使用无需修改）
+          </summary>
+          <div class="mt-4 space-y-5">
         <div class="border-t pt-4">
           <div class="mb-3 flex items-center justify-between gap-3">
             <div>
@@ -2076,6 +2100,8 @@
             {{ t("admin.groups.modelRouting.addRule") }}
           </button>
         </div>
+          </div>
+        </details>
         </template>
       </form>
 
@@ -2134,6 +2160,12 @@
         @submit.prevent="handleUpdateGroup"
         class="space-y-5"
       >
+        <div
+          v-if="isClean"
+          class="rounded-xl border border-blue-200 bg-blue-50/80 px-3.5 py-2.5 text-xs leading-relaxed text-blue-900 dark:border-blue-800/60 dark:bg-blue-950/30 dark:text-blue-200"
+        >
+          <strong>快速编辑指引：</strong>日常只需修改<strong>基础配置</strong>（名称、倍率、专属/公共、状态）；复杂协议限制与图片/视频计价已收起至「高级配置」。
+        </div>
         <div>
           <GroupI18nField
             v-model="editForm.name"
@@ -2274,6 +2306,14 @@
           />
           <p class="input-hint">{{ t("admin.groups.form.rpmLimitHint") }}</p>
         </div>
+        <details
+          :open="!isClean"
+          class="rounded-xl border border-gray-200 p-3 dark:border-dark-700"
+        >
+          <summary class="cursor-pointer select-none text-sm font-medium text-gray-700 dark:text-gray-200">
+            协议限制与防蒸馏（选填，常规使用无需修改）
+          </summary>
+          <div class="mt-4 space-y-4">
         <GroupAntiDistillationSettings
           v-if="['openai', 'anthropic'].includes(editForm.platform)"
           :group-id="editingGroup.id"
@@ -2322,6 +2362,8 @@
           v-model:over-limit="editForm.max_reasoning_effort_over_limit"
           v-model:mappings="editForm.reasoning_effort_mappings"
         />
+          </div>
+        </details>
         <div v-if="editForm.subscription_type !== 'subscription'">
           <div class="mb-1.5 flex items-center gap-1">
             <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -2434,6 +2476,14 @@
           </div>
         </div>
 
+        <details
+          :open="!isClean"
+          class="rounded-xl border border-gray-200 p-3 dark:border-dark-700"
+        >
+          <summary class="cursor-pointer select-none text-sm font-medium text-gray-700 dark:text-gray-200">
+            高级协议、路由与多媒体计价（选填，常规使用无需修改）
+          </summary>
+          <div class="mt-4 space-y-5">
         <div class="border-t pt-4">
           <div class="mb-3 flex items-center justify-between gap-3">
             <div>
@@ -3702,6 +3752,8 @@
             {{ t("admin.groups.modelRouting.addRule") }}
           </button>
         </div>
+          </div>
+        </details>
         </template>
       </form>
 
@@ -4280,6 +4332,7 @@ import { useRoute } from "vue-router";
 import { useAppStore } from "@/stores/app";
 import { useAuthStore } from "@/stores/auth";
 import { useOnboardingStore } from "@/stores/onboarding";
+import { useUIProfile } from "@/config/uiProfile";
 import { adminAPI } from "@/api/admin";
 import type {
   AdminGroup,
@@ -4523,6 +4576,7 @@ const { t } = useI18n();
 const appStore = useAppStore();
 const authStore = useAuthStore();
 const onboardingStore = useOnboardingStore();
+const { isClean } = useUIProfile();
 
 const ALWAYS_VISIBLE_COLUMNS = new Set(["name", "actions"]);
 // Default hidden columns (hidden on first load / after schema bumps).

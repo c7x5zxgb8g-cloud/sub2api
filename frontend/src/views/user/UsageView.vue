@@ -1,7 +1,7 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
-      <section v-if="showUsageControls" class="card space-y-2 p-4 sm:p-6" aria-labelledby="usage-help-title">
+      <section v-if="showUsageControls && !isClean" class="card space-y-2 p-4 sm:p-6" aria-labelledby="usage-help-title">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 id="usage-help-title" class="font-semibold text-gray-900 dark:text-white">{{ t('usage.troubleshooting.title') }}</h2>
           <span v-if="appStore.cachedPublicSettings?.teams_enabled === true && !authStore.isSimpleMode" class="inline-flex items-center gap-2">
@@ -14,74 +14,87 @@
         <p class="text-sm text-gray-600 dark:text-gray-300">{{ t('usage.troubleshooting.billing') }}</p>
         <p v-if="errorViewEnabled" class="text-sm text-gray-600 dark:text-gray-300">{{ t('usage.troubleshooting.hint') }}</p>
       </section>
+      <div
+        v-if="showUsageControls && isClean && appStore.cachedPublicSettings?.teams_enabled === true && !authStore.isSimpleMode"
+        class="flex items-center justify-end"
+      >
+        <RouterLink to="/teams?tab=usage" class="text-sm font-medium text-primary-700 hover:underline dark:text-primary-300" data-testid="team-usage-shortcut">
+          {{ t('teams.workspace.teamUsage') }} →
+        </RouterLink>
+      </div>
       <UsageStatsCards v-if="showUsageControls && usageStats" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
       <p v-else-if="showUsageControls" class="card p-4 text-sm text-gray-500" role="status">
         {{ endpointStatsLoading ? t('common.loading') : t('usage.statsUnavailable') }}
       </p>
 
       <div v-if="showUsageControls" class="space-y-4">
-        <div class="card p-4">
-          <div class="flex flex-wrap items-center gap-4">
-            <div class="flex items-center gap-2">
-              <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.timeRange') }}:</span>
-              <DateRangePicker
-                rolling24-hours
-                v-model:start-date="startDate"
-                v-model:end-date="endDate"
-                @change="onDateRangeChange"
-              />
-            </div>
-            <div class="ml-auto flex items-center gap-2">
-              <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.granularity') }}:</span>
-              <div class="w-28">
-                <Select v-model="granularity" :options="granularityOptions" @change="loadChartData" />
+        <details :open="!isClean" class="card p-4">
+          <summary v-if="isClean" class="cursor-pointer select-none text-sm font-medium text-gray-700 dark:text-gray-200">
+            展开统计图表（模型 / 分组 / 端点分布与 Token 趋势）
+          </summary>
+          <div :class="isClean ? 'mt-4 space-y-4' : 'space-y-4'">
+            <div class="flex flex-wrap items-center gap-4">
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.timeRange') }}:</span>
+                <DateRangePicker
+                  rolling24-hours
+                  v-model:start-date="startDate"
+                  v-model:end-date="endDate"
+                  @change="onDateRangeChange"
+                />
+              </div>
+              <div class="ml-auto flex items-center gap-2">
+                <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.granularity') }}:</span>
+                <div class="w-28">
+                  <Select v-model="granularity" :options="granularityOptions" @change="loadChartData" />
+                </div>
               </div>
             </div>
+
+            <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              <ModelDistributionChart
+                v-model:metric="modelDistributionMetric"
+                :model-stats="requestedModelStats"
+                :loading="modelStatsLoading"
+                :show-source-toggle="false"
+                :show-metric-toggle="true"
+                :enable-breakdown="false"
+                :show-account-cost="false"
+                :start-date="startDate"
+                :end-date="endDate"
+              />
+              <GroupDistributionChart
+                v-model:metric="groupDistributionMetric"
+                :group-stats="groupStats"
+                :loading="chartsLoading"
+                :show-metric-toggle="true"
+                :enable-breakdown="false"
+                :show-account-cost="false"
+                :start-date="startDate"
+                :end-date="endDate"
+              />
+            </div>
+
+            <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              <EndpointDistributionChart
+                v-model:source="endpointDistributionSource"
+                v-model:metric="endpointDistributionMetric"
+                :endpoint-stats="inboundEndpointStats"
+                :upstream-endpoint-stats="upstreamEndpointStats"
+                :endpoint-path-stats="endpointPathStats"
+                :loading="endpointStatsLoading"
+                :show-source-toggle="false"
+                :show-metric-toggle="true"
+                :enable-breakdown="false"
+                :show-account-cost="false"
+                :title="t('usage.endpointDistribution')"
+                :start-date="startDate"
+                :end-date="endDate"
+              />
+              <TokenUsageTrend :trend-data="trendData" :loading="chartsLoading" />
+            </div>
           </div>
-        </div>
-
-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <ModelDistributionChart
-            v-model:metric="modelDistributionMetric"
-            :model-stats="requestedModelStats"
-            :loading="modelStatsLoading"
-            :show-source-toggle="false"
-            :show-metric-toggle="true"
-            :enable-breakdown="false"
-            :show-account-cost="false"
-            :start-date="startDate"
-            :end-date="endDate"
-          />
-          <GroupDistributionChart
-            v-model:metric="groupDistributionMetric"
-            :group-stats="groupStats"
-            :loading="chartsLoading"
-            :show-metric-toggle="true"
-            :enable-breakdown="false"
-            :show-account-cost="false"
-            :start-date="startDate"
-            :end-date="endDate"
-          />
-        </div>
-
-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <EndpointDistributionChart
-            v-model:source="endpointDistributionSource"
-            v-model:metric="endpointDistributionMetric"
-            :endpoint-stats="inboundEndpointStats"
-            :upstream-endpoint-stats="upstreamEndpointStats"
-            :endpoint-path-stats="endpointPathStats"
-            :loading="endpointStatsLoading"
-            :show-source-toggle="false"
-            :show-metric-toggle="true"
-            :enable-breakdown="false"
-            :show-account-cost="false"
-            :title="t('usage.endpointDistribution')"
-            :start-date="startDate"
-            :end-date="endDate"
-          />
-          <TokenUsageTrend :trend-data="trendData" :loading="chartsLoading" />
-        </div>
+        </details>
       </div>
 
       <div v-if="showUsageControls" class="card p-6">
@@ -121,26 +134,42 @@
               <label class="input-label">{{ t('usage.model') }}</label>
               <Select v-model="filters.model" :options="modelOptions" searchable @change="applyFilters" />
             </div>
-            <div class="w-full sm:w-auto sm:min-w-[200px]">
-              <label class="input-label">{{ t('admin.usage.group') }}</label>
-              <Select v-model="filters.group_id" :options="groupOptions" searchable @change="applyFilters" />
+            <div v-if="isClean" class="w-full sm:w-auto">
+              <label class="input-label">{{ t('admin.dashboard.timeRange') }}</label>
+              <DateRangePicker
+                rolling24-hours
+                v-model:start-date="startDate"
+                v-model:end-date="endDate"
+                @change="onDateRangeChange"
+              />
             </div>
-            <div class="w-full sm:w-auto sm:min-w-[180px]">
-              <label class="input-label">{{ t('usage.type') }}</label>
-              <Select v-model="filters.request_type" :options="requestTypeOptions" @change="applyFilters" />
-            </div>
-            <div class="w-full sm:w-auto sm:min-w-[180px]">
-              <label class="input-label">{{ t('usage.compactionFilter') }}</label>
-              <Select v-model="filters.native_compaction_v2" :options="compactionOptions" @change="applyFilters" />
-            </div>
-            <div v-if="subscriptionFeatureEnabled" class="w-full sm:w-auto sm:min-w-[200px]">
-              <label class="input-label">{{ t('admin.usage.billingType') }}</label>
-              <Select v-model="filters.billing_type" :options="billingTypeOptions" @change="applyFilters" />
-            </div>
-            <div class="w-full sm:w-auto sm:min-w-[200px]">
-              <label class="input-label">{{ t('admin.usage.billingMode') }}</label>
-              <Select v-model="filters.billing_mode" :options="billingModeOptions" @change="applyFilters" />
-            </div>
+            <details :open="!isClean" class="w-full">
+              <summary v-if="isClean" class="cursor-pointer select-none text-xs font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+                更多筛选（分组 / 请求类型 / 计费模式）
+              </summary>
+              <div :class="isClean ? 'mt-3 flex flex-wrap items-end gap-4' : 'flex flex-wrap items-end gap-4'">
+                <div class="w-full sm:w-auto sm:min-w-[200px]">
+                  <label class="input-label">{{ t('admin.usage.group') }}</label>
+                  <Select v-model="filters.group_id" :options="groupOptions" searchable @change="applyFilters" />
+                </div>
+                <div class="w-full sm:w-auto sm:min-w-[180px]">
+                  <label class="input-label">{{ t('usage.type') }}</label>
+                  <Select v-model="filters.request_type" :options="requestTypeOptions" @change="applyFilters" />
+                </div>
+                <div class="w-full sm:w-auto sm:min-w-[180px]">
+                  <label class="input-label">{{ t('usage.compactionFilter') }}</label>
+                  <Select v-model="filters.native_compaction_v2" :options="compactionOptions" @change="applyFilters" />
+                </div>
+                <div v-if="subscriptionFeatureEnabled" class="w-full sm:w-auto sm:min-w-[200px]">
+                  <label class="input-label">{{ t('admin.usage.billingType') }}</label>
+                  <Select v-model="filters.billing_type" :options="billingTypeOptions" @change="applyFilters" />
+                </div>
+                <div class="w-full sm:w-auto sm:min-w-[200px]">
+                  <label class="input-label">{{ t('admin.usage.billingMode') }}</label>
+                  <Select v-model="filters.billing_mode" :options="billingModeOptions" @change="applyFilters" />
+                </div>
+              </div>
+            </details>
           </div>
 
           <div class="flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
@@ -268,6 +297,7 @@ import UsageApiGuide from '@/components/usage/UsageApiGuide.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import { useAuthStore } from '@/stores/auth'
+import { useUIProfile } from '@/config/uiProfile'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
 import GroupDistributionChart from '@/components/charts/GroupDistributionChart.vue'
 import EndpointDistributionChart from '@/components/charts/EndpointDistributionChart.vue'
@@ -300,6 +330,7 @@ import { COMMON_ERROR_STATUS_CODES, formatErrorStatusLabel } from '@/utils/error
 const { t } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
+const { isClean } = useUIProfile()
 
 type DistributionMetric = 'tokens' | 'actual_cost'
 type EndpointSource = 'inbound' | 'upstream' | 'path'

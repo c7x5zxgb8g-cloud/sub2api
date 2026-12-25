@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AppSidebar from '../AppSidebar.vue'
 import zh from '@/i18n/locales/zh'
 import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
+import { setUIMode } from '@/config/uiProfile'
 
 const fixture = vi.hoisted(() => ({ auth: {} as any, app: {} as any, admin: {} as any }))
 vi.mock('@/stores', () => ({
@@ -20,6 +21,9 @@ vi.mock('@/composables/useBatchImageAccess', () => ({ useBatchImageAccess: () =>
 let wrapper: ReturnType<typeof mount> | undefined
 beforeEach(() => {
   localStorage.clear()
+  // Existing full-navigation regression suite below exercises original ranxi menus;
+  // dedicated clean-mode tests explicitly switch to 'clean'.
+  setUIMode('full')
   fixture.auth = reactive({ isAdmin: false, isObserver: false, isSimpleMode: false, user: { id: 1177 } })
   fixture.app = reactive({ sidebarCollapsed: false, mobileOpen: false, sidebarScrollTop: 0, siteName: 'Preview', docUrl: 'https://example.com/docs', publicSettingsLoaded: true,
     cachedPublicSettings: { payment_enabled: true, subscription_enabled: true, support_ticket_enabled: true, channel_monitor_enabled: true },
@@ -247,5 +251,54 @@ describe('customer navigation rendered behavior', () => {
     await setup(true)
     expect(wrapper!.find(teamNotice).exists()).toBe(false)
     expect(wrapper!.get('a[href="/connect"]').find('[data-testid="new-feature-badge"]').exists()).toBe(false)
+  })
+})
+
+describe('clean UI profile navigation', () => {
+  beforeEach(() => {
+    setUIMode('clean')
+  })
+
+  it('keeps only core user routes in clean mode and hides ranxi marketing/experimental routes', async () => {
+    fixture.app.cachedPublicSettings.teams_enabled = true
+    await setup(true, true, true)
+    expect(paths()).toEqual(['/dashboard', '/keys', '/teams', '/usage', '/connect', '/profile', 'https://example.com/docs'])
+    for (const hidden of ['/video-tasks', '/billing', '/purchase', '/orders', '/subscriptions', '/settings/app-grants', '/security-records', '/monitor']) {
+      expect(paths()).not.toContain(hidden)
+    }
+    expect(wrapper!.findComponent({ name: 'CustomerSidebarSummary' }).exists()).toBe(false)
+  })
+
+  it('shows 10 core admin items + collapsible advanced tools, collapses personal section, and silences NewFeatureBadge in clean mode', async () => {
+    fixture.auth.isAdmin = true
+    fixture.app.cachedPublicSettings.teams_enabled = true
+    await setup(true)
+
+    const visiblePaths = paths()
+    for (const core of ['/admin/dashboard', '/admin/collaboration', '/admin/users', '/admin/accounts', '/admin/groups', '/admin/proxies', '/admin/usage', '/admin/settings']) {
+      expect(visiblePaths).toContain(core)
+    }
+    // Ranxi smart-ops & experimental entries hidden
+    expect(wrapper!.text()).not.toContain('智能运维')
+    expect(wrapper!.text()).toContain('高级工具')
+    expect(wrapper!.get('a[href="/admin/collaboration"]').text()).toBe('团队管理')
+
+    // All NewFeatureBadge instances silenced in clean mode
+    expect(wrapper!.findAll('[data-testid="new-feature-badge"]')).toHaveLength(0)
+
+    // Personal section starts collapsed in clean mode and expands on click
+    const personalToggle = wrapper!.get('[data-testid="admin-personal-toggle"]')
+    expect(personalToggle.attributes('aria-expanded')).toBe('false')
+    expect(paths()).not.toContain('/keys')
+    await personalToggle.trigger('click')
+    await flushPromises()
+    expect(personalToggle.attributes('aria-expanded')).toBe('true')
+    expect(paths()).toContain('/keys')
+    expect(paths()).toContain('/teams')
+
+    // Switching back to full mode restores smart-ops and full navigation
+    setUIMode('full')
+    await flushPromises()
+    expect(wrapper!.text()).toContain('智能运维')
   })
 })
