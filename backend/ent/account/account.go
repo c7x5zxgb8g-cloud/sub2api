@@ -94,6 +94,8 @@ const (
 	FieldQuarantineReason = "quarantine_reason"
 	// FieldOauthExpiresAt holds the string denoting the oauth_expires_at field in the database.
 	FieldOauthExpiresAt = "oauth_expires_at"
+	// FieldStreamOnly holds the string denoting the stream_only field in the database.
+	FieldStreamOnly = "stream_only"
 	// EdgeGroups holds the string denoting the groups edge name in mutations.
 	EdgeGroups = "groups"
 	// EdgeProxy holds the string denoting the proxy edge name in mutations.
@@ -186,6 +188,7 @@ var Columns = []string{
 	FieldWarmupUntil,
 	FieldQuarantineReason,
 	FieldOauthExpiresAt,
+	FieldStreamOnly,
 }
 
 var (
@@ -256,6 +259,8 @@ var (
 	DefaultConsecutiveFailures int
 	// DefaultStateChangedAt holds the default value on creation for the "state_changed_at" field.
 	DefaultStateChangedAt func() time.Time
+	// DefaultStreamOnly holds the default value on creation for the "stream_only" field.
+	DefaultStreamOnly bool
 )
 
 // QuotaDimension defines the type for the "quota_dimension" enum field.
@@ -475,6 +480,11 @@ func ByQuarantineReason(opts ...sql.OrderTermOption) OrderOption {
 // ByOauthExpiresAt orders the results by the oauth_expires_at field.
 func ByOauthExpiresAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldOauthExpiresAt, opts...).ToFunc()
+}
+
+// ByStreamOnly orders the results by the stream_only field.
+func ByStreamOnly(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldStreamOnly, opts...).ToFunc()
 }
 
 // ByGroupsCount orders the results by groups count.

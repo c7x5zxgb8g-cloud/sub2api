@@ -531,6 +531,20 @@ func (_c *AccountCreate) SetNillableOauthExpiresAt(v *time.Time) *AccountCreate 
 	return _c
 }
 
+// SetStreamOnly sets the "stream_only" field.
+func (_c *AccountCreate) SetStreamOnly(v bool) *AccountCreate {
+	_c.mutation.SetStreamOnly(v)
+	return _c
+}
+
+// SetNillableStreamOnly sets the "stream_only" field if the given value is not nil.
+func (_c *AccountCreate) SetNillableStreamOnly(v *bool) *AccountCreate {
+	if v != nil {
+		_c.SetStreamOnly(*v)
+	}
+	return _c
+}
+
 // AddGroupIDs adds the "groups" edge to the Group entity by IDs.
 func (_c *AccountCreate) AddGroupIDs(ids ...int64) *AccountCreate {
 	_c.mutation.AddGroupIDs(ids...)
@@ -716,6 +730,10 @@ func (_c *AccountCreate) defaults() error {
 		v := account.DefaultStateChangedAt()
 		_c.mutation.SetStateChangedAt(v)
 	}
+	if _, ok := _c.mutation.StreamOnly(); !ok {
+		v := account.DefaultStreamOnly
+		_c.mutation.SetStreamOnly(v)
+	}
 	return nil
 }
 
@@ -812,6 +830,9 @@ func (_c *AccountCreate) check() error {
 	}
 	if _, ok := _c.mutation.StateChangedAt(); !ok {
 		return &ValidationError{Name: "state_changed_at", err: errors.New(`ent: missing required field "Account.state_changed_at"`)}
+	}
+	if _, ok := _c.mutation.StreamOnly(); !ok {
+		return &ValidationError{Name: "stream_only", err: errors.New(`ent: missing required field "Account.stream_only"`)}
 	}
 	return nil
 }
@@ -987,6 +1008,10 @@ func (_c *AccountCreate) createSpec() (*Account, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.OauthExpiresAt(); ok {
 		_spec.SetField(account.FieldOauthExpiresAt, field.TypeTime, value)
 		_node.OauthExpiresAt = &value
+	}
+	if value, ok := _c.mutation.StreamOnly(); ok {
+		_spec.SetField(account.FieldStreamOnly, field.TypeBool, value)
+		_node.StreamOnly = value
 	}
 	if nodes := _c.mutation.GroupsIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
@@ -1747,6 +1772,18 @@ func (u *AccountUpsert) UpdateOauthExpiresAt() *AccountUpsert {
 // ClearOauthExpiresAt clears the value of the "oauth_expires_at" field.
 func (u *AccountUpsert) ClearOauthExpiresAt() *AccountUpsert {
 	u.SetNull(account.FieldOauthExpiresAt)
+	return u
+}
+
+// SetStreamOnly sets the "stream_only" field.
+func (u *AccountUpsert) SetStreamOnly(v bool) *AccountUpsert {
+	u.Set(account.FieldStreamOnly, v)
+	return u
+}
+
+// UpdateStreamOnly sets the "stream_only" field to the value that was provided on create.
+func (u *AccountUpsert) UpdateStreamOnly() *AccountUpsert {
+	u.SetExcluded(account.FieldStreamOnly)
 	return u
 }
 
@@ -2520,6 +2557,20 @@ func (u *AccountUpsertOne) UpdateOauthExpiresAt() *AccountUpsertOne {
 func (u *AccountUpsertOne) ClearOauthExpiresAt() *AccountUpsertOne {
 	return u.Update(func(s *AccountUpsert) {
 		s.ClearOauthExpiresAt()
+	})
+}
+
+// SetStreamOnly sets the "stream_only" field.
+func (u *AccountUpsertOne) SetStreamOnly(v bool) *AccountUpsertOne {
+	return u.Update(func(s *AccountUpsert) {
+		s.SetStreamOnly(v)
+	})
+}
+
+// UpdateStreamOnly sets the "stream_only" field to the value that was provided on create.
+func (u *AccountUpsertOne) UpdateStreamOnly() *AccountUpsertOne {
+	return u.Update(func(s *AccountUpsert) {
+		s.UpdateStreamOnly()
 	})
 }
 
@@ -3459,6 +3510,20 @@ func (u *AccountUpsertBulk) UpdateOauthExpiresAt() *AccountUpsertBulk {
 func (u *AccountUpsertBulk) ClearOauthExpiresAt() *AccountUpsertBulk {
 	return u.Update(func(s *AccountUpsert) {
 		s.ClearOauthExpiresAt()
+	})
+}
+
+// SetStreamOnly sets the "stream_only" field.
+func (u *AccountUpsertBulk) SetStreamOnly(v bool) *AccountUpsertBulk {
+	return u.Update(func(s *AccountUpsert) {
+		s.SetStreamOnly(v)
+	})
+}
+
+// UpdateStreamOnly sets the "stream_only" field to the value that was provided on create.
+func (u *AccountUpsertBulk) UpdateStreamOnly() *AccountUpsertBulk {
+	return u.Update(func(s *AccountUpsert) {
+		s.UpdateStreamOnly()
 	})
 }
 

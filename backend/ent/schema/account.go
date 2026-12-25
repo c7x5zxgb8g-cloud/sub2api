@@ -209,7 +209,6 @@ func (Account) Fields() []ent.Field {
 			Comment("Parent account id for a linked spark shadow (NULL = normal)."),
 		field.Enum("quota_dimension").Values("global", "spark").Default("global").
 			Comment("'global' (default) or 'spark' (shadow reads codex_bengalfox)."),
-
 		// ========== 账号生命周期状态机与健康分字段 ==========
 		field.String("lifecycle_state").
 			MaxLen(20).
@@ -242,6 +241,9 @@ func (Account) Fields() []ent.Field {
 			Nillable().
 			SchemaType(map[string]string{dialect.Postgres: "timestamptz"}).
 			Comment("OAuth access_token expiry synced from credentials.expires_at for indexed refresh pagination."),
+		field.Bool("stream_only").
+			Default(false).
+			Comment("Whether this account only accepts streaming requests."),
 	}
 }
 

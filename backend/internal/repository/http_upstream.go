@@ -33,6 +33,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/nativeipv6"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/proxyurl"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/proxyutil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/servertiming"
@@ -283,8 +284,11 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
 		return nil, service.ErrDirectEgressBlocked
 	}
 	// Reject blocked/invalid proxy routes before host validation can resolve DNS.
-	if _, _, err := proxyurl.Parse(proxyURL); err != nil {
+	if _, route, err := proxyurl.Parse(proxyURL); err != nil {
 		return nil, err
+	} else if route != nil && route.Scheme == nativeipv6.Scheme && !nativeipv6.IsReady(route.Hostname()) {
+		// A pooled connection can outlive the source's ready state.
+		return nil, nativeipv6.ErrSourceNotReady
 	}
 	if req != nil {
 		if err := service.ValidateOAuth429Upstream(req, accountID); err != nil {
@@ -383,8 +387,11 @@ func (s *httpUpstreamService) DoWithTLS(req *http.Request, proxyURL string, acco
 		return nil, service.ErrDirectEgressBlocked
 	}
 	// Reject blocked/invalid proxy routes before host validation can resolve DNS.
-	if _, _, err := proxyurl.Parse(proxyURL); err != nil {
+	if _, route, err := proxyurl.Parse(proxyURL); err != nil {
 		return nil, err
+	} else if route != nil && route.Scheme == nativeipv6.Scheme && !nativeipv6.IsReady(route.Hostname()) {
+		// A pooled connection can outlive the source's ready state.
+		return nil, nativeipv6.ErrSourceNotReady
 	}
 	if req != nil {
 		if err := service.ValidateOAuth429Upstream(req, accountID); err != nil {
@@ -1812,6 +1819,10 @@ func normalizeProxyURL(raw string) (string, *url.URL, error) {
 	if parsed == nil {
 		return directProxyKey, nil, nil
 	}
+	if parsed.Scheme == nativeipv6.Scheme {
+		// proxyurl.Parse 已统一写法；下面的 host 处理会去掉 IPv6 方括号
+		return parsed.String(), parsed, nil
+	}
 	// 规范化：小写 scheme/host，去除路径和查询参数
 	parsed.Scheme = strings.ToLower(parsed.Scheme)
 	parsed.Host = strings.ToLower(parsed.Host)
@@ -2004,6 +2015,7 @@ func enableHTTP2KeepAlive(transport *http.Transport, protocolMode string) (*http
 //   - http: HTTP 代理，使用 tlsfingerprint.HTTPProxyDialer（CONNECT 隧道 + utls 握手）
 //   - https: HTTPS 代理，使用 tlsfingerprint.HTTPSProxyDialer（外层 TLS -> CONNECT 隧道 -> 内层 utls 握手）
 //   - socks5/socks5h: SOCKS5 代理，使用 tlsfingerprint.SOCKS5ProxyDialer（SOCKS5 隧道 + utls 握手）
+//   - ipv6: 本机固定 IPv6 出口，使用 TLSFingerprintDialer 并绑定源地址
 func buildUpstreamTransportWithTLSFingerprint(settings poolSettings, proxyURL *url.URL, profile *tlsfingerprint.Profile, protocolModes ...string) (http.RoundTripper, error) {
 	protocolMode := ""
 	if len(protocolModes) > 0 {
@@ -2016,6 +2028,7 @@ func buildUpstreamTransportWithTLSFingerprint(settings poolSettings, proxyURL *u
 	}
 
 	var dialTLS func(ctx context.Context, network, addr string) (net.Conn, error)
+	var baseDial func(ctx context.Context, network, addr string) (net.Conn, error)
 
 	// 根据代理类型选择合适的 TLS 指纹 Dialer
 	if proxyURL == nil {
@@ -2041,6 +2054,15 @@ func buildUpstreamTransportWithTLSFingerprint(settings poolSettings, proxyURL *u
 			slog.Debug("tls_fingerprint_transport_http_connect", "proxy", proxyURL.Host)
 			httpDialer := tlsfingerprint.NewHTTPProxyDialer(effectiveProfile, proxyURL)
 			dialTLS = httpDialer.DialTLSContext
+		case nativeipv6.Scheme:
+			// 本机固定 IPv6 出口：没有代理隧道，保留 TLS 指纹，只换 TCP 源地址
+			slog.Debug("tls_fingerprint_transport_native_ipv6", "source", proxyURL.Host)
+			var err error
+			baseDial, err = nativeipv6.Dialer(proxyURL)
+			if err != nil {
+				return nil, err
+			}
+			dialTLS = tlsfingerprint.NewDialer(effectiveProfile, baseDial).DialTLSContext
 		default:
 			// 未知代理类型，回退到普通代理配置（无 TLS 指纹）
 			slog.Debug("tls_fingerprint_transport_unknown_scheme_fallback", "scheme", scheme)
@@ -2079,6 +2101,7 @@ func buildUpstreamTransportWithTLSFingerprint(settings poolSettings, proxyURL *u
 	}
 
 	return &http.Transport{
+		DialContext:           baseDial,
 		MaxIdleConns:          settings.maxIdleConns,
 		MaxIdleConnsPerHost:   settings.maxIdleConnsPerHost,
 		MaxConnsPerHost:       settings.maxConnsPerHost,

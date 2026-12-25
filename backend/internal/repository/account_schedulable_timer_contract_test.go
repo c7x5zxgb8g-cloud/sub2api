@@ -33,7 +33,7 @@ func timerContractAccountRows(status string, schedulable bool) *sqlmock.Rows {
 		int64(7), now, now, nil, "after", nil, service.PlatformAnthropic, service.AccountTypeAPIKey,
 		[]byte(`{}`), []byte(`{}`), nil, nil, 1, nil, 1, 1.0, 1.0,
 		status, nil, nil, nil, false, schedulable, nil, nil, nil, nil, nil, nil, nil, nil, nil, service.QuotaDimensionGlobal,
-		"active", 100, 0, now, nil, nil, nil,
+		"active", 100, 0, now, nil, nil, nil, false,
 	)
 }
 func TestAccountTimerRepositoryOrdinaryEditDoesNotWriteSchedulingBit(t *testing.T) {

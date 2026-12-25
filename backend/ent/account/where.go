@@ -235,6 +235,11 @@ func OauthExpiresAt(v time.Time) predicate.Account {
 	return predicate.Account(sql.FieldEQ(FieldOauthExpiresAt, v))
 }
 
+// StreamOnly applies equality check predicate on the "stream_only" field. It's identical to StreamOnlyEQ.
+func StreamOnly(v bool) predicate.Account {
+	return predicate.Account(sql.FieldEQ(FieldStreamOnly, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.Account {
 	return predicate.Account(sql.FieldEQ(FieldCreatedAt, v))
@@ -2043,6 +2048,16 @@ func OauthExpiresAtIsNil() predicate.Account {
 // OauthExpiresAtNotNil applies the NotNil predicate on the "oauth_expires_at" field.
 func OauthExpiresAtNotNil() predicate.Account {
 	return predicate.Account(sql.FieldNotNull(FieldOauthExpiresAt))
+}
+
+// StreamOnlyEQ applies the EQ predicate on the "stream_only" field.
+func StreamOnlyEQ(v bool) predicate.Account {
+	return predicate.Account(sql.FieldEQ(FieldStreamOnly, v))
+}
+
+// StreamOnlyNEQ applies the NEQ predicate on the "stream_only" field.
+func StreamOnlyNEQ(v bool) predicate.Account {
+	return predicate.Account(sql.FieldNEQ(FieldStreamOnly, v))
 }
 
 // HasGroups applies the HasEdge predicate on the "groups" edge.

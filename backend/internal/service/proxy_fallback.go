@@ -76,10 +76,12 @@ func ResolveProxyFallbackTargetWithPolicy(
 	now time.Time,
 	policy ProxyFallbackPolicy,
 ) (*int64, bool, error) {
+	if start.IsNativeIPv6() {
+		return nil, false, nil
+	}
 	strictAccount := IsStrictProxyAccount(policy.Platform, policy.AccountType)
 	forbidDirect := policy.ForbidDirect || strictAccount
 	forbidShared := policy.ForbidSharedBackups || strictAccount
-
 	switch start.FallbackMode {
 	case FallbackModeDirect:
 		if forbidDirect {
@@ -97,7 +99,7 @@ func ResolveProxyFallbackTargetWithPolicy(
 				return nil, false, nil
 			}
 			p, ok := byID[*curID]
-			if !ok {
+			if !ok || p.IsNativeIPv6() {
 				return nil, false, nil
 			}
 			// Disabled, expired, or quarantined nodes may define a fallback,
