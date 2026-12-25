@@ -3,6 +3,8 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import { describe, it, expect, vi } from 'vitest'
 import ChannelConfig from '../ChannelConfigView.vue'
 import { profitScopeFromQuery } from '../channelConfigScope'
+const listChannelsMock = vi.hoisted(() => vi.fn())
+vi.mock('@/api/admin', () => ({ adminAPI: { channels: { list: listChannelsMock } } }))
 vi.mock('vue-i18n',()=>({useI18n:()=>({t:(key:string)=>key})}))
 vi.mock('@/stores/auth',()=>({useAuthStore:()=>({user:{id:1}})}))
 vi.mock('@/components/layout/AppLayout.vue',()=>({default:{template:'<main><slot /></main>'}}))
@@ -30,6 +32,28 @@ describe('channel configuration',()=>{
   ;(directory.element as HTMLDetailsElement).open = true
   await directory.trigger('toggle'); await flushPromises()
   await vi.waitFor(() => expect(w.find('[data-testid="manager"]').exists()).toBe(true))
+  w.unmount()
+ })
+ it('loads channel options into select, preserves unknown URL channel_id, and links to pricing workbench', async () => {
+  listChannelsMock.mockResolvedValueOnce({
+   items: [
+    { id: 1, name: 'tokease-词元工厂' },
+    { id: 2, name: 'tokease-云服务商' },
+   ],
+  })
+  const router = createRouter({
+   history: createMemoryHistory(),
+   routes: [
+    { path: '/admin/channel-config', component: ChannelConfig },
+    { path: '/admin/channels/pricing', component: { template: '<div />' } },
+   ],
+  })
+  await router.push('/admin/channel-config?channel_id=99')
+  const w = mount(ChannelConfig, { global: { plugins: [router] } })
+  await flushPromises()
+  const optionLabels = w.get('[data-testid="channel-scope-select"]').findAll('option').map(o => o.text())
+  expect(optionLabels).toEqual(['channelConfig.allChannelsOption', '#1 · tokease-词元工厂', '#2 · tokease-云服务商', '#99'])
+  expect(w.get('[data-testid="open-channel-pricing-workbench-link"]').attributes('href')).toBe('/admin/channels/pricing?workbench=99')
   w.unmount()
  })
 })

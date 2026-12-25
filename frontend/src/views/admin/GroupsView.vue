@@ -517,7 +517,7 @@
           v-if="isClean"
           class="rounded-xl border border-blue-200 bg-blue-50/80 px-3.5 py-2.5 text-xs leading-relaxed text-blue-900 dark:border-blue-800/60 dark:bg-blue-950/30 dark:text-blue-200"
         >
-          <strong>快速新建指引：</strong>只需填写下方的<strong>基础配置</strong>（分组名称、目标平台、计费倍率、是否专属）即可保存；复杂协议限制与图片/视频计价已收起至「高级配置」。
+          <strong>快速新建指引：</strong>只需填写下方的<strong>基础配置</strong>（分组名称、目标平台、计费倍率、是否专属）即可保存；复杂协议限制与图片/视频计价已收起至「高级配置」。不同质量/价格档位（如词元工厂、云服务商、原厂直连）建议保持独立分组，按客户购买档位分别绑定 API Key，避免同名模型跨档混路由。
         </div>
         <div>
           <GroupI18nField
@@ -2164,7 +2164,7 @@
           v-if="isClean"
           class="rounded-xl border border-blue-200 bg-blue-50/80 px-3.5 py-2.5 text-xs leading-relaxed text-blue-900 dark:border-blue-800/60 dark:bg-blue-950/30 dark:text-blue-200"
         >
-          <strong>快速编辑指引：</strong>日常只需修改<strong>基础配置</strong>（名称、倍率、专属/公共、状态）；复杂协议限制与图片/视频计价已收起至「高级配置」。
+          <strong>快速编辑指引：</strong>日常只需修改<strong>基础配置</strong>（名称、倍率、专属/公共、状态）；复杂协议限制与图片/视频计价已收起至「高级配置」。不同质量/价格档位（如词元工厂、云服务商、原厂直连）建议保持独立分组，按客户购买档位分别绑定 API Key，避免同名模型跨档混路由。
         </div>
         <div>
           <GroupI18nField

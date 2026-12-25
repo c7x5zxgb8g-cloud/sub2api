@@ -2,6 +2,23 @@
   <AppLayout>
     <TablePageLayout>
       <template #filters>
+        <!-- Business Guide Card -->
+        <div class="mb-4 rounded-xl border border-blue-200/80 bg-blue-50/70 px-4 py-3 text-xs text-blue-900 dark:border-blue-800/60 dark:bg-blue-950/30 dark:text-blue-100">
+          <div class="flex items-start gap-2.5">
+            <Icon name="infoCircle" size="md" class="mt-0.5 flex-shrink-0 text-blue-500 dark:text-blue-400" />
+            <div class="space-y-1">
+              <div class="font-semibold text-blue-950 dark:text-blue-100">
+                {{ t('admin.channels.guideTitle') }}
+              </div>
+              <p class="leading-5 text-blue-900/90 dark:text-blue-200/90">
+                {{ t('admin.channels.guideBody') }}
+                <span class="font-medium">{{ t('admin.channels.guidePlanA') }}</span>
+                {{ t('admin.channels.guideWorkbenchTip') }}
+              </p>
+            </div>
+          </div>
+        </div>
+
         <div class="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
           <!-- Left: Search + Filters -->
           <div class="flex flex-1 flex-wrap items-center gap-3">
@@ -84,8 +101,14 @@
           default-sort-order="desc"
           @sort="handleSort"
         >
-          <template #cell-name="{ value }">
-            <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
+          <template #cell-name="{ row, value }">
+            <button
+              type="button"
+              class="text-left font-medium text-gray-900 transition-colors hover:text-primary-600 dark:text-white dark:hover:text-primary-400"
+              @click="openPricingWorkbench(row)"
+            >
+              {{ value }}
+            </button>
           </template>
 
           <template #cell-description="{ value }">
@@ -100,21 +123,56 @@
           </template>
 
           <template #cell-group_count="{ row }">
-            <span
-              class="inline-flex items-center rounded bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800 dark:bg-dark-600 dark:text-gray-300"
+            <div
+              v-if="getChannelGroupNames(row).length > 0"
+              class="flex flex-wrap items-center gap-1"
+              :title="getChannelGroupNames(row).join(', ')"
             >
-              {{ (row.group_ids || []).length }}
-              {{ t('admin.channels.groupsUnit', 'groups') }}
+              <span
+                v-for="name in getChannelGroupNames(row).slice(0, 3)"
+                :key="name"
+                class="inline-flex max-w-[140px] truncate rounded bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800 dark:bg-dark-600 dark:text-gray-200"
+              >
+                {{ name }}
+              </span>
+              <span
+                v-if="getChannelGroupNames(row).length > 3"
+                class="inline-flex items-center rounded bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-500 dark:bg-dark-700 dark:text-gray-400"
+              >
+                +{{ getChannelGroupNames(row).length - 3 }}
+              </span>
+            </div>
+            <span v-else class="text-xs text-gray-400 dark:text-gray-500">
+              {{ t('admin.channels.noGroupsBound') }}
             </span>
           </template>
 
           <template #cell-pricing_count="{ row }">
-            <span
-              class="inline-flex items-center rounded bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800 dark:bg-dark-600 dark:text-gray-300"
-            >
-              {{ (row.model_pricing || []).length }}
-              {{ t('admin.channels.pricingUnit', 'pricing rules') }}
-            </span>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span
+                class="inline-flex items-center rounded bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800 dark:bg-dark-600 dark:text-gray-300"
+              >
+                {{ t('admin.channels.sellPricingCount', { count: (row.model_pricing || []).length }) }}
+              </span>
+              <span
+                v-if="getChannelCostStatus(row) === 'configured'"
+                class="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
+              >
+                {{ t('admin.channels.costStatusConfigured') }}
+              </span>
+              <span
+                v-else-if="getChannelCostStatus(row) === 'by_sell'"
+                class="inline-flex items-center rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-900/30 dark:text-blue-300"
+              >
+                {{ t('admin.channels.costStatusBySell') }}
+              </span>
+              <span
+                v-else
+                class="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-300"
+              >
+                {{ t('admin.channels.costStatusMissing') }}
+              </span>
+            </div>
           </template>
 
           <template #cell-created_at="{ value }">
@@ -125,6 +183,14 @@
 
           <template #cell-actions="{ row }">
             <div class="flex flex-wrap items-center gap-1">
+              <button
+                data-testid="open-pricing-workbench"
+                @click="openPricingWorkbench(row)"
+                class="flex flex-col items-center gap-0.5 rounded-lg bg-primary-50 px-2 py-1.5 text-primary-700 transition-colors hover:bg-primary-100 dark:bg-primary-900/30 dark:text-primary-300 dark:hover:bg-primary-900/50"
+              >
+                <Icon name="grid" size="sm" />
+                <span class="text-xs font-medium">{{ t('admin.channels.openWorkbench') }}</span>
+              </button>
               <button
                 @click="openEditDialog(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
@@ -199,7 +265,7 @@
           <span v-if="pricingImportQueue.length">{{ t('admin.channels.pricingTransfer.remainingImports', { count: pricingImportQueue.length }) }}</span>
         </p>
         <!-- Tab Bar -->
-        <div class="flex items-center border-b border-gray-200 dark:border-dark-700 flex-shrink-0 -mx-4 sm:-mx-6 px-4 sm:px-6 -mt-3 sm:-mt-4">
+        <div class="flex items-center overflow-x-auto border-b border-gray-200 dark:border-dark-700 flex-shrink-0 -mx-4 sm:-mx-6 px-4 sm:px-6 -mt-3 sm:-mt-4">
           <!-- Basic Settings Tab -->
           <button
             type="button"
@@ -217,6 +283,7 @@
             @click="activeTab = section.platform"
             class="channel-tab group"
             :class="activeTab === section.platform ? 'channel-tab-active' : 'channel-tab-inactive'"
+            :data-pricing-count="section.model_pricing.length > 0 ? `(${section.model_pricing.length})` : undefined"
           >
             <PlatformIcon :platform="section.platform" size="xs" :class="platformTextClass(section.platform)" />
             <span :class="platformTextClass(section.platform)">{{ t('admin.groups.platforms.' + section.platform, catalogPlatformLabel(section.platform)) }}</span>
@@ -227,6 +294,23 @@
         <form id="channel-form" @submit.prevent="handleSubmit" class="flex-1 overflow-y-auto pt-4">
           <!-- Basic Settings Tab -->
           <div v-show="activeTab === 'basic'" class="space-y-5">
+            <!-- Quick jump to tabular Pricing & Cost Workbench (edit mode) -->
+            <div
+              v-if="editingChannel"
+              class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary-200 bg-primary-50/70 px-3.5 py-2.5 text-xs dark:border-primary-800/60 dark:bg-primary-900/20"
+            >
+              <span class="text-primary-900 dark:text-primary-200">
+                {{ t('admin.channels.form.sellPricingDesc') }}
+              </span>
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 rounded-md bg-primary-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-primary-700"
+                @click="switchEditDialogToWorkbench"
+              >
+                <Icon name="grid" size="xs" />
+                {{ t('admin.channels.form.openWorkbenchFromEdit') }}
+              </button>
+            </div>
             <!-- Name -->
             <div>
               <label class="input-label">{{ t('admin.channels.form.name', 'Name') }} <span class="text-red-500">*</span></label>
@@ -496,7 +580,7 @@
             <!-- Model Pricing -->
             <div>
               <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
-                <label class="input-label text-xs mb-0">{{ t('admin.channels.form.modelPricing', 'Model Pricing') }}</label>
+                <label class="input-label text-xs mb-0">{{ t('admin.channels.form.sellPricingTitle') }}</label>
                 <div class="flex flex-wrap items-center gap-2">
                   <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.channelPricingTransfer" :user-id="authStore.user?.id" />
                   <button type="button" class="text-xs text-primary-600 hover:text-primary-700" @click="exportPricing(sIdx)">
@@ -520,7 +604,8 @@
                   </button>
                 </div>
               </div>
-              <p class="mb-2 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channels.pricingTransfer.hint') }}</p>
+              <p class="mb-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channels.form.sellPricingDesc') }}</p>
+              <p class="mb-2 text-xs text-gray-400 dark:text-gray-500">{{ t('admin.channels.pricingTransfer.hint') }}</p>
               <div
                 v-if="section.model_pricing.length === 0"
                 class="rounded border border-dashed border-gray-300 p-2 text-center text-xs text-gray-400 dark:border-dark-500"
@@ -543,17 +628,32 @@
 
             <!-- Account Stats Pricing Rules (per-platform, always visible) -->
             <div class="mt-4 border-t border-gray-200 pt-4 dark:border-dark-700 space-y-3">
-              <div class="flex items-center justify-between">
-                <h4 class="text-sm font-medium text-gray-700 dark:text-gray-300">
-                  {{ t('admin.channels.form.accountStatsPricingRules') }}
-                </h4>
-                <button
-                  type="button"
-                  @click="addAccountStatsRule(sIdx)"
-                  class="rounded-lg border border-primary-300 px-3 py-1 text-xs font-medium text-primary-600 hover:bg-primary-50 dark:border-primary-600 dark:text-primary-400 dark:hover:bg-primary-900/20"
-                >
-                  + {{ t('admin.channels.form.addRule') }}
-                </button>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                    {{ t('admin.channels.form.costPricingTitle') }}
+                  </h4>
+                  <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                    {{ t('admin.channels.form.costPricingDesc') }}
+                  </p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button
+                    v-if="editingChannel"
+                    type="button"
+                    @click="switchEditDialogToWorkbench"
+                    class="rounded-lg bg-primary-50 px-2.5 py-1 text-xs font-medium text-primary-700 hover:bg-primary-100 dark:bg-primary-900/30 dark:text-primary-300"
+                  >
+                    {{ t('admin.channels.form.openWorkbenchFromEdit') }}
+                  </button>
+                  <button
+                    type="button"
+                    @click="addAccountStatsRule(sIdx)"
+                    class="rounded-lg border border-primary-300 px-3 py-1 text-xs font-medium text-primary-600 hover:bg-primary-50 dark:border-primary-600 dark:text-primary-400 dark:hover:bg-primary-900/20"
+                  >
+                    + {{ t('admin.channels.form.addRule') }}
+                  </button>
+                </div>
               </div>
 
               <!-- Filter rules for this platform's groups -->
@@ -728,6 +828,14 @@
       @confirm="confirmDelete"
       @cancel="showDeleteDialog = false"
     />
+    <ChannelPricingWorkbench
+      :show="showWorkbench"
+      :channel="workbenchChannel"
+      :all-groups="allGroups"
+      :notice-user-id="authStore.user?.id"
+      @close="closePricingWorkbench"
+      @saved="handleWorkbenchSaved"
+    />
   </AppLayout>
 </template>
 
@@ -766,6 +874,8 @@ import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import PricingEntryCard from '@/components/admin/channel/PricingEntryCard.vue'
 import BulkEditChannelDialog from '@/components/admin/channel/BulkEditChannelDialog.vue'
+import ChannelPricingWorkbench from '@/components/admin/channel/ChannelPricingWorkbench.vue'
+import { getChannelCostStatus } from '@/components/admin/channel/pricingWorkbenchUtils'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { useKeyedDebouncedSearch } from '@/composables/useKeyedDebouncedSearch'
 
@@ -858,6 +968,48 @@ const showBulkEdit = ref(false)
 const bulkEditChannels = ref<Channel[]>([])
 const bulkInitialPricing = ref<PricingBundle>()
 const bulkInitialPricingById = ref<Record<number, PricingBundle>>()
+const showWorkbench = ref(false)
+const workbenchChannel = ref<Channel | null>(null)
+
+const groupNameMap = computed(() => {
+  const map = new Map<number, string>()
+  for (const g of allGroups.value) {
+    map.set(g.id, g.name)
+  }
+  return map
+})
+
+function getChannelGroupNames(channel: Channel): string[] {
+  return (channel.group_ids || []).map(id => groupNameMap.value.get(id) || `#${id}`)
+}
+
+function openPricingWorkbench(channel: Channel) {
+  workbenchChannel.value = channel
+  showWorkbench.value = true
+  if (allGroups.value.length === 0) {
+    void loadGroups()
+  }
+}
+
+function closePricingWorkbench() {
+  showWorkbench.value = false
+  workbenchChannel.value = null
+}
+
+function handleWorkbenchSaved(updated: Channel) {
+  const idx = channels.value.findIndex(c => c.id === updated.id)
+  if (idx !== -1) {
+    channels.value.splice(idx, 1, updated)
+  }
+  loadChannels()
+}
+
+function switchEditDialogToWorkbench() {
+  const target = editingChannel.value
+  if (!target) return
+  closeDialog()
+  openPricingWorkbench(target)
+}
 const pricingDraft = ref(false)
 const pricingImportQueue = ref<PricingBundle[]>([])
 const loading = ref(false)
@@ -1523,12 +1675,14 @@ function apiToForm(channel: Channel): PlatformSection[] {
     groupPlatformMap.set(g.id, g.platform)
   }
 
-  // Determine which platforms are active (from groups + pricing + mapping)
+  // Determine which platforms are active (from groups + pricing + mapping + rules + features).
+  // For composite groups, only activate platforms that actually have config so we don't spawn ~15 empty tabs.
   const activePlatforms = new Set<GroupPlatform>()
+  let hasCompositeGroup = false
   for (const gid of channel.group_ids || []) {
     const p = groupPlatformMap.get(gid)
     if (p === 'composite') {
-      compositePlatforms.value.forEach(platform => activePlatforms.add(platform))
+      hasCompositeGroup = true
     } else if (p) {
       activePlatforms.add(p)
     }
@@ -1538,6 +1692,51 @@ function apiToForm(channel: Channel): PlatformSection[] {
   }
   for (const p of Object.keys(channel.model_mapping || {})) {
     if (platformOrder.value.includes(p as GroupPlatform)) activePlatforms.add(p as GroupPlatform)
+  }
+  for (const rule of channel.account_stats_pricing_rules || []) {
+    for (const p of rule.pricing || []) {
+      if (p.platform && platformOrder.value.includes(p.platform as GroupPlatform)) {
+        activePlatforms.add(p.platform as GroupPlatform)
+      }
+    }
+  }
+  const channelFeatures = channel.features_config
+  if (channelFeatures) {
+    const ws = channelFeatures.web_search_emulation as Record<string, boolean> | undefined
+    if (ws && typeof ws === 'object') {
+      for (const [plat, enabled] of Object.entries(ws)) {
+        if (enabled && platformOrder.value.includes(plat as GroupPlatform)) {
+          activePlatforms.add(plat as GroupPlatform)
+        }
+      }
+    }
+    const imgBridge = channelFeatures.codex_image_generation_bridge as Record<string, boolean> | undefined
+    if (imgBridge && typeof imgBridge === 'object') {
+      for (const [plat, enabled] of Object.entries(imgBridge)) {
+        if (enabled && platformOrder.value.includes(plat as GroupPlatform)) {
+          activePlatforms.add(plat as GroupPlatform)
+        }
+      }
+    }
+    const videoBridge = channelFeatures.codex_video_read_bridge
+    if (videoBridge && typeof videoBridge === 'object') {
+      for (const [plat, val] of Object.entries(videoBridge as Record<string, unknown>)) {
+        if (typeof val === 'boolean' && platformOrder.value.includes(plat as GroupPlatform)) {
+          activePlatforms.add(plat as GroupPlatform)
+        }
+      }
+    } else if (typeof videoBridge === 'boolean' && platformOrder.value.includes('openai')) {
+      activePlatforms.add('openai')
+    }
+    if (channelFeatures.bedrock_cc_compat === true && platformOrder.value.includes('anthropic')) {
+      activePlatforms.add('anthropic')
+    }
+  }
+  if (hasCompositeGroup && activePlatforms.size === 0) {
+    const fallback: GroupPlatform = platformOrder.value.includes('openai')
+      ? 'openai'
+      : platformOrder.value[0]
+    if (fallback) activePlatforms.add(fallback)
   }
 
   // Build sections in platform order
@@ -2053,6 +2252,10 @@ onMounted(() => {
   if (Number.isSafeInteger(editId) && editId > 0) {
     void adminAPI.channels.getById(editId).then(openEditDialog).catch(() => appStore.showError(t('channelOps.failed')))
   }
+  const workbenchId = Number(operationsRoute?.query.workbench)
+  if (Number.isSafeInteger(workbenchId) && workbenchId > 0) {
+    void adminAPI.channels.getById(workbenchId).then(openPricingWorkbench).catch(() => appStore.showError(t('channelOps.failed')))
+  }
   loadChannels()
   loadGroups()
   loadWebSearchGlobalState()
@@ -2078,6 +2281,11 @@ onUnmounted(() => {
 
 .channel-tab {
   @apply flex items-center gap-1.5 px-3 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap;
+}
+
+.channel-tab[data-pricing-count]::after {
+  content: attr(data-pricing-count);
+  @apply text-[11px] opacity-75;
 }
 
 .channel-tab-active {

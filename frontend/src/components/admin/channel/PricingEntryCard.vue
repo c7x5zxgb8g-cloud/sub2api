@@ -38,6 +38,15 @@
           </span>
         </div>
 
+        <!-- Collapsed price preview -->
+        <span
+          v-if="collapsedPriceSummary"
+          data-testid="pricing-entry-summary"
+          class="hidden sm:inline-flex flex-shrink-0 items-center rounded bg-gray-100 px-2 py-0.5 font-mono text-xs text-gray-600 dark:bg-dark-700 dark:text-gray-300"
+        >
+          {{ collapsedPriceSummary }}
+        </span>
+
         <!-- Billing mode badge -->
         <span
           class="flex-shrink-0 rounded-full bg-primary-100 px-2 py-0.5 text-xs font-medium text-primary-700 dark:bg-primary-900/30 dark:text-primary-300"
@@ -345,10 +354,12 @@ const props = withDefaults(defineProps<{
   hideTokenIntervals?: boolean
   enableTimePricing?: boolean
   enableTierMultipliers?: boolean
+  initialExpanded?: boolean
 }>(), {
   hideTokenIntervals: false,
   enableTimePricing: false,
   enableTierMultipliers: false,
+  initialExpanded: false,
 })
 
 const emit = defineEmits<{
@@ -357,7 +368,51 @@ const emit = defineEmits<{
 }>()
 
 // Collapse state: entries with existing models default to collapsed
-const collapsed = ref(props.entry.models.length > 0)
+const collapsed = ref(!props.initialExpanded && props.entry.models.length > 0)
+
+function formatPreviewNumber(val: number | string | null | undefined): string | null {
+  if (val === null || val === undefined || val === '') return null
+  const num = Number(val)
+  if (!Number.isFinite(num)) return null
+  return `$${Number(num.toFixed(6))}`
+}
+
+const collapsedPriceSummary = computed(() => {
+  const e = props.entry
+  if (e.billing_mode === 'per_request') {
+    const req = formatPreviewNumber(e.per_request_price)
+    if (req) return t('admin.channels.form.pricePreviewPerRequest', { price: req })
+    const firstTierReq = formatPreviewNumber(e.intervals?.find(iv => iv.per_request_price != null && iv.per_request_price !== '')?.per_request_price)
+    if (firstTierReq) return t('admin.channels.form.pricePreviewPerRequest', { price: firstTierReq })
+    return ''
+  }
+
+  if (e.billing_mode === 'image' || e.billing_mode === 'video') {
+    const baseReq = formatPreviewNumber(e.per_request_price)
+    if (baseReq) {
+      return e.billing_mode === 'video'
+        ? t('admin.channels.form.pricePreviewVideo', { price: baseReq })
+        : t('admin.channels.form.pricePreviewImage', { price: baseReq })
+    }
+    const tier = e.intervals?.find(iv => iv.per_request_price != null && iv.per_request_price !== '')
+    if (tier) {
+      const tierPrice = formatPreviewNumber(tier.per_request_price)
+      if (tierPrice) {
+        return tier.tier_label ? `${tier.tier_label} ${tierPrice}` : tierPrice
+      }
+    }
+  }
+
+  const firstInterval = e.intervals?.[0]
+  const input = formatPreviewNumber(e.input_price ?? firstInterval?.input_price)
+  const output = formatPreviewNumber(e.output_price ?? firstInterval?.output_price)
+  if (input && output) {
+    return t('admin.channels.form.pricePreviewToken', { input, output })
+  }
+  if (input) return t('admin.channels.form.pricePreviewInputOnly', { input })
+  if (output) return t('admin.channels.form.pricePreviewOutputOnly', { output })
+  return ''
+})
 
 const billingModeOptions = computed(() => [
   { value: 'token', label: t('admin.channels.billingMode.token') },
