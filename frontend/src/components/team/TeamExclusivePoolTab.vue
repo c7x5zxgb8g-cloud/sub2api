@@ -183,7 +183,7 @@
           <div>
             <h3 class="text-sm font-semibold text-highlighted">专属账号</h3>
             <p class="mt-0.5 text-xs text-muted">
-              管理本团队的 Claude / Codex 账号、代理绑定与 5h / 7d 额度状态。
+              管理本团队的 Claude / Codex / Gemini 账号、代理绑定与额度状态。
             </p>
           </div>
           <!-- Platform Filter Pills -->
@@ -420,7 +420,7 @@
               variant="outline"
               size="xs"
               icon="i-lucide-activity"
-              label="探测 5h/7d"
+              :label="slotPlatform(slot) === 'gemini' ? '探测额度' : '探测 5h/7d'"
               :loading="isSlotBusy(slotId(slot), 'probe')"
               @click="handleProbeSlot(slot)"
             />
@@ -679,9 +679,9 @@
                 v-for="plat in visibleCreatePlatforms"
                 :key="plat.id"
                 type="button"
-                :disabled="!plat.ready || plat.id === 'gemini'"
+                :disabled="!plat.ready"
                 class="rounded-xl border p-3 text-left text-xs transition-colors"
-                :class="!plat.ready || plat.id === 'gemini'
+                :class="!plat.ready
                   ? 'cursor-not-allowed border-dashed border-default bg-muted/25 text-muted opacity-70'
                   : createForm.platform === plat.id
                     ? 'border-primary-500 bg-primary-50/60 text-highlighted dark:bg-primary-900/25'
@@ -733,7 +733,7 @@
           <UFormField label="账号备注名称（可选）" hint="留空时由系统自动生成">
             <UInput
               v-model.trim="createForm.name"
-              :placeholder="createForm.platform === 'openai' ? '例如：codex-team-slot-1' : '例如：claude-team-slot-1'"
+              :placeholder="createForm.platform === 'openai' ? '例如：codex-team-slot-1' : createForm.platform === 'gemini' ? '例如：gemini-team-slot-1' : '例如：claude-team-slot-1'"
               maxlength="64"
               data-testid="wizard-slot-name-input"
             />
@@ -759,29 +759,29 @@
 
           <div v-if="createForm.mode === 'auto'">
             <UAlert
-              v-if="freeProxies.length > 0"
+              v-if="availableCreateProxies.length > 0"
               color="success"
               variant="subtle"
               icon="i-lucide-circle-check"
-              :title="`当前代理池有 ${freeProxies.length} 条空闲代理可供自动分配`"
+              :title="`当前代理池有 ${availableCreateProxies.length} 条可用代理可供自动分配`"
             />
             <UAlert
               v-else
               color="warning"
               variant="subtle"
               icon="i-lucide-triangle-alert"
-              title="代理池暂无空闲代理"
+              title="代理池暂无可用代理"
               description="请切换到“新导入 SOCKS5 代理”或先在外部批量导入代理后再创建槽位。"
             />
           </div>
 
-          <UFormField v-else-if="createForm.mode === 'specific'" label="选择空闲代理" required>
+          <UFormField v-else-if="createForm.mode === 'specific'" label="选择可用代理" required>
             <Select
               v-model="createForm.proxyId"
-              :options="freeProxyOptions"
+              :options="availableCreateProxyOptions"
               searchable
-              placeholder="请选择一条空闲 SOCKS5 代理"
-              empty-text="暂无空闲代理"
+              placeholder="请选择一条可用 SOCKS5 代理"
+              empty-text="暂无可用代理"
             />
           </UFormField>
 
@@ -1025,7 +1025,7 @@
                     <UBadge :color="shellWsBadgeColor" variant="subtle" size="xs">
                       {{ shellWsStatusText }}
                     </UBadge>
-                    <span class="text-muted">连接槽位内交互式终端执行 Claude Code 登录，并在下方粘贴授权码。</span>
+                    <span class="text-muted">{{ activeSlotPlatform === 'gemini' ? '连接交互式终端完成 Google OAuth 授权登录。' : '连接槽位内交互式终端执行 Claude Code 登录，并在下方粘贴授权码。' }}</span>
                   </div>
                   <div class="flex flex-wrap items-center gap-1.5">
                     <UButton
@@ -1091,6 +1091,9 @@
                   <template v-if="activeSlotPlatform === 'openai'">
                     直接粘贴 Codex <code class="font-mono">auth.json</code> 内容、Refresh Token 或 OpenAI API Key（<code class="font-mono">sk-...</code>）。
                   </template>
+                  <template v-else-if="activeSlotPlatform === 'gemini'">
+                    直接粘贴 Google OAuth Refresh Token（<code class="font-mono">1//...</code>）或包含 <code class="font-mono">refresh_token</code> 的账号 JSON。
+                  </template>
                   <template v-else>
                     直接粘贴 Claude Session Cookie（<code class="font-mono">sk-ant-sid...</code>）、Setup Token（<code class="font-mono">sk-ant-oat01-...</code>）或 Console API Key（<code class="font-mono">sk-ant-api...</code>）。
                   </template>
@@ -1101,7 +1104,7 @@
                     v-model.trim="credentialInput"
                     :rows="5"
                     class="font-mono text-xs"
-                    :placeholder="activeSlotPlatform === 'openai' ? '粘贴 auth.json JSON 内容、refresh_token 或 sk-...' : 'sk-ant-sid01-... / sk-ant-oat01-... / sk-ant-api03-...'"
+                    :placeholder="activeSlotPlatform === 'openai' ? '粘贴 auth.json JSON 内容、refresh_token 或 sk-...' : activeSlotPlatform === 'gemini' ? '粘贴 1//... 或 [{&quot;email&quot;:&quot;user@gmail.com&quot;,&quot;refresh_token&quot;:&quot;1//...&quot;}]' : 'sk-ant-sid01-... / sk-ant-oat01-... / sk-ant-api03-...'"
                     data-testid="wizard-credential-input"
                   />
                 </UFormField>
@@ -1247,7 +1250,7 @@
               form="pool-create-slot-form"
               color="primary"
               size="sm"
-              :label="createForm.platform === 'openai' ? '创建 Codex 账号并继续' : '创建 Claude 账号并继续'"
+              :label="createForm.platform === 'openai' ? '创建 Codex 账号并继续' : createForm.platform === 'gemini' ? '创建 Gemini 账号并继续' : '创建 Claude 账号并继续'"
               :loading="creatingSlot"
               :disabled="!canSubmitCreateSlot"
               data-testid="wizard-create-slot-submit"
@@ -1441,7 +1444,7 @@
               <UInput
                 v-model.trim="testChatForm.model"
                 class="font-mono text-xs"
-                :placeholder="slotPlatform(diagnoseTarget) === 'openai' ? 'gpt-5-codex' : 'claude-sonnet-4-5'"
+                :placeholder="slotPlatform(diagnoseTarget) === 'openai' ? 'gpt-5-codex' : slotPlatform(diagnoseTarget) === 'gemini' ? 'gemini-4-neon' : 'claude-sonnet-4-5'"
               />
             </UFormField>
             <UFormField label="测试提示词（可选）">
@@ -1572,7 +1575,7 @@
       :show="policyModalOpen"
       :team-id="teamId"
       :slots="slots"
-      :initial-platform="platformFilter === 'openai' ? 'openai' : 'anthropic'"
+      :initial-platform="platformFilter === 'openai' ? 'openai' : platformFilter === 'gemini' ? 'gemini' : 'anthropic'"
       @close="policyModalOpen = false"
       @updated="refreshAll"
     />
@@ -1716,7 +1719,7 @@ const platformChoices = computed<TeamPoolPlatformCapability[]>(() => {
 })
 
 const visibleCreatePlatforms = computed<TeamPoolPlatformCapability[]>(() =>
-  platformChoices.value.filter((p) => p.ready && p.id !== 'gemini'),
+  platformChoices.value.filter((p) => p.ready),
 )
 
 const geminiCapability = computed(() =>
@@ -1844,6 +1847,31 @@ function proxyBoundVmId(proxy: TeamPoolProxy): string {
 }
 
 const freeProxies = computed(() => proxies.value.filter((p) => !proxyBoundVmId(p)))
+
+const geminiUsedProxyIds = computed(() => {
+  const set = new Set<string>()
+  for (const s of slots.value) {
+    if (slotPlatform(s) === 'gemini' && s.proxy_id) {
+      set.add(String(s.proxy_id))
+    }
+  }
+  return set
+})
+
+const availableCreateProxies = computed(() => {
+  if (createForm.platform === 'gemini') {
+    const alive = proxies.value.filter((p) => String(p.status || '').toLowerCase() !== 'dead' && !geminiUsedProxyIds.value.has(p.id))
+    return alive.sort((a, b) => Number(Boolean(proxyBoundVmId(a))) - Number(Boolean(proxyBoundVmId(b))))
+  }
+  return freeProxies.value
+})
+
+const availableCreateProxyOptions = computed<SelectOption[]>(() =>
+  availableCreateProxies.value.map((p) => ({
+    value: p.id,
+    label: `${maskProxyUrl(p)}${p.exit_ip ? ` · ${p.exit_ip}` : ''}`,
+  })),
+)
 
 const freeProxyOptions = computed<SelectOption[]>(() =>
   freeProxies.value.map((p) => ({
@@ -2638,6 +2666,12 @@ const authModeTabs = computed<Array<{ key: AuthMode; label: string }>>(() => {
       { key: 'credential', label: 'Token · auth.json · API Key' },
     ]
   }
+  if (activeSlotPlatform.value === 'gemini') {
+    return [
+      { key: 'credential', label: 'Refresh Token · 账号 JSON' },
+      { key: 'shell', label: 'Google OAuth 终端授权' },
+    ]
+  }
   return [
     { key: 'pkce', label: '授权链接 (PKCE)' },
     { key: 'shell', label: 'Claude Code 授权' },
@@ -2646,7 +2680,7 @@ const authModeTabs = computed<Array<{ key: AuthMode; label: string }>>(() => {
 })
 
 const createForm = reactive<{
-  platform: 'anthropic' | 'openai'
+  platform: TeamPoolPlatformId
   dataplane: TeamPoolDataplane
   runtimeType: TeamPoolRuntimeType
   memory: string
@@ -2667,15 +2701,17 @@ const createForm = reactive<{
 const creatingSlot = ref(false)
 
 function selectCreatePlatform(id: TeamPoolPlatformId): void {
-  if (id === 'gemini') return
   createForm.platform = id
   const cap = platformChoices.value.find((p) => p.id === id)
-  const runtimes = cap?.runtimes?.length ? cap.runtimes : ['docker']
+  const runtimes = cap?.runtimes?.length ? cap.runtimes : id === 'gemini' ? ['crag-gemini'] : ['docker']
   if (!runtimes.includes(createForm.runtimeType)) {
     createForm.runtimeType = runtimes[0] as TeamPoolRuntimeType
   }
-  if (id === 'openai') {
+  if (id !== 'anthropic') {
     createForm.dataplane = 'wrap'
+  }
+  if (createForm.mode === 'specific') {
+    createForm.proxyId = availableCreateProxies.value[0]?.id ?? null
   }
 }
 
@@ -2702,7 +2738,7 @@ const canSubmitCreateSlot = computed(() => {
   if (createForm.platform === 'anthropic' && createForm.dataplane === 'crag' && !cragCanAllocate.value) {
     return false
   }
-  if (createForm.mode === 'auto') return freeProxies.value.length > 0
+  if (createForm.mode === 'auto') return availableCreateProxies.value.length > 0
   if (createForm.mode === 'specific') return Boolean(createForm.proxyId)
   return createForm.proxyUrl.trim().length > 0
 })
@@ -2731,18 +2767,20 @@ function openCreateWizard(): void {
   resetWizardTransientState()
   activeSlot.value = null
   wizardStep.value = 1
-  const defaultPlat: 'anthropic' | 'openai' =
+  const defaultPlat: TeamPoolPlatformId =
     platformFilter.value === 'openai' && platformChoices.value.some((p) => p.id === 'openai' && p.ready)
       ? 'openai'
-      : 'anthropic'
+      : platformFilter.value === 'gemini' && platformChoices.value.some((p) => p.id === 'gemini' && p.ready)
+        ? 'gemini'
+        : 'anthropic'
   createForm.platform = defaultPlat
   createForm.dataplane = 'wrap'
   const cap = platformChoices.value.find((p) => p.id === defaultPlat)
-  createForm.runtimeType = (cap?.runtimes?.[0] || 'docker') as TeamPoolRuntimeType
+  createForm.runtimeType = (cap?.runtimes?.[0] || (defaultPlat === 'gemini' ? 'crag-gemini' : 'docker')) as TeamPoolRuntimeType
   createForm.memory = memoryOptionsList.value.includes('1g') ? '1g' : memoryOptionsList.value[0]
   createForm.name = ''
-  createForm.mode = freeProxies.value.length > 0 ? 'auto' : 'import'
-  createForm.proxyId = freeProxies.value[0]?.id ?? null
+  createForm.mode = availableCreateProxies.value.length > 0 ? 'auto' : 'import'
+  createForm.proxyId = availableCreateProxies.value[0]?.id ?? null
   createForm.proxyUrl = ''
   wizardOpen.value = true
 }
@@ -2753,7 +2791,7 @@ async function openResumeWizard(slot: TeamPoolSlot): Promise<void> {
   disconnectShellWs()
   resetWizardTransientState()
   activeSlot.value = slot
-  authMode.value = 'pkce'
+  authMode.value = slotPlatform(slot) === 'gemini' ? 'credential' : 'pkce'
   wizardStep.value = 2
   wizardOpen.value = true
   if (slot.desktop_supported !== false) {
@@ -2810,7 +2848,7 @@ async function handleCreateSlot(): Promise<void> {
     await refreshAll()
     emit('pool-updated')
     wizardStep.value = 2
-    authMode.value = 'pkce'
+    authMode.value = slotPlatform(created) === 'gemini' ? 'credential' : 'pkce'
     if (slotId(created) && created.desktop_supported !== false) {
       await syncDesktopState(slotId(created))
     }
@@ -3221,6 +3259,10 @@ const detectedCredentialType = computed<DetectedCredKind>(() => {
     if (val.startsWith('sk-')) return 'api_key'
     return 'refresh_token'
   }
+  if (activeSlotPlatform.value === 'gemini') {
+    if (val.startsWith('{') || val.startsWith('[')) return 'auth_json'
+    return 'refresh_token'
+  }
   if (val.startsWith('sk-ant-oat')) return 'setup_token'
   if (val.startsWith('sk-ant-sid')) return 'session_key'
   if (val.startsWith('sk-ant-api')) return 'console_api_key'
@@ -3230,6 +3272,9 @@ const detectedCredentialType = computed<DetectedCredKind>(() => {
 const detectedCredentialLabel = computed(() => {
   const val = credentialInput.value.trim()
   if (!val) return ''
+  if (activeSlotPlatform.value === 'gemini') {
+    return detectedCredentialType.value === 'auth_json' ? 'Gemini 账号 JSON' : 'Google Refresh Token (1//...)'
+  }
   const labels: Record<DetectedCredKind, string> = {
     setup_token: 'Setup Token (sk-ant-oat...)',
     session_key: 'Session Cookie (sk-ant-sid...)',

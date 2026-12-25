@@ -485,10 +485,11 @@ const emit = defineEmits<{
 const appStore = useAppStore()
 
 // ==================== Toolbar State ====================
-const platformOptions: Array<{ value: 'all' | 'anthropic' | 'openai'; label: string }> = [
+const platformOptions: Array<{ value: 'all' | TeamPoolPlatformId; label: string }> = [
   { value: 'all', label: '全部' },
   { value: 'anthropic', label: 'Claude' },
   { value: 'openai', label: 'Codex' },
+  { value: 'gemini', label: 'Gemini' },
 ]
 
 const rangeOptions: Array<{ hours: number; label: string }> = [
@@ -504,7 +505,7 @@ const logStatusFilterOptions: SelectOption[] = [
   { value: 'error', label: '仅错误 (4xx/5xx)' },
 ]
 
-const platformFilter = ref<'all' | 'anthropic' | 'openai'>('all')
+const platformFilter = ref<'all' | TeamPoolPlatformId>('all')
 const selectedHours = ref<number>(24)
 const autoRefresh = ref(true)
 const pageHidden = ref(typeof document !== 'undefined' ? document.visibilityState === 'hidden' : false)
@@ -793,7 +794,7 @@ async function refreshAll(): Promise<void> {
   }
 }
 
-function setPlatformFilter(val: 'all' | 'anthropic' | 'openai'): void {
+function setPlatformFilter(val: 'all' | TeamPoolPlatformId): void {
   if (platformFilter.value === val) return
   platformFilter.value = val
   logVmFilter.value = 'all'

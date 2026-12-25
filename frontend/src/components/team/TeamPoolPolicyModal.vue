@@ -408,7 +408,7 @@ const props = defineProps<{
   show: boolean
   teamId: number
   slots?: TeamPoolSlot[]
-  initialPlatform?: 'anthropic' | 'openai'
+  initialPlatform?: TeamPoolPlatformId
 }>()
 
 const emit = defineEmits<{
@@ -418,9 +418,10 @@ const emit = defineEmits<{
 
 const appStore = useAppStore()
 
-const platformTabs: Array<{ id: 'anthropic' | 'openai'; label: string }> = [
+const platformTabs: Array<{ id: TeamPoolPlatformId; label: string }> = [
   { id: 'anthropic', label: 'Claude (Anthropic)' },
   { id: 'openai', label: 'Codex (OpenAI)' },
+  { id: 'gemini', label: 'Gemini (Google)' },
 ]
 
 const baseStrategyOptions: SelectOption[] = [
@@ -455,7 +456,7 @@ const overflowPolicyOptions = computed<SelectOption[]>(() => {
   return baseOverflowPolicyOptions
 })
 
-const selectedPlatform = ref<'anthropic' | 'openai'>('anthropic')
+const selectedPlatform = ref<TeamPoolPlatformId>('anthropic')
 const loading = ref(false)
 const loadedOnce = ref(false)
 const loadError = ref('')
@@ -649,7 +650,7 @@ async function loadConfig(): Promise<void> {
   }
 }
 
-function switchPlatform(platform: 'anthropic' | 'openai'): void {
+function switchPlatform(platform: TeamPoolPlatformId): void {
   if (selectedPlatform.value === platform) return
   selectedPlatform.value = platform
   loadedOnce.value = false

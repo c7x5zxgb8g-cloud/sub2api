@@ -213,7 +213,7 @@ export interface TeamPoolSlot {
 
 export interface CreateTeamPoolSlotRequest {
   name?: string
-  platform?: 'anthropic' | 'openai'
+  platform?: TeamPoolPlatformId
   dataplane?: TeamPoolDataplane
   runtime_type?: TeamPoolRuntimeType
   memory?: string
