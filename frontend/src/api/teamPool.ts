@@ -137,6 +137,17 @@ export interface TeamPoolProxy {
   exit_ip?: string
   country?: string
   bound_vm_id?: string | null
+  bound_vm_ids?: string[]
+  bound_claude_vm_ids?: string[]
+  bound_codex_vm_ids?: string[]
+  bound_gemini_env_ids?: string[]
+  claude_used?: number
+  claude_limit?: number
+  codex_used?: number
+  codex_limit?: number
+  gemini_used?: number
+  gemini_limit?: number
+  is_public?: boolean
   vm_id?: string | null
   owner_user_id?: string
   created_at?: string

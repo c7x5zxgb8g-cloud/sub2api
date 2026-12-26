@@ -134,7 +134,7 @@
           </p>
         </div>
         <div class="rounded-xl border border-default bg-muted/30 px-3.5 py-3">
-          <p class="text-xs text-muted">空闲代理</p>
+          <p class="text-xs text-muted">可用代理</p>
           <p class="mt-1 text-lg font-semibold tabular-nums text-highlighted" data-testid="pool-free-proxy-count">
             {{ freeProxyCount }}
           </p>
@@ -491,7 +491,7 @@
         <div>
           <h3 class="text-sm font-semibold text-highlighted">团队 SOCKS5 代理池</h3>
           <p class="mt-0.5 text-xs text-muted">
-            严格执行 1 账号 : 1 代理隔离策略；已绑定槽位的代理需先删除对应槽位后才可移除。
+            导入的代理自动绑定归属本团队；每条代理支持按平台独立名额复用（如 Gemini 最多 1 个、Codex 最多 3 个、Claude 最多 3 个），可自由分配给不同平台账号。
           </p>
         </div>
         <UButton
@@ -551,7 +551,7 @@
             <tr>
               <th class="px-4 py-2.5 font-medium sm:px-5">代理 ID / 节点</th>
               <th class="px-4 py-2.5 font-medium">出口 IP / 状态</th>
-              <th class="px-4 py-2.5 font-medium">绑定状态</th>
+              <th class="px-4 py-2.5 font-medium">平台名额与绑定</th>
               <th class="px-4 py-2.5 text-right font-medium sm:px-5">操作</th>
             </tr>
           </thead>
@@ -559,7 +559,12 @@
             <tr v-for="proxy in proxies" :key="proxy.id" :data-testid="`pool-proxy-row-${proxy.id}`">
               <td class="px-4 py-3 sm:px-5">
                 <div class="flex flex-col gap-0.5">
-                  <span class="font-mono text-highlighted">{{ maskProxyUrl(proxy) }}</span>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="font-mono text-highlighted">{{ maskProxyUrl(proxy) }}</span>
+                    <UBadge :color="proxy.is_public ? 'neutral' : 'success'" variant="subtle" size="xs">
+                      {{ proxy.is_public ? '公共代理' : '团队专属' }}
+                    </UBadge>
+                  </div>
                   <span class="text-[11px] text-muted">
                     ID: {{ proxy.id }}
                     <template v-if="proxy.label || proxy.name"> · {{ proxy.label || proxy.name }}</template>
@@ -576,12 +581,41 @@
                 </div>
               </td>
               <td class="px-4 py-3">
-                <UBadge v-if="proxyBoundVmId(proxy)" color="info" variant="subtle" size="xs">
-                  已绑定 {{ proxyBoundVmId(proxy) }}
-                </UBadge>
-                <UBadge v-else color="success" variant="outline" size="xs">
-                  空闲可用
-                </UBadge>
+                <div class="flex flex-col gap-1.5">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <UBadge
+                      :color="proxyUsageColor(proxy, 'anthropic')"
+                      variant="subtle"
+                      size="xs"
+                    >
+                      Claude {{ proxyUsageText(proxy, 'anthropic') }}
+                    </UBadge>
+                    <UBadge
+                      :color="proxyUsageColor(proxy, 'openai')"
+                      variant="subtle"
+                      size="xs"
+                    >
+                      Codex {{ proxyUsageText(proxy, 'openai') }}
+                    </UBadge>
+                    <UBadge
+                      :color="proxyUsageColor(proxy, 'gemini')"
+                      variant="subtle"
+                      size="xs"
+                    >
+                      Gemini {{ proxyUsageText(proxy, 'gemini') }}
+                    </UBadge>
+                  </div>
+                  <div v-if="proxyBoundEntries(proxy).length" class="flex flex-wrap items-center gap-1">
+                    <span
+                      v-for="entry in proxyBoundEntries(proxy)"
+                      :key="entry.id"
+                      class="inline-flex items-center gap-1 rounded bg-muted/50 px-1.5 py-0.5 text-[11px] text-default"
+                    >
+                      <span class="font-medium">{{ platformShortLabel(entry.platform) }}:</span>
+                      <span class="font-mono">{{ entry.name }}</span>
+                    </span>
+                  </div>
+                </div>
               </td>
               <td class="px-4 py-3 text-right sm:px-5">
                 <div class="flex flex-wrap items-center justify-end gap-1">
@@ -595,19 +629,34 @@
                     :data-testid="`pool-proxy-probe-${proxy.id}`"
                     @click="handleProbeProxy(proxy)"
                   />
+                  <template v-if="proxyUnbindableEntries(proxy).length === 1">
+                    <UButton
+                      color="warning"
+                      variant="ghost"
+                      size="xs"
+                      icon="i-lucide-circle-slash"
+                      label="解绑"
+                      :loading="unbindingProxyId === proxy.id"
+                      :data-testid="`pool-proxy-unbind-${proxy.id}`"
+                      @click="handleUnbindProxyRow(proxy, proxyUnbindableEntries(proxy)[0].id)"
+                    />
+                  </template>
+                  <template v-else-if="proxyUnbindableEntries(proxy).length > 1">
+                    <UButton
+                      v-for="entry in proxyUnbindableEntries(proxy)"
+                      :key="entry.id"
+                      color="warning"
+                      variant="ghost"
+                      size="xs"
+                      icon="i-lucide-circle-slash"
+                      :label="`解绑 ${entry.name}`"
+                      :loading="unbindingProxyId === `${proxy.id}:${entry.id}`"
+                      :data-testid="`pool-proxy-unbind-${proxy.id}-${entry.id}`"
+                      @click="handleUnbindProxyRow(proxy, entry.id)"
+                    />
+                  </template>
                   <UButton
-                    v-if="proxyBoundVmId(proxy)"
-                    color="warning"
-                    variant="ghost"
-                    size="xs"
-                    icon="i-lucide-circle-slash"
-                    label="解绑"
-                    :loading="unbindingProxyId === proxy.id"
-                    :data-testid="`pool-proxy-unbind-${proxy.id}`"
-                    @click="handleUnbindProxyRow(proxy)"
-                  />
-                  <UButton
-                    v-else
+                    v-if="!proxy.is_public && proxyTotalBoundCount(proxy) === 0"
                     color="error"
                     variant="ghost"
                     size="xs"
@@ -668,8 +717,8 @@
             color="info"
             variant="subtle"
             icon="i-lucide-shield"
-            title="1:1 代理隔离说明"
-            description="每个账号必须绑定独立代理。若绑定失败，系统会自动回滚已创建的账号。"
+            title="代理归属与多平台名额说明"
+            description="导入的代理自动绑定归属本团队；每条代理支持按平台独立名额复用（如 Gemini 最多 1 个、Codex 最多 3 个、Claude 最多 3 个），可自由分配给不同平台账号。"
           />
 
           <!-- Platform Selector (ready platforms only) -->
@@ -1522,13 +1571,13 @@
           </p>
         </div>
 
-        <UFormField label="选择本团队空闲 SOCKS5 代理进行换绑">
+        <UFormField label="选择可用 SOCKS5 代理进行换绑（按当前账号平台名额过滤）">
           <Select
             v-model="rebindProxyId"
-            :options="freeProxyOptions"
+            :options="rebindProxyOptions"
             searchable
-            placeholder="请选择一条空闲代理"
-            empty-text="暂无空闲代理，可先在代理池批量导入"
+            placeholder="请选择一条有余量的代理"
+            empty-text="暂无可用代理，可先在代理池批量导入"
           />
         </UFormField>
 
@@ -1618,6 +1667,16 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
 import TeamPoolMonitorPanel from './TeamPoolMonitorPanel.vue'
 import TeamPoolPolicyModal from './TeamPoolPolicyModal.vue'
+import {
+  formatProxyCapacityOptionLabel,
+  getProxyBoundSlotIds,
+  getProxyPlatformUsage,
+  getProxyTotalBound,
+  hasAnyProxyCapacity,
+  hasProxyCapacityForPlatform,
+  sortProxiesForPlatform,
+  type ProxyBoundSlotEntry,
+} from './teamPoolProxyUtils'
 import { useAppStore } from '@/stores/app'
 import { useClipboard } from '@/composables/useClipboard'
 import { extractTeamErrorMessage, formatTeamDateTime } from '@/utils/teamFormat'
@@ -1846,39 +1905,60 @@ function proxyBoundVmId(proxy: TeamPoolProxy): string {
   return String(proxy.bound_vm_id || proxy.vm_id || '').trim()
 }
 
-const freeProxies = computed(() => proxies.value.filter((p) => !proxyBoundVmId(p)))
+function proxyBoundEntries(proxy: TeamPoolProxy): ProxyBoundSlotEntry[] {
+  return getProxyBoundSlotIds(proxy, slots.value)
+}
 
-const geminiUsedProxyIds = computed(() => {
-  const set = new Set<string>()
-  for (const s of slots.value) {
-    if (slotPlatform(s) === 'gemini' && s.proxy_id) {
-      set.add(String(s.proxy_id))
-    }
-  }
-  return set
-})
+function proxyUnbindableEntries(proxy: TeamPoolProxy): ProxyBoundSlotEntry[] {
+  return proxyBoundEntries(proxy).filter((e) => e.canUnbind)
+}
+
+function proxyTotalBoundCount(proxy: TeamPoolProxy): number {
+  return getProxyTotalBound(proxy, slots.value)
+}
+
+function proxyUsageText(proxy: TeamPoolProxy, platform: TeamPoolPlatformId): string {
+  const usage = getProxyPlatformUsage(proxy, platform, slots.value)
+  return `${usage.used}/${usage.limit}`
+}
+
+function proxyUsageColor(proxy: TeamPoolProxy, platform: TeamPoolPlatformId): string {
+  const usage = getProxyPlatformUsage(proxy, platform, slots.value)
+  if (usage.full) return 'warning'
+  if (usage.used > 0) return 'info'
+  return 'success'
+}
+
+const freeProxies = computed(() => proxies.value.filter((p) => hasAnyProxyCapacity(p, slots.value)))
 
 const availableCreateProxies = computed(() => {
-  if (createForm.platform === 'gemini') {
-    const alive = proxies.value.filter((p) => String(p.status || '').toLowerCase() !== 'dead' && !geminiUsedProxyIds.value.has(p.id))
-    return alive.sort((a, b) => Number(Boolean(proxyBoundVmId(a))) - Number(Boolean(proxyBoundVmId(b))))
-  }
-  return freeProxies.value
+  const eligible = proxies.value.filter((p) =>
+    hasProxyCapacityForPlatform(p, createForm.platform, slots.value),
+  )
+  return sortProxiesForPlatform(eligible, createForm.platform, slots.value)
 })
 
 const availableCreateProxyOptions = computed<SelectOption[]>(() =>
   availableCreateProxies.value.map((p) => ({
     value: p.id,
-    label: `${maskProxyUrl(p)}${p.exit_ip ? ` · ${p.exit_ip}` : ''}`,
+    label: formatProxyCapacityOptionLabel(p, maskProxyUrl(p), createForm.platform, slots.value),
   })),
 )
 
-const freeProxyOptions = computed<SelectOption[]>(() =>
-  freeProxies.value.map((p) => ({
+const rebindProxyOptions = computed<SelectOption[]>(() => {
+  const target = rebindProxyTarget.value
+  const plat: TeamPoolPlatformId = target ? slotPlatform(target) : 'anthropic'
+  const currentId = target ? slotBoundProxyId(target) : ''
+  const eligible = sortProxiesForPlatform(
+    proxies.value.filter((p) => p.id !== currentId && hasProxyCapacityForPlatform(p, plat, slots.value)),
+    plat,
+    slots.value,
+  )
+  return eligible.map((p) => ({
     value: p.id,
-    label: `${maskProxyUrl(p)}${p.exit_ip ? ` · ${p.exit_ip}` : ''}`,
-  })),
-)
+    label: formatProxyCapacityOptionLabel(p, maskProxyUrl(p), plat, slots.value),
+  }))
+})
 
 function maskProxyUrl(proxy: TeamPoolProxy): string {
   const raw = proxy.url || proxy.proxy_url || ''
@@ -2189,13 +2269,14 @@ async function handleProbeProxy(proxy: TeamPoolProxy): Promise<void> {
   }
 }
 
-async function handleUnbindProxyRow(proxy: TeamPoolProxy): Promise<void> {
-  const vmId = proxyBoundVmId(proxy)
+async function handleUnbindProxyRow(proxy: TeamPoolProxy, explicitVmId?: string): Promise<void> {
+  const vmId = String(explicitVmId || proxyBoundVmId(proxy)).trim()
   if (!vmId || unbindingProxyId.value) return
-  unbindingProxyId.value = proxy.id
+  const busyKey = proxyUnbindableEntries(proxy).length > 1 ? `${proxy.id}:${vmId}` : proxy.id
+  unbindingProxyId.value = busyKey
   try {
     await teamPoolAPI.unbindProxy(props.teamId, proxy.id, vmId)
-    appStore.showSuccess(`已解除代理 ${maskProxyUrl(proxy)} 的绑定`)
+    appStore.showSuccess(`已解除代理 ${maskProxyUrl(proxy)} 与 ${vmId} 的绑定`)
     await refreshAll()
   } catch (err) {
     appStore.showError(extractTeamErrorMessage(err, '解绑代理失败'))
@@ -2368,7 +2449,14 @@ function slotBoundProxyId(slot: TeamPoolSlot): string {
 
 function openRebindProxyDialog(slot: TeamPoolSlot): void {
   rebindProxyTarget.value = slot
-  rebindProxyId.value = freeProxies.value[0]?.id ?? null
+  const plat = slotPlatform(slot)
+  const currentId = slotBoundProxyId(slot)
+  const candidates = sortProxiesForPlatform(
+    proxies.value.filter((p) => p.id !== currentId && hasProxyCapacityForPlatform(p, plat, slots.value)),
+    plat,
+    slots.value,
+  )
+  rebindProxyId.value = candidates[0]?.id ?? null
   rebindProxyError.value = ''
 }
 
@@ -2642,7 +2730,7 @@ const activeSlotDesktopSupported = computed(() =>
 )
 
 const wizardSteps = [
-  { index: 1 as const, label: '配置与 1:1 代理' },
+  { index: 1 as const, label: '配置与代理' },
   { index: 2 as const, label: '原生授权上号' },
   { index: 3 as const, label: '上线初始化' },
 ]
@@ -2654,9 +2742,9 @@ const wizardTitle = computed(() => {
 })
 
 const proxyModeChoices: Array<{ value: ProxyModeChoice; title: string; desc: string }> = [
-  { value: 'auto', title: '从空闲代理池自动分配', desc: '自动挑选一条未绑定的团队代理。' },
-  { value: 'specific', title: '指定空闲代理', desc: '手动选择某一条空闲 SOCKS5 代理。' },
-  { value: 'import', title: '新导入 SOCKS5 代理', desc: '创建前导入并探测新代理。' },
+  { value: 'auto', title: '从可用代理池自动分配', desc: '自动挑选当前平台负载最低且有余量的代理。' },
+  { value: 'specific', title: '指定可用代理', desc: '手动选择一条当前平台名额未满的 SOCKS5 代理。' },
+  { value: 'import', title: '新导入 SOCKS5 代理', desc: '创建前导入并探测新代理（归属本团队）。' },
 ]
 
 const authModeTabs = computed<Array<{ key: AuthMode; label: string }>>(() => {
@@ -2710,8 +2798,13 @@ function selectCreatePlatform(id: TeamPoolPlatformId): void {
   if (id !== 'anthropic') {
     createForm.dataplane = 'wrap'
   }
+  const eligible = availableCreateProxies.value
   if (createForm.mode === 'specific') {
-    createForm.proxyId = availableCreateProxies.value[0]?.id ?? null
+    if (!createForm.proxyId || !eligible.some((p) => p.id === createForm.proxyId)) {
+      createForm.proxyId = eligible[0]?.id ?? null
+    }
+  } else if (createForm.mode === 'auto' && eligible.length === 0) {
+    createForm.proxyId = null
   }
 }
 
