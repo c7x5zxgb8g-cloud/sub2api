@@ -300,6 +300,8 @@ export default {
        guideBody: 'Groups route user API keys to upstream accounts; Channels bind groups to manage customer sell pricing and upstream cost rules together.',
        guidePlanA: 'Plan A: Bind separate API keys per tier group so identical model names never mix across pricing tiers.',
        guideWorkbenchTip: 'Use "Pricing & Cost" in the actions column for side-by-side sell/cost editing and batch discounts.',
+       guideQuickUpstreamTip: 'To connect a new Base URL + API Key upstream, use Quick Connect in Account Management; this page manages group pricing and upstream costs.',
+       guideQuickUpstreamAction: 'Quick Connect Upstream',
        openWorkbench: 'Pricing & Cost',
        sellPricingCount: '{count} sell',
        costStatusConfigured: 'Cost set',

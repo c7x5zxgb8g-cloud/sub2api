@@ -4,18 +4,32 @@
       <template #filters>
         <!-- Business Guide Card -->
         <div class="mb-4 rounded-xl border border-blue-200/80 bg-blue-50/70 px-4 py-3 text-xs text-blue-900 dark:border-blue-800/60 dark:bg-blue-950/30 dark:text-blue-100">
-          <div class="flex items-start gap-2.5">
-            <Icon name="infoCircle" size="md" class="mt-0.5 flex-shrink-0 text-blue-500 dark:text-blue-400" />
-            <div class="space-y-1">
-              <div class="font-semibold text-blue-950 dark:text-blue-100">
-                {{ t('admin.channels.guideTitle') }}
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="flex items-start gap-2.5">
+              <Icon name="infoCircle" size="md" class="mt-0.5 flex-shrink-0 text-blue-500 dark:text-blue-400" />
+              <div class="space-y-1">
+                <div class="font-semibold text-blue-950 dark:text-blue-100">
+                  {{ t('admin.channels.guideTitle') }}
+                </div>
+                <p class="leading-5 text-blue-900/90 dark:text-blue-200/90">
+                  {{ t('admin.channels.guideBody') }}
+                  <span class="font-medium">{{ t('admin.channels.guidePlanA') }}</span>
+                  {{ t('admin.channels.guideWorkbenchTip') }}
+                </p>
+                <p class="leading-5 text-blue-800/90 dark:text-blue-300/90">
+                  {{ t('admin.channels.guideQuickUpstreamTip') }}
+                </p>
               </div>
-              <p class="leading-5 text-blue-900/90 dark:text-blue-200/90">
-                {{ t('admin.channels.guideBody') }}
-                <span class="font-medium">{{ t('admin.channels.guidePlanA') }}</span>
-                {{ t('admin.channels.guideWorkbenchTip') }}
-              </p>
             </div>
+            <router-link
+              :to="{ path: '/admin/accounts', query: { quickUpstream: '1' } }"
+              data-testid="channels-quick-upstream-link"
+              class="btn btn-secondary btn-sm inline-flex shrink-0 items-center gap-1.5"
+            >
+              <Icon name="bolt" size="sm" class="text-primary-500" />
+              <span>{{ t('admin.channels.guideQuickUpstreamAction') }}</span>
+              <Icon name="arrowRight" size="xs" />
+            </router-link>
           </div>
         </div>
 

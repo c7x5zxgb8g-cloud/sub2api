@@ -18,6 +18,17 @@
             @refresh="handleManualRefresh"
             @create="showCreate = true"
           >
+            <template #beforeCreate>
+              <button
+                type="button"
+                class="btn btn-secondary inline-flex items-center gap-1.5"
+                data-testid="open-quick-upstream"
+                @click="showQuickUpstream = true"
+              >
+                <Icon name="bolt" size="sm" class="text-primary-500" />
+                <span>{{ t('admin.accounts.quickUpstream.button') }}</span>
+              </button>
+            </template>
             <template #after>
 <NewFeatureBadge v-if="authStore.user?.id != null" :notice-id="NEW_FEATURE_NOTICES.accountUpstreamErrors" :user-id="authStore.user?.id" />
               <a v-if="!isClean" href="/admin/upstream-channels" class="btn btn-secondary" data-testid="manage-upstream-channels">{{ t('upstreamEntities.manage') }}</a>
@@ -560,6 +571,15 @@
       <UpstreamPools v-if="showUpstreamPools && authStore.isAdmin" ref="upstreamPools" :user-id="authStore.user?.id" in-dialog @changed="reload" />
     </BaseDialog>
     <CreateAccountModal :show="showCreate" :proxies="proxies" :proxies-loading="proxiesLoading" :proxies-load-error="proxiesLoadError" :groups="groups" @retry-proxies="retryProxyCatalog" @close="showCreate = false" @created="handleAccountsCreated" @start-pool="startPoolImport" />
+    <QuickUpstreamModal
+      :show="showQuickUpstream"
+      :proxies="proxies"
+      :groups="groups"
+      @close="showQuickUpstream = false"
+      @created="handleAccountsCreated"
+      @group-created="handleQuickGroupCreated"
+      @open-advanced="showQuickUpstream = false; showCreate = true"
+    />
     <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :proxies-loading="proxiesLoading" :proxies-load-error="proxiesLoadError" :groups="groups" @retry-proxies="retryProxyCatalog" @close="showEdit = false" @updated="handleAccountUpdated" />
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
     <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" @tested="reload" />
@@ -606,7 +626,7 @@ import UpstreamPools from '@/components/admin/operations/UpstreamPools.vue'
 import UpstreamCostGuardStatus from '@/components/account/UpstreamCostGuardStatus.vue'
 import { isValidAccountCostMultiplier } from '@/utils/accountCost'
 import { ref, reactive, computed, nextTick, onMounted, onUnmounted, toRaw, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -629,7 +649,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { isDirectVideoOAuth } from '@/utils/codexVideoRead'
-import { CreateAccountModal, EditAccountModal, BulkEditAccountModal, SyncFromCrsModal, TempUnschedStatusModal } from '@/components/account'
+import { CreateAccountModal, QuickUpstreamModal, EditAccountModal, BulkEditAccountModal, SyncFromCrsModal, TempUnschedStatusModal } from '@/components/account'
 import AccountTableActions from '@/components/admin/account/AccountTableActions.vue'
 import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
 import AccountBulkActionsBar from '@/components/admin/account/AccountBulkActionsBar.vue'
@@ -748,8 +768,10 @@ const handleConfigureNewAPIUpstream = (account: Account) => {
   }
 }
 const route = useRoute()
+const router = useRouter()
 const showUpstreamPools = ref(false)
 const showCreate = ref(false)
+const showQuickUpstream = ref(false)
 const showEdit = ref(false)
 const showSync = ref(false)
 const showImportData = ref(false)
@@ -803,7 +825,7 @@ const retryProxyCatalog = (): Promise<void> => {
   }
   return proxyRetryPending
 }
-watch([showCreate, showEdit, showBulkEdit], (open: boolean[], wasOpen: boolean[] | undefined) => {
+watch([showCreate, showQuickUpstream, showEdit, showBulkEdit], (open: boolean[], wasOpen: boolean[] | undefined) => {
   if (open.some((isOpen: boolean, i: number) => isOpen && !wasOpen?.[i])) void loadProxies()
 })
 // Batch creation can partially succeed and keep the dialog open for the
@@ -819,6 +841,30 @@ const handleAccountsCreated = (): void => {
   void reload()
   void loadProxies()
 }
+
+const handleQuickGroupCreated = (group: AdminGroup): void => {
+  if (!groups.value.some((g) => g.id === group.id)) {
+    groups.value = [...groups.value, group]
+  }
+  void adminAPI.groups
+    .getAll()
+    .then((latest) => {
+      if (!accountViewDisposed) groups.value = latest
+    })
+    .catch((error: unknown) => {
+      console.error('Failed to refresh groups:', error)
+    })
+}
+
+const consumeQuickUpstreamQuery = (): void => {
+  if (route?.query?.quickUpstream !== '1') return
+  showQuickUpstream.value = true
+  const rest = { ...route.query }
+  delete rest.quickUpstream
+  void router.replace({ query: rest })
+}
+
+watch(() => route?.query?.quickUpstream, consumeQuickUpstreamQuery)
 
 const edAcc = ref<Account | null>(null)
 const tempUnschedAcc = ref<Account | null>(null)
@@ -3185,6 +3231,7 @@ onMounted(async () => {
   }
 
   if (route?.query?.account_id || route?.query?.pool_id) showUpstreamPools.value = true
+  consumeQuickUpstreamQuery()
   load()
   void loadPerformanceErrorThreshold()
   loadUpstreamBillingProbeGlobalState()

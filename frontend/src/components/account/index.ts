@@ -1,4 +1,5 @@
 export { default as CreateAccountModal } from './CreateAccountModal.vue'
+export { default as QuickUpstreamModal } from './QuickUpstreamModal.vue'
 export { default as EditAccountModal } from './EditAccountModal.vue'
 export { default as BulkEditAccountModal } from './BulkEditAccountModal.vue'
 export { default as ReAuthAccountModal } from './ReAuthAccountModal.vue'

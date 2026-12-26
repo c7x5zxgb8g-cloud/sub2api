@@ -300,6 +300,8 @@ export default {
       guideBody: '「分组」决定把用户 API Key 路由到哪批上游账号，「渠道」负责绑定分组并统一管理客户卖价与上游进价成本。',
       guidePlanA: '方案 A 原则：各档位分组独立绑 Key，避免同名模型跨档混路由。',
       guideWorkbenchTip: '日常调价与录进价请直接点击操作列「定价与进价」打开同屏工作台。',
+      guideQuickUpstreamTip: '如需接入新的 Base URL + API Key 上游，请前往「账号管理」快速接入；本页用于管理分组定价与上游进价。',
+      guideQuickUpstreamAction: '快速接入上游',
       openWorkbench: '定价与进价',
       sellPricingCount: '{count} 条卖价',
       costStatusConfigured: '已配进价',
