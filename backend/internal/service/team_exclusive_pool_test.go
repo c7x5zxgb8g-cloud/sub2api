@@ -239,6 +239,18 @@ func (r *memTeamExclusivePoolRepo) AdjustTeamBalance(_ context.Context, teamID, 
 	}, nil
 }
 
+func (r *memTeamExclusivePoolRepo) ListProxyOwners(context.Context) ([]TeamExclusiveProxyOwner, error) {
+	return []TeamExclusiveProxyOwner{}, nil
+}
+
+func (r *memTeamExclusivePoolRepo) ClaimProxyOwner(_ context.Context, teamID int64, proxyID, vm2apiOwnerID string, _ bool) (*TeamExclusiveProxyOwner, error) {
+	return &TeamExclusiveProxyOwner{ProxyID: proxyID, TeamID: teamID, VM2APIOwnerID: vm2apiOwnerID}, nil
+}
+
+func (r *memTeamExclusivePoolRepo) ReleaseProxyOwner(context.Context, int64, string) error {
+	return nil
+}
+
 func TestTeamExclusivePoolServiceAdjustTeamBalanceValidation(t *testing.T) {
 	svc := NewTeamExclusivePoolService(&memTeamExclusivePoolRepo{})
 	ctx := context.Background()

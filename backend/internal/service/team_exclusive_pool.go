@@ -28,6 +28,7 @@ const (
 
 var (
 	ErrTeamExclusivePoolNotFound = infraerrors.NotFound("TEAM_EXCLUSIVE_POOL_NOT_FOUND", "team exclusive pool not found")
+	ErrTeamProxyAlreadyOwned     = infraerrors.Conflict("PROXY_ALREADY_OWNED", "proxy is already owned by another team")
 )
 
 // NormalizeTeamExclusivePoolPlatform validates and normalizes a pool platform name.
@@ -134,6 +135,15 @@ type AdminTeamBalanceAdjustResult struct {
 	UpdatedAt     time.Time `json:"updated_at"`
 }
 
+// TeamExclusiveProxyOwner persists authoritative team ownership for a vm2api proxy ID.
+type TeamExclusiveProxyOwner struct {
+	ProxyID       string    `json:"proxy_id"`
+	TeamID        int64     `json:"team_id"`
+	VM2APIOwnerID string    `json:"vm2api_owner_id"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
 // TeamExclusivePoolRepository manages persistence for team_exclusive_pools.
 type TeamExclusivePoolRepository interface {
 	ListByTeamID(ctx context.Context, teamID int64) ([]TeamExclusivePool, error)
@@ -149,6 +159,9 @@ type TeamExclusivePoolRepository interface {
 	UpdateTeamCRAGQuota(ctx context.Context, teamID int64, allowCRAG bool, maxCRAGSlots int) (*TeamCRAGQuota, error)
 	ListTeamsWithExclusivePools(ctx context.Context) ([]AdminTeamExclusivePoolOverview, error)
 	AdjustTeamBalance(ctx context.Context, teamID, actorUserID int64, operation string, amount float64, note string) (*AdminTeamBalanceAdjustResult, error)
+	ListProxyOwners(ctx context.Context) ([]TeamExclusiveProxyOwner, error)
+	ClaimProxyOwner(ctx context.Context, teamID int64, proxyID, vm2apiOwnerID string, force bool) (*TeamExclusiveProxyOwner, error)
+	ReleaseProxyOwner(ctx context.Context, teamID int64, proxyID string) error
 }
 
 // TeamExclusivePoolService coordinates team exclusive pool metadata, access checks, and BFF notifications.
@@ -341,6 +354,63 @@ func (s *TeamExclusivePoolService) AdjustTeamBalance(ctx context.Context, teamID
 		cleanNote = string(runes[:500])
 	}
 	return s.repo.AdjustTeamBalance(ctx, teamID, actorUserID, op, amount, cleanNote)
+}
+
+func normalizeProxyOwnerID(proxyID string) (string, error) {
+	id := strings.TrimSpace(proxyID)
+	if id == "" || len([]rune(id)) > 128 {
+		return "", infraerrors.BadRequest("INVALID_PROXY_ID", "proxy_id must be non-empty and at most 128 characters")
+	}
+	return id, nil
+}
+
+// ListProxyOwners returns all persisted team-to-proxy ownership rows.
+func (s *TeamExclusivePoolService) ListProxyOwners(ctx context.Context) ([]TeamExclusiveProxyOwner, error) {
+	if s == nil || s.repo == nil {
+		return nil, ErrServiceUnavailable
+	}
+	items, err := s.repo.ListProxyOwners(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []TeamExclusiveProxyOwner{}
+	}
+	return items, nil
+}
+
+// ClaimProxyOwner atomically assigns proxyID to teamID (or updates vm2api_owner_id if already owned by teamID).
+func (s *TeamExclusivePoolService) ClaimProxyOwner(ctx context.Context, teamID int64, proxyID, vm2apiOwnerID string, force bool) (*TeamExclusiveProxyOwner, error) {
+	if s == nil || s.repo == nil {
+		return nil, ErrServiceUnavailable
+	}
+	if teamID <= 0 {
+		return nil, infraerrors.BadRequest("INVALID_TEAM_ID", "invalid team_id")
+	}
+	cleanProxyID, err := normalizeProxyOwnerID(proxyID)
+	if err != nil {
+		return nil, err
+	}
+	cleanOwnerID := strings.TrimSpace(vm2apiOwnerID)
+	if len([]rune(cleanOwnerID)) > 128 {
+		return nil, infraerrors.BadRequest("INVALID_OWNER_ID", "vm2api_owner_id must be at most 128 characters")
+	}
+	return s.repo.ClaimProxyOwner(ctx, teamID, cleanProxyID, cleanOwnerID, force)
+}
+
+// ReleaseProxyOwner idempotently removes proxyID ownership if owned by teamID, or returns 409 if owned by another team.
+func (s *TeamExclusivePoolService) ReleaseProxyOwner(ctx context.Context, teamID int64, proxyID string) error {
+	if s == nil || s.repo == nil {
+		return ErrServiceUnavailable
+	}
+	if teamID <= 0 {
+		return infraerrors.BadRequest("INVALID_TEAM_ID", "invalid team_id")
+	}
+	cleanProxyID, err := normalizeProxyOwnerID(proxyID)
+	if err != nil {
+		return err
+	}
+	return s.repo.ReleaseProxyOwner(ctx, teamID, cleanProxyID)
 }
 
 // NotifyEnsurePool notifies the external team-pool-bff to provision the team's exclusive pool.

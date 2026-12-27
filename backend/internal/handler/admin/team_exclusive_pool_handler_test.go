@@ -21,8 +21,9 @@ type stubPoolKey struct {
 }
 
 type stubAdminTeamExclusivePoolRepo struct {
-	pools  map[stubPoolKey]service.TeamExclusivePool
-	quotas map[int64]service.TeamCRAGQuota
+	pools       map[stubPoolKey]service.TeamExclusivePool
+	quotas      map[int64]service.TeamCRAGQuota
+	proxyOwners map[string]service.TeamExclusiveProxyOwner
 }
 
 func (r *stubAdminTeamExclusivePoolRepo) ListByTeamID(_ context.Context, teamID int64) ([]service.TeamExclusivePool, error) {
@@ -130,6 +131,59 @@ func (r *stubAdminTeamExclusivePoolRepo) AdjustTeamBalance(_ context.Context, te
 		Adjusted:      true,
 		UpdatedAt:     time.Now(),
 	}, nil
+}
+
+func (r *stubAdminTeamExclusivePoolRepo) ListProxyOwners(_ context.Context) ([]service.TeamExclusiveProxyOwner, error) {
+	out := make([]service.TeamExclusiveProxyOwner, 0, len(r.proxyOwners))
+	for _, v := range r.proxyOwners {
+		out = append(out, v)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ProxyID < out[j].ProxyID })
+	return out, nil
+}
+
+func (r *stubAdminTeamExclusivePoolRepo) ClaimProxyOwner(_ context.Context, teamID int64, proxyID, vm2apiOwnerID string, force bool) (*service.TeamExclusiveProxyOwner, error) {
+	if r.proxyOwners == nil {
+		r.proxyOwners = make(map[string]service.TeamExclusiveProxyOwner)
+	}
+	now := time.Now()
+	if existing, ok := r.proxyOwners[proxyID]; ok {
+		if existing.TeamID != teamID && !force {
+			return nil, service.ErrTeamProxyAlreadyOwned
+		}
+		if force {
+			existing.TeamID = teamID
+		}
+		if vm2apiOwnerID != "" && (force || existing.VM2APIOwnerID == "") {
+			existing.VM2APIOwnerID = vm2apiOwnerID
+		}
+		existing.UpdatedAt = now
+		r.proxyOwners[proxyID] = existing
+		cp := existing
+		return &cp, nil
+	}
+	rec := service.TeamExclusiveProxyOwner{
+		ProxyID:       proxyID,
+		TeamID:        teamID,
+		VM2APIOwnerID: vm2apiOwnerID,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+	r.proxyOwners[proxyID] = rec
+	cp := rec
+	return &cp, nil
+}
+
+func (r *stubAdminTeamExclusivePoolRepo) ReleaseProxyOwner(_ context.Context, teamID int64, proxyID string) error {
+	existing, ok := r.proxyOwners[proxyID]
+	if !ok {
+		return nil
+	}
+	if existing.TeamID != teamID {
+		return service.ErrTeamProxyAlreadyOwned
+	}
+	delete(r.proxyOwners, proxyID)
+	return nil
 }
 
 func TestTeamExclusivePoolHandlerMultiPlatform(t *testing.T) {
@@ -303,4 +357,81 @@ func TestTeamExclusivePoolHandlerCRAGQuotaAndList(t *testing.T) {
 	require.Equal(t, int64(7), adjResp.Data.TeamID)
 	require.Equal(t, 22.5, adjResp.Data.BalanceAfter)
 	require.Equal(t, "wire", adjResp.Data.Note)
+}
+
+func TestTeamExclusivePoolHandlerProxyOwners(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := &stubAdminTeamExclusivePoolRepo{
+		pools:       make(map[stubPoolKey]service.TeamExclusivePool),
+		proxyOwners: make(map[string]service.TeamExclusiveProxyOwner),
+	}
+	svc := service.NewTeamExclusivePoolService(repo)
+	h := NewTeamExclusivePoolHandler(svc)
+
+	r := gin.New()
+	r.GET("/api/v1/admin/teams/proxy-owners", h.ListProxyOwners)
+	r.PUT("/api/v1/admin/teams/:id/proxy-owners/:proxyId", h.ClaimProxyOwner)
+	r.DELETE("/api/v1/admin/teams/:id/proxy-owners/:proxyId", h.ReleaseProxyOwner)
+
+	// 1. Empty list
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/teams/proxy-owners", nil)
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	// 2. Claim for team 5 (with empty body allowed on second claim)
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/admin/teams/5/proxy-owners/px-1", bytes.NewBufferString(`{"vm2api_owner_id":"uuid-5"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	// 3. Idempotent re-claim by same team succeeds
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/admin/teams/5/proxy-owners/px-1", nil)
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	// 4. Claim by another team without force returns 409
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/admin/teams/6/proxy-owners/px-1", bytes.NewBufferString(`{"vm2api_owner_id":"uuid-6"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusConflict, w.Code)
+
+	// 5. Release by wrong team returns 409
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodDelete, "/api/v1/admin/teams/6/proxy-owners/px-1", nil)
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusConflict, w.Code)
+
+	// 6. Force claim reassigns to team 6
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/admin/teams/6/proxy-owners/px-1", bytes.NewBufferString(`{"vm2api_owner_id":"uuid-6","force":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	// 7. Release by owner succeeds and list is empty
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodDelete, "/api/v1/admin/teams/6/proxy-owners/px-1", nil)
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	// 8. Re-release is idempotent (200)
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodDelete, "/api/v1/admin/teams/6/proxy-owners/px-1", nil)
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/admin/teams/proxy-owners", nil)
+	r.ServeHTTP(w, req)
+	var listResp struct {
+		Data struct {
+			Items []service.TeamExclusiveProxyOwner `json:"items"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &listResp))
+	require.Empty(t, listResp.Data.Items)
 }

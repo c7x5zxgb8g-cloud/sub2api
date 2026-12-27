@@ -664,3 +664,128 @@ func (r *teamExclusivePoolRepository) AdjustTeamBalance(ctx context.Context, tea
 		UpdatedAt:     updatedAt,
 	}, nil
 }
+
+func (r *teamExclusivePoolRepository) ListProxyOwners(ctx context.Context) ([]service.TeamExclusiveProxyOwner, error) {
+	if r == nil || r.db == nil {
+		return []service.TeamExclusiveProxyOwner{}, nil
+	}
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT proxy_id, team_id, vm2api_owner_id, created_at, updated_at
+		   FROM team_exclusive_proxy_owners
+		  ORDER BY created_at ASC, proxy_id ASC`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	items := make([]service.TeamExclusiveProxyOwner, 0)
+	for rows.Next() {
+		var item service.TeamExclusiveProxyOwner
+		if err := rows.Scan(&item.ProxyID, &item.TeamID, &item.VM2APIOwnerID, &item.CreatedAt, &item.UpdatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func (r *teamExclusivePoolRepository) ClaimProxyOwner(ctx context.Context, teamID int64, proxyID, vm2apiOwnerID string, force bool) (*service.TeamExclusiveProxyOwner, error) {
+	if r == nil || r.db == nil {
+		return nil, service.ErrServiceUnavailable
+	}
+	var exists bool
+	if err := r.db.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM teams WHERE id = $1 AND deleted_at IS NULL)`,
+		teamID,
+	).Scan(&exists); err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, infraerrors.NotFound("TEAM_NOT_FOUND", "team not found")
+	}
+
+	var rec service.TeamExclusiveProxyOwner
+	if force {
+		err := r.db.QueryRowContext(ctx,
+			`INSERT INTO team_exclusive_proxy_owners (proxy_id, team_id, vm2api_owner_id, created_at, updated_at)
+			 VALUES ($1, $2, $3, NOW(), NOW())
+			 ON CONFLICT (proxy_id) DO UPDATE SET
+			     team_id = EXCLUDED.team_id,
+			     vm2api_owner_id = CASE
+			         WHEN EXCLUDED.vm2api_owner_id <> '' THEN EXCLUDED.vm2api_owner_id
+			         ELSE team_exclusive_proxy_owners.vm2api_owner_id
+			     END,
+			     updated_at = NOW()
+			 RETURNING proxy_id, team_id, vm2api_owner_id, created_at, updated_at`,
+			proxyID, teamID, vm2apiOwnerID,
+		).Scan(&rec.ProxyID, &rec.TeamID, &rec.VM2APIOwnerID, &rec.CreatedAt, &rec.UpdatedAt)
+		if err != nil {
+			return nil, err
+		}
+		return &rec, nil
+	}
+
+	err := r.db.QueryRowContext(ctx,
+		`INSERT INTO team_exclusive_proxy_owners (proxy_id, team_id, vm2api_owner_id, created_at, updated_at)
+		 VALUES ($1, $2, $3, NOW(), NOW())
+		 ON CONFLICT (proxy_id) DO NOTHING
+		 RETURNING proxy_id, team_id, vm2api_owner_id, created_at, updated_at`,
+		proxyID, teamID, vm2apiOwnerID,
+	).Scan(&rec.ProxyID, &rec.TeamID, &rec.VM2APIOwnerID, &rec.CreatedAt, &rec.UpdatedAt)
+	if err == nil {
+		return &rec, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+
+	if err := r.db.QueryRowContext(ctx,
+		`SELECT proxy_id, team_id, vm2api_owner_id, created_at, updated_at
+		   FROM team_exclusive_proxy_owners
+		  WHERE proxy_id = $1`,
+		proxyID,
+	).Scan(&rec.ProxyID, &rec.TeamID, &rec.VM2APIOwnerID, &rec.CreatedAt, &rec.UpdatedAt); err != nil {
+		return nil, err
+	}
+	if rec.TeamID != teamID {
+		return nil, service.ErrTeamProxyAlreadyOwned
+	}
+	if vm2apiOwnerID != "" && rec.VM2APIOwnerID == "" {
+		if err := r.db.QueryRowContext(ctx,
+			`UPDATE team_exclusive_proxy_owners
+			    SET vm2api_owner_id = $2, updated_at = NOW()
+			  WHERE proxy_id = $1 AND team_id = $3
+			  RETURNING proxy_id, team_id, vm2api_owner_id, created_at, updated_at`,
+			proxyID, vm2apiOwnerID, teamID,
+		).Scan(&rec.ProxyID, &rec.TeamID, &rec.VM2APIOwnerID, &rec.CreatedAt, &rec.UpdatedAt); err != nil {
+			return nil, err
+		}
+	}
+	return &rec, nil
+}
+
+func (r *teamExclusivePoolRepository) ReleaseProxyOwner(ctx context.Context, teamID int64, proxyID string) error {
+	if r == nil || r.db == nil {
+		return service.ErrServiceUnavailable
+	}
+	var existingTeamID int64
+	err := r.db.QueryRowContext(ctx,
+		`SELECT team_id FROM team_exclusive_proxy_owners WHERE proxy_id = $1`,
+		proxyID,
+	).Scan(&existingTeamID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if existingTeamID != teamID {
+		return service.ErrTeamProxyAlreadyOwned
+	}
+	_, err = r.db.ExecContext(ctx,
+		`DELETE FROM team_exclusive_proxy_owners WHERE proxy_id = $1 AND team_id = $2`,
+		proxyID, teamID,
+	)
+	return err
+}

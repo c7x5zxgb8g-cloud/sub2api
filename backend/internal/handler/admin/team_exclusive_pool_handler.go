@@ -1,6 +1,8 @@
 package admin
 
 import (
+	"errors"
+	"io"
 	"strconv"
 	"strings"
 
@@ -187,4 +189,58 @@ func (h *TeamExclusivePoolHandler) Upsert(c *gin.Context) {
 		return
 	}
 	response.Success(c, saved)
+}
+
+type ClaimTeamProxyOwnerRequest struct {
+	VM2APIOwnerID string `json:"vm2api_owner_id"`
+	Force         bool   `json:"force"`
+}
+
+// ListProxyOwners returns all persisted team proxy ownership bindings.
+// GET /api/v1/admin/teams/proxy-owners
+func (h *TeamExclusivePoolHandler) ListProxyOwners(c *gin.Context) {
+	items, err := h.service.ListProxyOwners(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"items": items})
+}
+
+// ClaimProxyOwner assigns a vm2api proxy ID to a team (idempotent for same team; 409 for another team unless force=true).
+// PUT /api/v1/admin/teams/:id/proxy-owners/:proxyId
+func (h *TeamExclusivePoolHandler) ClaimProxyOwner(c *gin.Context) {
+	teamID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || teamID <= 0 {
+		response.BadRequest(c, "Invalid team ID")
+		return
+	}
+	proxyID := strings.TrimSpace(c.Param("proxyId"))
+	var req ClaimTeamProxyOwnerRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	saved, err := h.service.ClaimProxyOwner(c.Request.Context(), teamID, proxyID, req.VM2APIOwnerID, req.Force)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, saved)
+}
+
+// ReleaseProxyOwner removes a team's ownership binding for a vm2api proxy ID.
+// DELETE /api/v1/admin/teams/:id/proxy-owners/:proxyId
+func (h *TeamExclusivePoolHandler) ReleaseProxyOwner(c *gin.Context) {
+	teamID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || teamID <= 0 {
+		response.BadRequest(c, "Invalid team ID")
+		return
+	}
+	proxyID := strings.TrimSpace(c.Param("proxyId"))
+	if err := h.service.ReleaseProxyOwner(c.Request.Context(), teamID, proxyID); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"deleted": proxyID})
 }
