@@ -1070,7 +1070,7 @@
                 color="primary"
                 size="xs"
                 icon="i-lucide-rotate-ccw"
-                label="触发初始化"
+                :label="activeSlotPlatform === 'openai' ? '探测并刷新状态' : '触发初始化'"
                 :loading="triggeringBootstrap"
                 data-testid="wizard-trigger-bootstrap-btn"
                 @click="handleTriggerBootstrap"
@@ -3265,19 +3265,52 @@ const pollingBootstrap = ref(false)
 const triggeringBootstrap = ref(false)
 let bootstrapPollTimer: ReturnType<typeof setInterval> | null = null
 
+function extractBootstrapState(bs: TeamPoolBootstrapStatus | null): string {
+  if (!bs) return ''
+  const rawStatus = bs.status as unknown
+  if (rawStatus && typeof rawStatus === 'object') {
+    const nested = rawStatus as Record<string, unknown>
+    return String(nested.status || nested.state || '').trim().toLowerCase()
+  }
+  return String(rawStatus || bs.state || '').trim().toLowerCase()
+}
+
+function extractBootstrapError(bs: TeamPoolBootstrapStatus | null): string {
+  if (!bs) return ''
+  const direct = bs.error || bs.last_error
+  if (direct) return String(direct)
+  const rawStatus = bs.status as unknown
+  if (rawStatus && typeof rawStatus === 'object') {
+    const nested = rawStatus as Record<string, unknown>
+    const nestedErr = nested.error || nested.last_error || nested.telemetry_error
+    if (nestedErr) return String(nestedErr)
+  }
+  return bs.message ? String(bs.message) : ''
+}
+
 const isBootstrapReady = computed(() => {
   const bs = bootstrapStatus.value
   if (!bs) return false
-  const s = String(bs.status || bs.state || '').toLowerCase()
-  return Boolean(bs.ready || bs.completed || s === 'ready' || s === 'completed' || s === 'active')
+  const s = extractBootstrapState(bs)
+  return Boolean(
+    bs.ready ||
+    bs.completed ||
+    s === 'ready' ||
+    s === 'completed' ||
+    s === 'active' ||
+    s === 'ok' ||
+    s === 'done' ||
+    s === 'succeeded' ||
+    s === 'success',
+  )
 })
 
 const bootstrapErrorText = computed(() => {
   const bs = bootstrapStatus.value
   if (!bs) return ''
-  const s = String(bs.status || bs.state || '').toLowerCase()
+  const s = extractBootstrapState(bs)
   if (s === 'error' || s === 'failed') {
-    return bs.error || bs.last_error || bs.message || '初始化流程返回失败状态'
+    return extractBootstrapError(bs) || '初始化流程返回失败状态'
   }
   return ''
 })
@@ -3291,9 +3324,11 @@ const bootstrapStatusColor = computed(() => {
 const bootstrapStatusLabel = computed(() => {
   if (isBootstrapReady.value) return '已完成'
   if (bootstrapErrorText.value) return '失败'
-  const raw = String(bootstrapStatus.value?.status || bootstrapStatus.value?.state || '').toLowerCase()
+  const raw = extractBootstrapState(bootstrapStatus.value)
   if (raw === 'running') return '初始化中'
-  return raw || '待完成'
+  if (raw === 'queued') return '排队中'
+  if (raw === 'pending') return '待完成'
+  return '待完成'
 })
 
 function stopBootstrapPolling(): void {
