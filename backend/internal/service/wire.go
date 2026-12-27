@@ -1304,6 +1304,7 @@ var ProviderSet = wire.NewSet(
 	ProvideChannelMonitorV2Aggregator,
 	ProvideChannelMonitorV3Service,
 	ProvideChannelMonitorV3Prober,
+	ProvideChannelHealthMonitorService,
 	ProvideSupportTicketService,
 	NewSupportTicketAIReviewService,
 	NewChannelMonitorRequestTemplateService,

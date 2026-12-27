@@ -65,7 +65,21 @@
                 </td>
                 <td class="py-3 pr-4 font-medium tabular-nums" :data-testid="`admin-team-balance-${team.team_id}`">${{ Number(team.balance ?? 0).toFixed(4) }}</td>
                 <td class="py-3 pr-4 text-xs text-gray-600 dark:text-gray-300">
-                  <span v-if="!team.pools.length">-</span>
+                  <template v-if="liveTeamPlatformChips(team.team_id).length > 0">
+                    <div class="flex flex-wrap gap-1">
+                      <span
+                        v-for="chip in liveTeamPlatformChips(team.team_id)"
+                        :key="chip.platform"
+                        :title="chip.tooltip"
+                        class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap"
+                        :class="chip.pillClass"
+                      >
+                        <span class="h-1.5 w-1.5 rounded-full" :class="chip.dotClass" />
+                        <span>{{ chip.text }}</span>
+                      </span>
+                    </div>
+                  </template>
+                  <span v-else-if="!team.pools.length">-</span>
                   <span v-else class="inline-flex flex-wrap gap-1.5">
                     <span
                       v-for="pool in team.pools"
@@ -95,6 +109,15 @@
                 </td>
                 <td class="py-3 text-right">
                   <div class="inline-flex items-center justify-end gap-2">
+                    <button
+                      class="btn btn-secondary"
+                      type="button"
+                      :disabled="busy || team.team_status === 'dissolved'"
+                      :data-testid="`admin-team-manage-pool-${team.team_id}`"
+                      @click="openPoolDrawer(team)"
+                    >
+                      运维号池
+                    </button>
                     <button
                       class="btn btn-secondary"
                       type="button"
@@ -273,11 +296,19 @@
       </details>
 
       <TotpStepUpDialog :controller="stepUp"/>
+      <AdminTeamPoolDrawer
+        :show="Boolean(poolDrawerTarget)"
+        :team-id="poolDrawerTarget?.teamId ?? null"
+        :team-name="poolDrawerTarget?.teamName ?? ''"
+        :channel-id="poolDrawerTarget?.channelId ?? null"
+        @close="poolDrawerTarget = null"
+        @updated="loadTeamHealth(true)"
+      />
     </div>
   </AppLayout>
 </template>
 <script setup lang="ts">
-import {computed,onMounted,reactive,ref} from 'vue';import {useI18n} from 'vue-i18n';import AppLayout from '@/components/layout/AppLayout.vue';import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue';import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue';import {NEW_FEATURE_NOTICES} from '@/constants/newFeatureNotices';import {useAuthStore,useAppStore} from '@/stores';import {apiClient} from '@/api/client';import {useStepUp,isStepUpCancelled} from '@/composables/useStepUp';import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue';import type {Subsite,SubsiteGroup} from '@/api/subsites';import {extractTeamErrorMessage} from '@/utils/teamFormat';import {useUIProfile} from '@/config/uiProfile'
+import {computed,onMounted,reactive,ref} from 'vue';import {useI18n} from 'vue-i18n';import AppLayout from '@/components/layout/AppLayout.vue';import SmartOpsPageHeader from '@/components/admin/operations/SmartOpsPageHeader.vue';import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue';import {NEW_FEATURE_NOTICES} from '@/constants/newFeatureNotices';import {useAuthStore,useAppStore} from '@/stores';import {apiClient} from '@/api/client';import {useStepUp,isStepUpCancelled} from '@/composables/useStepUp';import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue';import type {Subsite,SubsiteGroup} from '@/api/subsites';import {extractTeamErrorMessage} from '@/utils/teamFormat';import {useUIProfile} from '@/config/uiProfile';import AdminTeamPoolDrawer from '@/components/admin/channel/AdminTeamPoolDrawer.vue';import {getChannelsHealth,type ChannelHealthEntry} from '@/api/admin/channelHealth';import {formatTeamPlatformChips} from '@/components/admin/channel/channelHealthUtils'
 const {t}=useI18n();const auth=useAuthStore();const app=useAppStore();const stepUp=useStepUp();const {isClean}=useUIProfile();const busy=ref(false);const error=ref('');const teamSearch=ref('');const sites=ref<Subsite[]>([]);const selected=ref<Subsite|null>(null);const groups=ref<{id:number;name:string}[]>([]);const prices=ref<SubsiteGroup[]>([]);const settings=reactive({teams_enabled:false,subsites_enabled:false,subsite_opening_fee:0,subsite_platform_prefix_min_length:5});const suffixText=ref('');const reservedText=ref('');const rate=reactive({group_id:0,purchase_multiplier:1,sell_multiplier:1,enabled:true,display_name:''});const operation=ref('');const start=ref('');const end=ref('')
 interface AdminTeamPoolItem {
   team_id: number
@@ -298,6 +329,11 @@ interface AdminTeamBalanceAdjustResp {
   adjusted: boolean
 }
 const teams=ref<AdminTeamPoolItem[]>([])
+const teamHealthById=ref<Record<number,ChannelHealthEntry>>({})
+const poolDrawerTarget=ref<{teamId:number;teamName:string;channelId:number|null}|null>(null)
+const liveTeamPlatformChips=(teamId:number)=>formatTeamPlatformChips(teamHealthById.value[teamId]?.team_pool)
+const openPoolDrawer=(team:AdminTeamPoolItem)=>{const h=teamHealthById.value[team.team_id];poolDrawerTarget.value={teamId:team.team_id,teamName:team.team_name,channelId:h?.channel_id??null}}
+async function loadTeamHealth(refresh=false){try{const res=await getChannelsHealth(refresh);const map:Record<number,ChannelHealthEntry>={};for(const entry of Object.values(res?.channels||{})){if(entry.kind==='team_exclusive'&&entry.team_id){map[entry.team_id]=entry}}teamHealthById.value=map}catch{/* non-blocking */}}
 const filteredTeams=computed(()=>{const q=teamSearch.value.toLowerCase();if(!q)return teams.value;return teams.value.filter(t=>`${t.team_id} ${t.team_name} ${t.owner_email||''}`.toLowerCase().includes(q))})
 const quotaDrafts=reactive<Record<number,{allow_crag:boolean;max_crag_slots:number}>>({})
 const savingTeamId=ref<number|null>(null)
@@ -312,7 +348,7 @@ const openBalanceModal=(team:AdminTeamPoolItem)=>{balanceTarget.value=team;balan
 const closeBalanceModal=()=>{if(adjustingBalance.value)return;balanceTarget.value=null;balanceError.value=''}
 const submitTeamBalance=async()=>{if(!balanceTarget.value||!canSubmitBalance.value||adjustingBalance.value)return;const target=balanceTarget.value;const amt=parsedBalanceAmount.value!;adjustingBalance.value=true;balanceError.value='';try{const res=await apiClient.post<AdminTeamBalanceAdjustResp>(`/admin/teams/${target.team_id}/balance`,{operation:balanceForm.operation,amount:amt,note:balanceForm.note.trim()});const nextBalance=Number(res.data?.balance_after??target.balance);const row=teams.value.find(item=>item.team_id===target.team_id);if(row)row.balance=nextBalance;target.balance=nextBalance;app.showSuccess(res.data?.adjusted?`已调整「${target.team_name}」余额至 $${nextBalance.toFixed(4)}`:'余额未发生变化');balanceTarget.value=null}catch(e){balanceError.value=extractTeamErrorMessage(e,t('common.error'))}finally{adjustingBalance.value=false}}
 async function action(fn:()=>Promise<unknown>){if(busy.value)return;busy.value=true;error.value='';try{await fn()}catch(e){if(!isStepUpCancelled(e))error.value=extractTeamErrorMessage(e,t('common.error'))}finally{busy.value=false}}
-async function load(){const [a,b,c,d]=await Promise.all([apiClient.get('/admin/collaboration/settings'),apiClient.get<Subsite[]>('/admin/subsites'),apiClient.get<{items:{id:number;name:string}[]}>('/admin/groups',{params:{page_size:100}}),apiClient.get<{items:AdminTeamPoolItem[]}>('/admin/teams/exclusive-pools')]);Object.assign(settings,a.data);suffixText.value=((a.data as {subsite_platform_domain_suffixes?:string[]}).subsite_platform_domain_suffixes||[]).join('\n');reservedText.value=((a.data as {subsite_platform_reserved_prefixes?:string[]}).subsite_platform_reserved_prefixes||[]).join('\n');sites.value=b.data;groups.value=c.data.items||[];const list=d.data.items||[];teams.value=list;for(const item of list){quotaDrafts[item.team_id]={allow_crag:Boolean(item.allow_crag),max_crag_slots:Number(item.max_crag_slots||0)}}}
+async function load(){const [a,b,c,d]=await Promise.all([apiClient.get('/admin/collaboration/settings'),apiClient.get<Subsite[]>('/admin/subsites'),apiClient.get<{items:{id:number;name:string}[]}>('/admin/groups',{params:{page_size:100}}),apiClient.get<{items:AdminTeamPoolItem[]}>('/admin/teams/exclusive-pools')]);Object.assign(settings,a.data);suffixText.value=((a.data as {subsite_platform_domain_suffixes?:string[]}).subsite_platform_domain_suffixes||[]).join('\n');reservedText.value=((a.data as {subsite_platform_reserved_prefixes?:string[]}).subsite_platform_reserved_prefixes||[]).join('\n');sites.value=b.data;groups.value=c.data.items||[];const list=d.data.items||[];teams.value=list;for(const item of list){quotaDrafts[item.team_id]={allow_crag:Boolean(item.allow_crag),max_crag_slots:Number(item.max_crag_slots||0)}}void loadTeamHealth(false)}
 const saveTeamQuota=async(teamId:number)=>{const draft=quotaDrafts[teamId];if(!draft)return;const quota=Math.max(0,Math.min(1000,Math.trunc(Number(draft.max_crag_slots||0))));savingTeamId.value=teamId;error.value='';try{await apiClient.put(`/admin/teams/${teamId}/crag-quota`,{allow_crag:draft.allow_crag,max_crag_slots:draft.allow_crag?quota:0});draft.max_crag_slots=draft.allow_crag?quota:0;app.showSuccess('已保存团队增强模式配额')}catch(e){error.value=extractTeamErrorMessage(e,t('common.error'))}finally{savingTeamId.value=null}}
 const saveSettings=()=>action(async()=>{const payload={...settings,subsite_platform_domain_suffixes:suffixText.value.split('\n').map(s=>s.trim()).filter(Boolean),subsite_platform_reserved_prefixes:reservedText.value.split('\n').map(s=>s.trim().toLowerCase()).filter(Boolean)};await stepUp.run(()=>apiClient.put('/admin/collaboration/settings',payload));await app.fetchPublicSettings(true)})
 const status=(s:Subsite,value:string)=>action(async()=>{await stepUp.run(()=>apiClient.put(`/admin/subsites/${s.id}/status`,{status:value}));await load()})

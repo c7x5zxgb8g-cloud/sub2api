@@ -52,6 +52,7 @@ type AdminHandlers struct {
 	Compliance             *admin.ComplianceHandler
 	AuditLog               *admin.AuditLogHandler
 	TeamExclusivePool      *admin.TeamExclusivePoolHandler
+	ChannelHealth          *admin.ChannelHealthHandler
 }
 
 // Handlers contains all HTTP handlers

@@ -58,6 +58,7 @@ func ProvideAdminHandlers(
 	complianceHandler *admin.ComplianceHandler,
 	auditLogHandler *admin.AuditLogHandler,
 	teamExclusivePoolHandler *admin.TeamExclusivePoolHandler,
+	channelHealthHandler *admin.ChannelHealthHandler,
 	upstreamBillingProbe *service.UpstreamBillingProbeService,
 	ollamaCloudUsage *service.OllamaCloudUsageService,
 	opencodeGoUsage *service.OpenCodeGoUsageService,
@@ -118,6 +119,7 @@ func ProvideAdminHandlers(
 		Compliance:             complianceHandler,
 		AuditLog:               auditLogHandler,
 		TeamExclusivePool:      teamExclusivePoolHandler,
+		ChannelHealth:          channelHealthHandler,
 	}
 }
 
@@ -391,6 +393,7 @@ var ProviderSet = wire.NewSet(
 	admin.NewComplianceHandler,
 	admin.NewAuditLogHandler,
 	admin.NewTeamExclusivePoolHandler,
+	admin.NewChannelHealthHandler,
 	admin.NewRequestCaptureHandler,
 
 	// AdminHandlers and Handlers constructors

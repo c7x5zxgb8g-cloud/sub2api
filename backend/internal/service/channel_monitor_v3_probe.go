@@ -196,10 +196,12 @@ func channelMonitorV3ProbeRetention(availabilityRange string) time.Duration {
 // background jobs. It wakes 30 seconds into every minute and acts only in the
 // last minute of a slot; several instances share the work through the claim.
 type ChannelMonitorV3Prober struct {
-	repo     ChannelMonitorV3Repository
-	groups   *PelicanGroupTestService
-	settings channelMonitorRuntimeReader
-	now      func() time.Time
+	repo               ChannelMonitorV3Repository
+	groups             *PelicanGroupTestService
+	settings           channelMonitorRuntimeReader
+	now                func() time.Time
+	emptyCheckMu       sync.RWMutex
+	teamPoolEmptyCheck func(ctx context.Context, groupID int64) bool
 
 	tick     sync.Mutex
 	prunedAt time.Time
@@ -213,6 +215,27 @@ type ChannelMonitorV3Prober struct {
 func NewChannelMonitorV3Prober(repo ChannelMonitorV3Repository, groups *PelicanGroupTestService, settings channelMonitorRuntimeReader) *ChannelMonitorV3Prober {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &ChannelMonitorV3Prober{repo: repo, groups: groups, settings: settings, now: time.Now, ctx: ctx, cancel: cancel}
+}
+
+// SetTeamPoolEmptyCheck installs an optional check that skips idle probes for
+// empty team-exclusive groups before claiming or sending an LLM request.
+func (p *ChannelMonitorV3Prober) SetTeamPoolEmptyCheck(fn func(ctx context.Context, groupID int64) bool) {
+	if p == nil {
+		return
+	}
+	p.emptyCheckMu.Lock()
+	p.teamPoolEmptyCheck = fn
+	p.emptyCheckMu.Unlock()
+}
+
+func (p *ChannelMonitorV3Prober) getTeamPoolEmptyCheck() func(ctx context.Context, groupID int64) bool {
+	if p == nil {
+		return nil
+	}
+	p.emptyCheckMu.RLock()
+	fn := p.teamPoolEmptyCheck
+	p.emptyCheckMu.RUnlock()
+	return fn
 }
 
 func (p *ChannelMonitorV3Prober) Start() {
@@ -324,6 +347,9 @@ func (p *ChannelMonitorV3Prober) prune(ctx context.Context, availabilityRange st
 
 func (p *ChannelMonitorV3Prober) runOne(ctx context.Context, target channelMonitorV3ProbeTarget, slot time.Time, slotMinutes int) {
 	if ctx.Err() != nil {
+		return
+	}
+	if fn := p.getTeamPoolEmptyCheck(); fn != nil && fn(ctx, target.GroupID) {
 		return
 	}
 	group, err := p.groups.groups.GetByID(ctx, target.GroupID)

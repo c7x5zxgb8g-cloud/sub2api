@@ -55,6 +55,13 @@ func RegisterAdminRoutes(
 		admin.PUT("/teams/:id/crag-quota", middleware.AdminOnly(), h.Admin.TeamExclusivePool.UpdateCRAGQuota)
 		admin.POST("/teams/:id/balance", middleware.AdminOnly(), h.Admin.TeamExclusivePool.AdjustBalance)
 	}
+	if h.Admin != nil && h.Admin.ChannelHealth != nil {
+		admin.GET("/channels/health", middleware.AdminOnly(), h.Admin.ChannelHealth.GetHealth)
+		admin.POST("/channels/:id/probe", middleware.AdminOnly(), h.Admin.ChannelHealth.ProbeChannel)
+		admin.POST("/channels/probe-all", middleware.AdminOnly(), h.Admin.ChannelHealth.ProbeAll)
+		admin.POST("/channel-monitor-v3/sync-channels", middleware.AdminOnly(), h.Admin.ChannelHealth.SyncMonitorV3)
+		admin.Any("/team-pool/teams/:teamId/*path", middleware.AdminOnly(), h.Admin.ChannelHealth.ProxyTeamPool)
+	}
 	if h.Subsite != nil {
 		admin.GET("/collaboration/settings", h.Subsite.Settings)
 		admin.PUT("/collaboration/settings", gin.HandlerFunc(stepUpAuth), h.Subsite.SaveSettings)

@@ -73,7 +73,16 @@
               {{ t(selectedChannelIds.length ? 'admin.channels.pricingTransfer.exportSelected' : 'admin.channels.pricingTransfer.exportPage') }}
             </button>
             <button
-              @click="loadChannels"
+              @click="handleProbeAllChannels"
+              :disabled="probingAll || loading"
+              data-testid="probe-all-channels"
+              class="btn btn-secondary"
+            >
+              <Icon name="refresh" size="md" class="mr-2" :class="probingAll ? 'animate-spin' : ''" />
+              {{ probingAll ? t('admin.channels.health.probingAll') : t('admin.channels.health.probeAllButton') }}
+            </button>
+            <button
+              @click="refreshChannelsAndHealth"
               :disabled="loading"
               class="btn btn-secondary"
               :title="t('common.refresh', 'Refresh')"
@@ -85,6 +94,43 @@
               {{ t('admin.channels.createChannel', 'Create Channel') }}
             </button>
           </div>
+        </div>
+
+        <!-- Quick Health / Kind Filter Bar -->
+        <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button
+              v-for="opt in kindFilterOptions"
+              :key="opt.value"
+              type="button"
+              class="rounded-full px-3 py-1 text-xs font-medium transition-colors"
+              :class="kindFilter === opt.value
+                ? 'bg-primary-600 text-white shadow-sm'
+                : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-dark-700 dark:text-gray-300 dark:hover:bg-dark-600'"
+              @click="kindFilter = opt.value"
+            >
+              {{ opt.label }}
+            </button>
+            <button
+              type="button"
+              class="rounded-full px-3 py-1 text-xs font-medium transition-colors"
+              :class="onlyAbnormal
+                ? 'bg-amber-600 text-white shadow-sm'
+                : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-dark-700 dark:text-gray-300 dark:hover:bg-dark-600'"
+              @click="onlyAbnormal = !onlyAbnormal"
+            >
+              {{ t('admin.channels.health.onlyAbnormal') }}
+              <span v-if="abnormalCount > 0" class="ml-1 rounded-full bg-black/15 px-1.5 text-[10px]">
+                {{ abnormalCount }}
+              </span>
+            </button>
+          </div>
+          <span
+            v-if="healthData && healthData.vm2api_reachable === false"
+            class="text-xs text-amber-600 dark:text-amber-400"
+          >
+            {{ t('admin.channels.health.poolServiceUnreachable') }}
+          </span>
         </div>
       </template>
 
@@ -108,7 +154,7 @@
           selectable
           row-key="id"
           :columns="columns"
-          :data="channels"
+          :data="displayedChannels"
           :loading="loading"
           :server-side-sort="true"
           default-sort-key="created_at"
@@ -116,13 +162,31 @@
           @sort="handleSort"
         >
           <template #cell-name="{ row, value }">
-            <button
-              type="button"
-              class="text-left font-medium text-gray-900 transition-colors hover:text-primary-600 dark:text-white dark:hover:text-primary-400"
-              @click="openPricingWorkbench(row)"
-            >
-              {{ value }}
-            </button>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                class="text-left font-medium text-gray-900 transition-colors hover:text-primary-600 dark:text-white dark:hover:text-primary-400"
+                @click="openPricingWorkbench(row)"
+              >
+                {{ value }}
+              </button>
+              <span
+                v-if="channelHealthById(row.id)"
+                class="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium"
+                :class="channelHealthById(row.id)?.kind === 'team_exclusive'
+                  ? 'bg-violet-50 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300'
+                  : 'bg-sky-50 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300'"
+              >
+                {{ channelHealthById(row.id)?.kind === 'team_exclusive' ? t('admin.channels.health.kindTeamShort') : t('admin.channels.health.kindPublicShort') }}
+              </span>
+            </div>
+          </template>
+
+          <template #cell-health="{ row }">
+            <ChannelHealthBadge
+              :entry="channelHealthById(row.id)"
+              :loading="healthLoading"
+            />
           </template>
 
           <template #cell-description="{ value }">
@@ -204,6 +268,23 @@
               >
                 <Icon name="grid" size="sm" />
                 <span class="text-xs font-medium">{{ t('admin.channels.openWorkbench') }}</span>
+              </button>
+              <button
+                data-testid="probe-channel-btn"
+                @click="openProbeModal(row)"
+                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
+              >
+                <Icon name="monitorPulse" size="sm" />
+                <span class="text-xs">{{ t('admin.channels.health.probeButton') }}</span>
+              </button>
+              <button
+                v-if="channelHealthById(row.id)?.kind === 'team_exclusive' && channelHealthById(row.id)?.team_id"
+                data-testid="manage-team-pool-btn"
+                @click="openTeamPoolDrawer(row)"
+                class="flex flex-col items-center gap-0.5 rounded-lg bg-violet-50 px-2 py-1.5 text-violet-700 transition-colors hover:bg-violet-100 dark:bg-violet-900/30 dark:text-violet-300 dark:hover:bg-violet-900/50"
+              >
+                <Icon name="cog" size="sm" />
+                <span class="text-xs font-medium">{{ t('admin.channels.health.managePoolButton') }}</span>
               </button>
               <button
                 @click="openEditDialog(row)"
@@ -850,6 +931,23 @@
       @close="closePricingWorkbench"
       @saved="handleWorkbenchSaved"
     />
+    <ChannelProbeResultModal
+      :show="showProbeModal"
+      :channel-id="probeTargetChannel?.id ?? null"
+      :channel-name="probeTargetChannel?.name ?? ''"
+      :kind="probeTargetChannel ? (channelHealthById(probeTargetChannel.id)?.kind ?? 'public') : 'public'"
+      :initial-health="probeTargetChannel ? channelHealthById(probeTargetChannel.id) : null"
+      @close="showProbeModal = false"
+      @probed="handleChannelProbed"
+    />
+    <AdminTeamPoolDrawer
+      :show="showTeamPoolDrawer"
+      :team-id="drawerTargetTeam?.teamId ?? null"
+      :team-name="drawerTargetTeam?.teamName ?? ''"
+      :channel-id="drawerTargetTeam?.channelId ?? null"
+      @close="showTeamPoolDrawer = false"
+      @updated="loadChannelsHealth(true)"
+    />
   </AppLayout>
 </template>
 
@@ -889,7 +987,17 @@ import Toggle from '@/components/common/Toggle.vue'
 import PricingEntryCard from '@/components/admin/channel/PricingEntryCard.vue'
 import BulkEditChannelDialog from '@/components/admin/channel/BulkEditChannelDialog.vue'
 import ChannelPricingWorkbench from '@/components/admin/channel/ChannelPricingWorkbench.vue'
+import ChannelHealthBadge from '@/components/admin/channel/ChannelHealthBadge.vue'
+import ChannelProbeResultModal from '@/components/admin/channel/ChannelProbeResultModal.vue'
+import AdminTeamPoolDrawer from '@/components/admin/channel/AdminTeamPoolDrawer.vue'
 import { getChannelCostStatus } from '@/components/admin/channel/pricingWorkbenchUtils'
+import { isChannelAbnormal, sanitizeHealthText } from '@/components/admin/channel/channelHealthUtils'
+import {
+  getChannelsHealth,
+  probeAllChannels,
+  type AdminChannelsHealthResponse,
+  type ChannelHealthEntry
+} from '@/api/admin/channelHealth'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { useKeyedDebouncedSearch } from '@/composables/useKeyedDebouncedSearch'
 
@@ -947,6 +1055,7 @@ interface PlatformSection {
 // ── Table columns ──
 const columns = computed<Column[]>(() => [
   { key: 'name', label: t('admin.channels.columns.name', 'Name'), sortable: true },
+  { key: 'health', label: t('admin.channels.health.columnLabel', 'Live Health'), sortable: false },
   { key: 'description', label: t('admin.channels.columns.description', 'Description'), sortable: false },
   { key: 'status', label: t('admin.channels.columns.status', 'Status'), sortable: true },
   { key: 'group_count', label: t('admin.channels.columns.groups', 'Groups'), sortable: false },
@@ -984,6 +1093,105 @@ const bulkInitialPricing = ref<PricingBundle>()
 const bulkInitialPricingById = ref<Record<number, PricingBundle>>()
 const showWorkbench = ref(false)
 const workbenchChannel = ref<Channel | null>(null)
+
+// ── Live Health, Probe & Team Pool Ops ──
+const healthData = ref<AdminChannelsHealthResponse | null>(null)
+const healthLoading = ref(false)
+const probingAll = ref(false)
+const kindFilter = ref<'all' | 'public' | 'team_exclusive'>('all')
+const onlyAbnormal = ref(false)
+const showProbeModal = ref(false)
+const probeTargetChannel = ref<Channel | null>(null)
+const showTeamPoolDrawer = ref(false)
+const drawerTargetTeam = ref<{ teamId: number; teamName: string; channelId: number } | null>(null)
+
+const kindFilterOptions = computed(() => [
+  { value: 'all' as const, label: t('admin.channels.health.kindAll') },
+  { value: 'public' as const, label: t('admin.channels.health.kindPublic') },
+  { value: 'team_exclusive' as const, label: t('admin.channels.health.kindTeam') }
+])
+
+function channelHealthById(channelId: number): ChannelHealthEntry | null {
+  return healthData.value?.channels?.[String(channelId)] ?? null
+}
+
+const abnormalCount = computed(() => {
+  const map = healthData.value?.channels
+  if (!map) return 0
+  return Object.values(map).filter(entry => isChannelAbnormal(entry.health_status)).length
+})
+
+const displayedChannels = computed(() => {
+  if (kindFilter.value === 'all' && !onlyAbnormal.value) return channels.value
+  return channels.value.filter(ch => {
+    const h = channelHealthById(ch.id)
+    if (kindFilter.value !== 'all') {
+      const k = h?.kind ?? 'public'
+      if (k !== kindFilter.value) return false
+    }
+    if (onlyAbnormal.value) {
+      if (!h || !isChannelAbnormal(h.health_status)) return false
+    }
+    return true
+  })
+})
+
+async function loadChannelsHealth(refresh = false) {
+  healthLoading.value = true
+  try {
+    const res = await getChannelsHealth(refresh)
+    if (res && typeof res === 'object' && 'channels' in res) {
+      healthData.value = res
+    }
+  } catch {
+    // Non-blocking: keep existing channel list usable even if health endpoint/BFF is unavailable
+  } finally {
+    healthLoading.value = false
+  }
+}
+
+function refreshChannelsAndHealth() {
+  void loadChannels()
+  void loadChannelsHealth(true)
+}
+
+async function handleProbeAllChannels() {
+  if (probingAll.value) return
+  probingAll.value = true
+  try {
+    const res = await probeAllChannels(false)
+    if (res && typeof res === 'object' && 'channels' in res) {
+      healthData.value = res
+    }
+    appStore.showSuccess(t('admin.channels.health.probeAllSuccess'))
+  } catch (error: unknown) {
+    appStore.showError(
+      sanitizeHealthText(extractApiErrorMessage(error, t('admin.channels.health.probeAllError')))
+    )
+  } finally {
+    probingAll.value = false
+  }
+}
+
+function openProbeModal(channel: Channel) {
+  probeTargetChannel.value = channel
+  showProbeModal.value = true
+}
+
+function handleChannelProbed() {
+  void loadChannelsHealth(true)
+}
+
+function openTeamPoolDrawer(channel: Channel) {
+  const h = channelHealthById(channel.id)
+  if (!h?.team_id) return
+  drawerTargetTeam.value = {
+    teamId: h.team_id,
+    teamName: h.team_name || channel.name,
+    channelId: channel.id
+  }
+  showTeamPoolDrawer.value = true
+}
 
 const groupNameMap = computed(() => {
   const map = new Map<number, string>()
@@ -2271,6 +2479,7 @@ onMounted(() => {
     void adminAPI.channels.getById(workbenchId).then(openPricingWorkbench).catch(() => appStore.showError(t('channelOps.failed')))
   }
   loadChannels()
+  void loadChannelsHealth(false)
   loadGroups()
   loadWebSearchGlobalState()
   document.addEventListener('click', handleRuleAccountClickOutside)

@@ -378,8 +378,20 @@
             <AccountCapacityCell :account="row" :concurrency-upgrade-enabled="concurrencyUpgradeEnabled" />
           </template>
           <template #cell-status="{ row }">
-            <div class="flex items-center gap-1.5">
-              <AccountStatusIndicator :account="row" :global-bps-enabled="appStore.cachedPublicSettings?.excel_bps_enabled !== false" @show-temp-unsched="handleShowTempUnsched" />
+            <div class="flex flex-col items-start gap-1">
+              <div class="flex items-center gap-1.5">
+                <AccountStatusIndicator :account="row" :global-bps-enabled="appStore.cachedPublicSettings?.excel_bps_enabled !== false" @show-temp-unsched="handleShowTempUnsched" />
+              </div>
+              <span
+                v-if="accountPoolBadgeDisplay(row.id)"
+                :title="accountPoolBadgeDisplay(row.id)!.tooltip"
+                data-testid="account-pool-live-badge"
+                class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium whitespace-nowrap"
+                :class="accountPoolBadgeDisplay(row.id)!.badgeClass"
+              >
+                <span class="h-1.5 w-1.5 rounded-full shrink-0" :class="accountPoolBadgeDisplay(row.id)!.dotClass" />
+                <span>{{ accountPoolBadgeDisplay(row.id)!.text }}</span>
+              </span>
             </div>
           </template>
           <template #cell-schedulable="{ row }">
@@ -663,6 +675,8 @@ import IQTestModal from '@/components/admin/account/IQTestModal.vue'
 import ScheduledTestsPanel from '@/components/admin/account/ScheduledTestsPanel.vue'
 import type { SelectOption } from '@/components/common/Select.vue'
 import AccountStatusIndicator from '@/components/account/AccountStatusIndicator.vue'
+import { getChannelsHealth, type AccountPoolBadge } from '@/api/admin/channelHealth'
+import { formatAccountPoolBadge } from '@/components/admin/channel/channelHealthUtils'
 import AccountUsageCell from '@/components/account/AccountUsageCell.vue'
 import AccountTodayStatsCell from '@/components/account/AccountTodayStatsCell.vue'
 import AccountGroupsCell from '@/components/account/AccountGroupsCell.vue'
@@ -790,6 +804,23 @@ const showStats = ref(false)
 const showIQTest = ref(false)
 const showErrorPassthrough = ref(false)
 const showTLSFingerprintProfiles = ref(false)
+
+const accountPoolBadges = ref<Record<string, AccountPoolBadge>>({})
+function accountPoolBadgeDisplay(accountId: number) {
+  const badge = accountPoolBadges.value[String(accountId)]
+  return badge ? formatAccountPoolBadge(badge) : null
+}
+async function loadAccountPoolBadges() {
+  try {
+    const res = await getChannelsHealth(false)
+    if (accountViewDisposed) return
+    if (res && typeof res === 'object' && res.account_pool_badges) {
+      accountPoolBadges.value = res.account_pool_badges
+    }
+  } catch {
+    // Non-blocking: keep account table functional if health endpoint or pool service is unreachable
+  }
+}
 
 // Proxy account counts change whenever accounts are created, deleted, imported
 // or rebound, so reload them each time a proxy-picking dialog opens. Only a
@@ -3233,6 +3264,7 @@ onMounted(async () => {
   if (route?.query?.account_id || route?.query?.pool_id) showUpstreamPools.value = true
   consumeQuickUpstreamQuery()
   load()
+  void loadAccountPoolBadges()
   void loadPerformanceErrorThreshold()
   loadUpstreamBillingProbeGlobalState()
   const [, groupsResult] = await Promise.allSettled([

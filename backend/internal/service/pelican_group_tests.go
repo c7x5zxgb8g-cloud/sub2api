@@ -28,6 +28,7 @@ const (
 	pelicanGroupTestSlotWait    = time.Minute
 	pelicanGroupTestMaxRunning  = 4
 	pelicanGroupTestDefaultCron = "*/30 * * * *"
+	channelHealthProbeTimeout   = 45 * time.Second
 )
 
 var (
@@ -432,6 +433,92 @@ func (s *PelicanGroupTestService) runSamples(ctx context.Context, plan *PelicanG
 }
 
 // runSample uses the user-request scheduler, but buffers each answer before publishing.
+// ProbeGroupArithmetic runs one lightweight arithmetic challenge against a group
+// with a 45s timeout and without user billing or usage-log persistence.
+func (s *PelicanGroupTestService) ProbeGroupArithmetic(ctx context.Context, groupID int64, model string) *PelicanGroupTestResult {
+	started := s.now()
+	model = strings.TrimSpace(model)
+	if s == nil || s.groups == nil || s.router == nil || s.runAccount == nil {
+		finished := s.now()
+		return &PelicanGroupTestResult{
+			GroupID:      groupID,
+			Attempts:     []PelicanGroupTestAttempt{},
+			Status:       "failed",
+			ErrorMessage: "probe_unavailable: group test service not initialized",
+			LatencyMs:    finished.Sub(started).Milliseconds(),
+			StartedAt:    started,
+			FinishedAt:   finished,
+		}
+	}
+	if model == "" {
+		finished := s.now()
+		return &PelicanGroupTestResult{
+			GroupID:      groupID,
+			Attempts:     []PelicanGroupTestAttempt{},
+			Status:       "failed",
+			ErrorMessage: "probe_failed: model is required",
+			LatencyMs:    finished.Sub(started).Milliseconds(),
+			StartedAt:    started,
+			FinishedAt:   finished,
+		}
+	}
+	group, err := s.groups.GetByID(ctx, groupID)
+	if err != nil || group == nil || group.Status != StatusActive {
+		msg := "group_unavailable: group not found"
+		if err != nil {
+			msg = fmt.Sprintf("group_unavailable: %v", err)
+		} else if group != nil {
+			msg = fmt.Sprintf("group_unavailable: group is %s", group.Status)
+		}
+		finished := s.now()
+		return &PelicanGroupTestResult{
+			GroupID:      groupID,
+			Attempts:     []PelicanGroupTestAttempt{},
+			Status:       "failed",
+			ErrorMessage: msg,
+			LatencyMs:    finished.Sub(started).Milliseconds(),
+			StartedAt:    started,
+			FinishedAt:   finished,
+		}
+	}
+	challenge := generateChallenge()
+	runCtx, cancel := context.WithTimeout(ctx, channelHealthProbeTimeout)
+	defer cancel()
+	plan := &PelicanGroupTestPlan{
+		GroupID: groupID,
+		ModelID: model,
+		PelicanConfig: &PelicanTestConfig{
+			QuestionKind:  ChannelMonitorV3ProbeQuestionKind,
+			Prompt:        challenge.Prompt,
+			ParallelCount: 1,
+			ModelID:       model,
+		},
+	}
+	sample := s.runSample(runCtx, plan, group)
+	if sample == nil {
+		finished := s.now()
+		return &PelicanGroupTestResult{
+			GroupID:      groupID,
+			GroupName:    group.Name,
+			Attempts:     []PelicanGroupTestAttempt{},
+			Status:       "failed",
+			ErrorMessage: "probe_failed: no result",
+			LatencyMs:    finished.Sub(started).Milliseconds(),
+			StartedAt:    started,
+			FinishedAt:   finished,
+		}
+	}
+	sample.GroupName = group.Name
+	if runCtx.Err() != nil {
+		sample.Status = "failed"
+		sample.ErrorMessage = fmt.Sprintf("timeout: no answer within %d seconds", int(channelHealthProbeTimeout.Seconds()))
+	} else if sample.Status == "success" && !validateChallenge(sample.ResponseText, challenge.Expected) {
+		sample.Status = "failed"
+		sample.ErrorMessage = fmt.Sprintf("%s expected %s, got %q", channelMonitorV3WrongAnswerPrefix, challenge.Expected, channelMonitorV3Truncate(strings.TrimSpace(sample.ResponseText), 80))
+	}
+	return sample
+}
+
 // A transient stream failure can therefore restart on another account even after partial
 // output; an answer that is not HTML is the group's real answer and is kept. Each sample runs
 // in its own goroutine outside Gin's recovery, so a panic becomes a failed result.
