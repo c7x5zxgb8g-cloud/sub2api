@@ -798,7 +798,7 @@
                 :class="createForm.mode === mode.value
                   ? 'border-primary-500 bg-primary-50/60 text-highlighted dark:bg-primary-900/25'
                   : 'border-default bg-transparent text-muted hover:bg-muted/40'"
-                @click="createForm.mode = mode.value"
+                @click="selectProxyMode(mode.value)"
               >
                 <p class="font-semibold text-highlighted">{{ mode.title }}</p>
                 <p class="mt-1 leading-5 text-muted">{{ mode.desc }}</p>
@@ -831,6 +831,7 @@
               searchable
               placeholder="请选择一条可用 SOCKS5 代理"
               empty-text="暂无可用代理"
+              @update:model-value="wizardError = ''"
             />
           </UFormField>
 
@@ -2788,8 +2789,20 @@ const createForm = reactive<{
 })
 const creatingSlot = ref(false)
 
+function selectProxyMode(mode: ProxyModeChoice): void {
+  createForm.mode = mode
+  wizardError.value = ''
+  if (mode === 'specific') {
+    const eligible = availableCreateProxies.value
+    if (!createForm.proxyId || !eligible.some((p) => p.id === createForm.proxyId)) {
+      createForm.proxyId = eligible[0]?.id ?? null
+    }
+  }
+}
+
 function selectCreatePlatform(id: TeamPoolPlatformId): void {
   createForm.platform = id
+  wizardError.value = ''
   const cap = platformChoices.value.find((p) => p.id === id)
   const runtimes = cap?.runtimes?.length ? cap.runtimes : id === 'gemini' ? ['crag-gemini'] : ['docker']
   if (!runtimes.includes(createForm.runtimeType)) {
