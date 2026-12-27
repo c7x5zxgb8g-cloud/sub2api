@@ -420,7 +420,18 @@ export default {
         syncV3EnableMode: '同时启用 V3 模式',
         syncV3Success: '同步完成：新增分类 {categories} 个、新增组件 {created} 个（已存在 {existing} 个）',
         syncV3Error: '同步到 V3 监控失败',
-        poolServiceUnreachable: '专属号池控制服务当前暂不可达，已降级展示可用状态。'
+        poolServiceUnreachable: '专属号池控制服务当前暂不可达，已降级展示可用状态。',
+        liveTabLabel: '全渠道存活列表',
+        searchPlaceholder: '搜索渠道或团队名称...',
+        statusAll: '全部状态',
+        colChannel: '渠道 / 团队',
+        colHealth: '健康状态',
+        colSurvival: '号池 / 账号存活',
+        colIssues: '异常摘要',
+        colTraffic: '今日 / 24h',
+        colActions: '操作',
+        emptyTitle: '暂无匹配的渠道',
+        emptyDesc: '当前筛选条件下没有公共渠道或团队专属号池记录'
       }
     },
 

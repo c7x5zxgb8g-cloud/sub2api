@@ -420,7 +420,18 @@ export default {
          syncV3EnableMode: 'Also enable V3 mode',
          syncV3Success: 'Sync complete: {categories} categories created, {created} components created ({existing} existing)',
          syncV3Error: 'Failed to sync channels to V3 monitor',
-         poolServiceUnreachable: 'Exclusive pool service is currently unreachable; showing degraded status.'
+         poolServiceUnreachable: 'Exclusive pool service is currently unreachable; showing degraded status.',
+         liveTabLabel: 'Live Channel Health',
+         searchPlaceholder: 'Search channel or team name...',
+         statusAll: 'All Status',
+         colChannel: 'Channel / Team',
+         colHealth: 'Health',
+         colSurvival: 'Pool / Account Status',
+         colIssues: 'Issues',
+         colTraffic: 'Today / 24h',
+         colActions: 'Actions',
+         emptyTitle: 'No matching channels',
+         emptyDesc: 'No public channels or team exclusive pools match the current filter'
        }
      },
 
