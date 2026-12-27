@@ -167,3 +167,27 @@ export function formatProxyCapacityOptionLabel(
   const exit = proxy.exit_ip ? ` · ${proxy.exit_ip}` : ''
   return `${tag}${maskedUrl}${exit} · Codex ${codex.used}/${codex.limit} · Gemini ${gemini.used}/${gemini.limit} · Claude ${claude.used}/${claude.limit}`
 }
+
+export function formatQuotaResetCountdown(resetAt?: string | null, nowMs: number = Date.now()): string {
+  if (!resetAt) return ''
+  const target = Date.parse(resetAt)
+  if (!Number.isFinite(target) || target <= nowMs) return ''
+  const totalMinutes = Math.floor((target - nowMs) / 60_000)
+  if (totalMinutes < 1) return '<1m'
+  const days = Math.floor(totalMinutes / (24 * 60))
+  const hours = Math.floor((totalMinutes % (24 * 60)) / 60)
+  const minutes = totalMinutes % 60
+  if (days > 0) return `${days}d${hours}h`
+  if (hours > 0) return `${hours}h${minutes}m`
+  return `${minutes}m`
+}
+
+export function remainingQuotaBarClass(remainingPercent: number | null | undefined): string {
+  if (remainingPercent == null || !Number.isFinite(remainingPercent)) {
+    return 'bg-gray-300 dark:bg-dark-600'
+  }
+  if (remainingPercent > 50) return 'bg-emerald-500'
+  if (remainingPercent > 20) return 'bg-amber-500'
+  return 'bg-red-500'
+}
+

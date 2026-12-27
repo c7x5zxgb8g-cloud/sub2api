@@ -233,7 +233,27 @@
                 </div>
               </td>
               <td class="px-4 py-3">
-                <div class="w-40 space-y-1.5">
+                <div v-if="slot.quota_buckets?.length" class="w-44 space-y-1">
+                  <div
+                    v-for="bucket in slot.quota_buckets"
+                    :key="bucket.key"
+                    class="flex items-center gap-1.5 text-[11px] tabular-nums"
+                    :title="bucket.reset_at ? `重置时间：${formatTeamDateTime(bucket.reset_at)}` : undefined"
+                  >
+                    <span class="w-11 shrink-0 text-muted">{{ bucket.label }}</span>
+                    <div class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-elevated">
+                      <div
+                        class="h-full rounded-full"
+                        :class="remainingQuotaBarClass(bucket.remaining_percent)"
+                        :style="{ width: `${clampPercent(bucket.remaining_percent)}%` }"
+                      />
+                    </div>
+                    <span class="w-8 shrink-0 text-right font-medium text-highlighted">
+                      {{ bucket.remaining_percent != null ? `${Math.round(clampPercent(bucket.remaining_percent))}%` : '—' }}
+                    </span>
+                  </div>
+                </div>
+                <div v-else class="w-40 space-y-1.5">
                   <div>
                     <div class="flex justify-between text-[11px] tabular-nums">
                       <span class="text-muted">5h</span>
@@ -463,6 +483,7 @@ import USwitch from '@/components/teams/Switch.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
 import { useAppStore } from '@/stores/app'
 import { extractTeamErrorMessage, formatTeamDateTime } from '@/utils/teamFormat'
+import { remainingQuotaBarClass } from './teamPoolProxyUtils'
 import {
   teamPoolAPI,
   type TeamPoolMonitorHourlyBucket,

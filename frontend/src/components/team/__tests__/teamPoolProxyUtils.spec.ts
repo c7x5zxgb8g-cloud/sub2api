@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest'
 import type { TeamPoolProxy, TeamPoolSlot } from '@/api/teamPool'
 import {
   formatProxyCapacityOptionLabel,
+  formatQuotaResetCountdown,
   getProxyBoundSlotIds,
   getProxyPlatformUsage,
   getProxyTotalBound,
   hasAnyProxyCapacity,
   hasProxyCapacityForPlatform,
+  remainingQuotaBarClass,
   sortProxiesForPlatform,
 } from '../teamPoolProxyUtils'
 
@@ -82,5 +84,19 @@ describe('teamPoolProxyUtils', () => {
     expect(formatProxyCapacityOptionLabel(px1, 'socks5://23.230.203.117:46849', 'openai', slots)).toContain(
       'Codex 1/3 · Gemini 1/1 · Claude 0/3',
     )
+  })
+
+  it('formats quota reset countdowns and remaining bar color classes', () => {
+    const now = Date.parse('2026-12-27T08:00:00Z')
+    expect(formatQuotaResetCountdown('2026-12-27T12:59:30Z', now)).toBe('4h59m')
+    expect(formatQuotaResetCountdown('2026-12-31T14:17:00Z', now)).toBe('4d6h')
+    expect(formatQuotaResetCountdown('2026-12-27T08:28:10Z', now)).toBe('28m')
+    expect(formatQuotaResetCountdown('2026-12-27T07:59:00Z', now)).toBe('')
+    expect(formatQuotaResetCountdown(null, now)).toBe('')
+
+    expect(remainingQuotaBarClass(61.5)).toBe('bg-emerald-500')
+    expect(remainingQuotaBarClass(35)).toBe('bg-amber-500')
+    expect(remainingQuotaBarClass(10)).toBe('bg-red-500')
+    expect(remainingQuotaBarClass(null)).toBe('bg-gray-300 dark:bg-dark-600')
   })
 })

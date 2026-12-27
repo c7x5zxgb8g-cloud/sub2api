@@ -167,9 +167,19 @@ export interface TeamPoolQuotaWindow {
   utilization?: number | null
   percent?: number | null
   remaining_percent?: number | null
+  remaining_fraction?: number | null
   reset_at?: string | null
   resets_at?: string | null
   status?: string | null
+}
+
+export interface TeamPoolQuotaBucket {
+  key: 'claude' | 'gemini' | 'banana' | 'other' | string
+  label: string
+  remaining_percent?: number | null
+  used_percent?: number | null
+  reset_at?: string | null
+  exhausted?: boolean
 }
 
 export interface TeamPoolSlot {
@@ -201,6 +211,13 @@ export interface TeamPoolSlot {
   bootstrap_status?: string | null
   quota_5h?: TeamPoolQuotaWindow | number | null
   quota_7d?: TeamPoolQuotaWindow | number | null
+  quota_5h_percent?: number | null
+  quota_7d_percent?: number | null
+  quota_buckets?: TeamPoolQuotaBucket[] | null
+  today_requests?: number | null
+  today_cost?: number | null
+  inflight?: number | null
+  max_concurrency?: number | null
   utilization_5h?: number | null
   utilization_7d?: number | null
   reset_5h?: string | null
@@ -339,6 +356,13 @@ export interface TeamPoolProbeResult {
   exit_ip?: string
   quota_5h?: TeamPoolQuotaWindow | number | null
   quota_7d?: TeamPoolQuotaWindow | number | null
+  quota_5h_percent?: number | null
+  quota_7d_percent?: number | null
+  quota_buckets?: TeamPoolQuotaBucket[] | null
+  today_requests?: number | null
+  today_cost?: number | null
+  inflight?: number | null
+  max_concurrency?: number | null
   slot?: TeamPoolSlot
   message?: string
   error?: string
@@ -661,6 +685,11 @@ export interface TeamPoolMonitorSlotHealth {
   cooldown_until?: string | null
   quota_5h_percent?: number | null
   quota_7d_percent?: number | null
+  quota_buckets?: TeamPoolQuotaBucket[] | null
+  today_requests?: number | null
+  today_cost?: number | null
+  inflight?: number | null
+  max_concurrency?: number | null
   reset_5h?: string | null
   reset_7d?: string | null
   requests_24h?: number

@@ -319,8 +319,38 @@
               <span v-if="slot.last_probed_at" class="tabular-nums">探测于：{{ formatTeamDateTime(slot.last_probed_at) }}</span>
             </div>
 
+            <!-- Gemini family quota buckets (remaining %) -->
+            <div v-if="slot.quota_buckets?.length" class="max-w-xl space-y-1.5 pt-1" :data-testid="`pool-slot-gemini-quotas-${slotId(slot)}`">
+              <div
+                v-for="bucket in slot.quota_buckets"
+                :key="bucket.key"
+                class="flex items-center gap-2 text-xs tabular-nums"
+                :title="bucket.reset_at ? `重置时间：${formatTeamDateTime(bucket.reset_at)}` : undefined"
+              >
+                <span class="w-12 shrink-0 text-muted">{{ bucket.label }}</span>
+                <div class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-elevated">
+                  <div
+                    class="h-full rounded-full transition-[width,background-color]"
+                    :class="remainingQuotaBarClass(bucket.remaining_percent)"
+                    :style="{ width: `${clampPercent(bucket.remaining_percent ?? null)}%` }"
+                  />
+                </div>
+                <span class="w-14 shrink-0 text-right font-medium text-highlighted">
+                  {{ formatRemainingQuota(bucket.remaining_percent) }}
+                </span>
+                <span class="w-12 shrink-0 text-right text-[11px] text-muted">
+                  {{ formatQuotaResetCountdown(bucket.reset_at) || '—' }}
+                </span>
+              </div>
+              <p v-if="hasSlotTodayStats(slot)" class="pt-0.5 text-[11px] tabular-nums text-muted">
+                今日 {{ slot.today_requests ?? 0 }} 次
+                <template v-if="typeof slot.today_cost === 'number'"> · ${{ slot.today_cost.toFixed(2) }}</template>
+                <template v-if="slot.inflight != null && slot.max_concurrency != null"> · 在途 {{ slot.inflight }}/{{ slot.max_concurrency }}</template>
+              </p>
+            </div>
+
             <!-- 5h & 7d Quota Bars -->
-            <div class="grid max-w-xl grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
+            <div v-else class="grid max-w-xl grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
               <div class="space-y-1">
                 <div class="flex items-center justify-between text-xs tabular-nums">
                   <span class="text-muted">5h 配额</span>
@@ -1670,11 +1700,13 @@ import TeamPoolMonitorPanel from './TeamPoolMonitorPanel.vue'
 import TeamPoolPolicyModal from './TeamPoolPolicyModal.vue'
 import {
   formatProxyCapacityOptionLabel,
+  formatQuotaResetCountdown,
   getProxyBoundSlotIds,
   getProxyPlatformUsage,
   getProxyTotalBound,
   hasAnyProxyCapacity,
   hasProxyCapacityForPlatform,
+  remainingQuotaBarClass,
   sortProxiesForPlatform,
   type ProxyBoundSlotEntry,
 } from './teamPoolProxyUtils'
@@ -2036,6 +2068,19 @@ function clampPercent(value: number | null): number {
 function formatQuotaPercent(quota: NormalizedQuota): string {
   if (quota.percent == null || !Number.isFinite(quota.percent)) return '—'
   return `${Math.round(clampPercent(quota.percent))}%`
+}
+
+function formatRemainingQuota(percent: number | null | undefined): string {
+  if (percent == null || !Number.isFinite(percent)) return '—'
+  return `剩余 ${Math.round(clampPercent(percent))}%`
+}
+
+function hasSlotTodayStats(slot: TeamPoolSlot): boolean {
+  return (
+    slot.today_requests != null ||
+    typeof slot.today_cost === 'number' ||
+    (slot.inflight != null && slot.max_concurrency != null)
+  )
 }
 
 function quotaBarClass(percent: number | null): string {
