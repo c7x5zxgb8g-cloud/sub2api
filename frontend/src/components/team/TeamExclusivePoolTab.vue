@@ -260,255 +260,73 @@
         </EmptyState>
       </div>
 
-      <div v-else class="divide-y divide-gray-100 dark:divide-dark-700">
-        <div
-          v-for="slot in filteredSlots"
-          :key="slotId(slot)"
-          class="flex flex-col gap-4 p-4 sm:px-5 lg:flex-row lg:items-center lg:justify-between"
-          :data-testid="`pool-slot-row-${slotId(slot)}`"
-        >
-          <div class="min-w-0 flex-1 space-y-2">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <span class="truncate text-sm font-semibold text-highlighted">
-                {{ slotDisplayName(slot) }}
-              </span>
-              <UBadge :color="slotStatusColor(slotStatus(slot))" variant="subtle" size="xs">
-                {{ slotStatusLabel(slotStatus(slot)) }}
-              </UBadge>
-              <UBadge :color="platformBadgeColor(slotPlatform(slot))" variant="subtle" size="xs">
-                {{ platformShortLabel(slotPlatform(slot)) }}
-              </UBadge>
-              <UBadge
-                v-if="isSlotCrag(slot)"
-                color="primary"
-                variant="outline"
-                size="xs"
-                :data-testid="`pool-slot-kernel-${slotId(slot)}`"
-              >
-                增强模式
-              </UBadge>
-              <UBadge v-if="slot.account_plan" color="info" variant="subtle" size="xs">
-                {{ slot.account_plan }}
-              </UBadge>
-              <UBadge v-if="slot.credential_type" color="neutral" variant="subtle" size="xs">
-                {{ credentialTypeLabel(slot.credential_type) }}
-              </UBadge>
-              <UBadge v-if="slot.desktop_enabled" color="warning" variant="subtle" size="xs">
-                桌面运行中
-              </UBadge>
-              <UBadge v-if="slot.schedulable === false" color="error" variant="outline" size="xs">
-                不可调度
-              </UBadge>
-              <UBadge v-if="slot.circuit_open" color="error" variant="subtle" size="xs">
-                熔断
-              </UBadge>
-              <UBadge v-else-if="slot.cooldown_until" color="warning" variant="subtle" size="xs">
-                冷却中
-              </UBadge>
-            </div>
+      <div v-else class="space-y-4 p-4 sm:p-5">
+        <!-- Group: Healthy / Normal -->
+        <div v-if="normalSlots.length">
+          <button
+            type="button"
+            class="mb-3 flex items-center gap-2 text-xs font-semibold text-gray-800 transition-colors hover:text-gray-950 dark:text-gray-200 dark:hover:text-white"
+            @click="normalGroupExpanded = !normalGroupExpanded"
+          >
+            <UIcon
+              name="i-lucide-chevron-down"
+              class="h-3.5 w-3.5 text-gray-400 transition-transform"
+              :class="normalGroupExpanded ? '' : '-rotate-90'"
+            />
+            <span class="h-2 w-2 rounded-full bg-teal-500" />
+            <span>正常</span>
+            <span class="tabular-nums text-gray-500 dark:text-gray-400">{{ normalSlots.length }}</span>
+          </button>
 
-            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-              <span class="inline-flex items-center gap-1">
-                <UIcon name="i-lucide-link" class="h-3.5 w-3.5" />
-                代理：{{ slotProxyLabel(slot) }}
-              </span>
-              <span v-if="slot.exit_ip" class="font-mono text-default">出口 IP：{{ slot.exit_ip }}</span>
-              <span v-if="slot.account_email">账号：{{ slot.account_email }}</span>
-              <span v-if="slot.account_org">组织：{{ slot.account_org }}</span>
-              <span v-if="slot.auth_status">授权：{{ slot.auth_status }}</span>
-              <span v-if="slot.last_probed_at" class="tabular-nums">探测于：{{ formatTeamDateTime(slot.last_probed_at) }}</span>
-            </div>
-
-            <!-- Gemini family quota buckets (remaining %) -->
-            <div v-if="slot.quota_buckets?.length" class="max-w-xl space-y-1.5 pt-1" :data-testid="`pool-slot-gemini-quotas-${slotId(slot)}`">
-              <div
-                v-for="bucket in slot.quota_buckets"
-                :key="bucket.key"
-                class="flex items-center gap-2 text-xs tabular-nums"
-                :title="bucket.reset_at ? `重置时间：${formatTeamDateTime(bucket.reset_at)}` : undefined"
-              >
-                <span class="w-12 shrink-0 text-muted">{{ bucket.label }}</span>
-                <div class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-elevated">
-                  <div
-                    class="h-full rounded-full transition-[width,background-color]"
-                    :class="remainingQuotaBarClass(bucket.remaining_percent)"
-                    :style="{ width: `${clampPercent(bucket.remaining_percent ?? null)}%` }"
-                  />
-                </div>
-                <span class="w-14 shrink-0 text-right font-medium text-highlighted">
-                  {{ formatRemainingQuota(bucket.remaining_percent) }}
-                </span>
-                <span class="w-12 shrink-0 text-right text-[11px] text-muted">
-                  {{ formatQuotaResetCountdown(bucket.reset_at) || '—' }}
-                </span>
-              </div>
-              <p v-if="hasSlotTodayStats(slot)" class="pt-0.5 text-[11px] tabular-nums text-muted">
-                今日 {{ slot.today_requests ?? 0 }} 次
-                <template v-if="typeof slot.today_cost === 'number'"> · ${{ slot.today_cost.toFixed(2) }}</template>
-                <template v-if="slot.inflight != null && slot.max_concurrency != null"> · 在途 {{ slot.inflight }}/{{ slot.max_concurrency }}</template>
-              </p>
-            </div>
-
-            <!-- 5h & 7d Quota Bars -->
-            <div v-else class="grid max-w-xl grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
-              <div class="space-y-1">
-                <div class="flex items-center justify-between text-xs tabular-nums">
-                  <span class="text-muted">5h 配额</span>
-                  <span class="font-medium text-highlighted">{{ formatQuotaPercent(quota5h(slot)) }}</span>
-                </div>
-                <div class="h-1.5 w-full overflow-hidden rounded-full bg-elevated">
-                  <div
-                    class="h-full rounded-full transition-[width,background-color]"
-                    :class="quotaBarClass(quota5h(slot).percent)"
-                    :style="{ width: `${clampPercent(quota5h(slot).percent)}%` }"
-                  />
-                </div>
-                <p v-if="quota5h(slot).resetAt" class="text-[11px] tabular-nums text-muted">
-                  重置：{{ formatTeamDateTime(quota5h(slot).resetAt!) }}
-                </p>
-              </div>
-
-              <div class="space-y-1">
-                <div class="flex items-center justify-between text-xs tabular-nums">
-                  <span class="text-muted">7d 配额</span>
-                  <span class="font-medium text-highlighted">{{ formatQuotaPercent(quota7d(slot)) }}</span>
-                </div>
-                <div class="h-1.5 w-full overflow-hidden rounded-full bg-elevated">
-                  <div
-                    class="h-full rounded-full transition-[width,background-color]"
-                    :class="quotaBarClass(quota7d(slot).percent)"
-                    :style="{ width: `${clampPercent(quota7d(slot).percent)}%` }"
-                  />
-                </div>
-                <p v-if="quota7d(slot).resetAt" class="text-[11px] tabular-nums text-muted">
-                  重置：{{ formatTeamDateTime(quota7d(slot).resetAt!) }}
-                </p>
-              </div>
-            </div>
-
-            <p v-if="slot.unschedulable_reason" class="break-words text-xs text-amber-700 dark:text-amber-300">
-              调度受限：{{ slot.unschedulable_reason }}
-            </p>
-            <p v-if="slot.last_error" class="break-words text-xs text-error">
-              最近错误：{{ slot.last_error }}
-            </p>
+          <div
+            v-show="normalGroupExpanded"
+            class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+            data-testid="pool-slots-grid-normal"
+          >
+            <TeamPoolSlotCard
+              v-for="slot in normalSlots"
+              :key="slotId(slot)"
+              :slot="slot"
+              :proxy-label="slotProxyLabel(slot)"
+              :show-kernel-switch="slotPlatform(slot) === 'anthropic' && (Boolean(capabilities?.crag?.ready) || isSlotCrag(slot))"
+              :needs-recover="isSlotRestrictedOrUnhealthy(slot)"
+              :busy-actions="slotBusyMap[slotId(slot)]"
+              @action="handleSlotCardAction"
+            />
           </div>
+        </div>
 
-          <div class="flex flex-wrap items-center gap-1.5 lg:shrink-0 lg:justify-end">
-            <UButton
-              v-if="isSlotRunning(slot)"
-              color="neutral"
-              variant="outline"
-              size="xs"
-              icon="i-lucide-circle-pause"
-              label="停止"
-              :loading="isSlotBusy(slotId(slot), 'power')"
-              @click="handleStopSlot(slot)"
+        <!-- Group: Restricted / Unavailable -->
+        <div v-if="unavailableSlots.length">
+          <button
+            type="button"
+            class="mb-3 flex items-center gap-2 text-xs font-semibold text-gray-800 transition-colors hover:text-gray-950 dark:text-gray-200 dark:hover:text-white"
+            @click="unavailableGroupExpanded = !unavailableGroupExpanded"
+          >
+            <UIcon
+              name="i-lucide-chevron-down"
+              class="h-3.5 w-3.5 text-gray-400 transition-transform"
+              :class="unavailableGroupExpanded ? '' : '-rotate-90'"
             />
-            <UButton
-              v-else
-              color="primary"
-              variant="outline"
-              size="xs"
-              icon="i-lucide-circle-check"
-              label="启动"
-              :loading="isSlotBusy(slotId(slot), 'power')"
-              @click="handleStartSlot(slot)"
-            />
-            <UButton
-              :color="slot.schedulable === false ? 'primary' : 'neutral'"
-              variant="outline"
-              size="xs"
-              :icon="slot.schedulable === false ? 'i-lucide-circle-check' : 'i-lucide-ban'"
-              :label="slot.schedulable === false ? '恢复调度' : '暂停调度'"
-              :loading="isSlotBusy(slotId(slot), 'schedulable')"
-              :data-testid="`pool-slot-schedulable-${slotId(slot)}`"
-              @click="handleToggleSlotSchedulable(slot)"
-            />
-            <UButton
-              :color="isSlotRestrictedOrUnhealthy(slot) ? 'warning' : 'neutral'"
-              :variant="isSlotRestrictedOrUnhealthy(slot) ? 'solid' : 'outline'"
-              size="xs"
-              icon="i-lucide-rotate-ccw"
-              label="一键自愈"
-              :loading="isSlotBusy(slotId(slot), 'recover')"
-              :data-testid="`pool-slot-recover-${slotId(slot)}`"
-              @click="handleRecoverSlot(slot)"
-            />
-            <UButton
-              color="neutral"
-              variant="outline"
-              size="xs"
-              icon="i-lucide-refresh-cw"
-              label="刷新凭证/配额"
-              :loading="isSlotBusy(slotId(slot), 'refresh')"
-              :data-testid="`pool-slot-refresh-${slotId(slot)}`"
-              @click="handleRefreshSlot(slot)"
-            />
-            <UButton
-              color="neutral"
-              variant="outline"
-              size="xs"
-              icon="i-lucide-activity"
-              :label="slotPlatform(slot) === 'gemini' ? '探测额度' : '探测 5h/7d'"
-              :loading="isSlotBusy(slotId(slot), 'probe')"
-              @click="handleProbeSlot(slot)"
-            />
-            <UButton
-              color="neutral"
-              variant="outline"
-              size="xs"
-              icon="i-lucide-file-text"
-              label="连通检测"
-              :data-testid="`pool-slot-diagnose-${slotId(slot)}`"
-              @click="openDiagnoseDialog(slot)"
-            />
-            <UButton
-              color="neutral"
-              variant="outline"
-              size="xs"
-              icon="i-lucide-link-2"
-              label="换绑代理"
-              :data-testid="`pool-slot-rebind-proxy-${slotId(slot)}`"
-              @click="openRebindProxyDialog(slot)"
-            />
-            <UButton
-              v-if="slotPlatform(slot) === 'anthropic' && (capabilities?.crag?.ready || isSlotCrag(slot))"
-              color="neutral"
-              variant="outline"
-              size="xs"
-              icon="i-lucide-rotate-ccw"
-              label="切换模式"
-              :loading="isSlotBusy(slotId(slot), 'kernel')"
-              :data-testid="`pool-switch-kernel-${slotId(slot)}`"
-              @click="openKernelSwitchDialog(slot)"
-            />
-            <UButton
-              v-if="slot.desktop_supported !== false"
-              :color="slot.desktop_enabled ? 'warning' : 'neutral'"
-              variant="outline"
-              size="xs"
-              icon="i-lucide-square-terminal"
-              :label="slot.desktop_enabled ? '关闭桌面' : '打开桌面'"
-              :loading="isSlotBusy(slotId(slot), 'desktop')"
-              @click="handleToggleSlotDesktop(slot)"
-            />
-            <UButton
-              color="primary"
-              variant="ghost"
-              size="xs"
-              icon="i-lucide-key-round"
-              label="继续上号"
-              @click="openResumeWizard(slot)"
-            />
-            <UButton
-              color="error"
-              variant="ghost"
-              size="xs"
-              icon="i-lucide-trash-2"
-              label="删除"
-              :loading="isSlotBusy(slotId(slot), 'delete')"
-              @click="confirmDeleteSlotTarget = slot"
+            <span class="h-2 w-2 rounded-full bg-rose-500" />
+            <span>不可用 / 已暂停</span>
+            <span class="tabular-nums text-gray-500 dark:text-gray-400">{{ unavailableSlots.length }}</span>
+          </button>
+
+          <div
+            v-show="unavailableGroupExpanded"
+            class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+            data-testid="pool-slots-grid-unavailable"
+          >
+            <TeamPoolSlotCard
+              v-for="slot in unavailableSlots"
+              :key="slotId(slot)"
+              :slot="slot"
+              :proxy-label="slotProxyLabel(slot)"
+              :show-kernel-switch="slotPlatform(slot) === 'anthropic' && (Boolean(capabilities?.crag?.ready) || isSlotCrag(slot))"
+              :needs-recover="isSlotRestrictedOrUnhealthy(slot)"
+              :busy-actions="slotBusyMap[slotId(slot)]"
+              @action="handleSlotCardAction"
             />
           </div>
         </div>
@@ -592,7 +410,7 @@
                   <div class="flex flex-wrap items-center gap-1.5">
                     <span class="font-mono text-highlighted">{{ maskProxyUrl(proxy) }}</span>
                     <UBadge :color="proxy.is_public ? 'neutral' : 'success'" variant="subtle" size="xs">
-                      {{ proxy.is_public ? '公共代理' : '团队专属' }}
+                      {{ proxy.is_public ? '公共共享' : '团队专属' }}
                     </UBadge>
                   </div>
                   <span class="text-[11px] text-muted">
@@ -645,6 +463,12 @@
                       <span class="font-mono">{{ entry.name }}</span>
                     </span>
                   </div>
+                  <p
+                    v-if="proxy.is_public && proxyTotalBoundCount(proxy) > proxyBoundEntries(proxy).length"
+                    class="text-[11px] text-muted"
+                  >
+                    含其他团队/平台已占名额
+                  </p>
                 </div>
               </td>
               <td class="px-4 py-3 text-right sm:px-5">
@@ -748,7 +572,7 @@
             variant="subtle"
             icon="i-lucide-shield"
             title="代理归属与多平台名额说明"
-            description="导入的代理自动绑定归属本团队；每条代理支持按平台独立名额复用（如 Gemini 最多 1 个、Codex 最多 3 个、Claude 最多 3 个），可自由分配给不同平台账号。"
+            description="新导入的代理归属本团队专属；公共共享代理可供所有团队共用并共享平台名额（如 Gemini 最多 1 个、Codex 最多 3 个、Claude 最多 3 个）。"
           />
 
           <!-- Platform Selector (ready platforms only) -->
@@ -1698,21 +1522,20 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
 import TeamPoolMonitorPanel from './TeamPoolMonitorPanel.vue'
 import TeamPoolPolicyModal from './TeamPoolPolicyModal.vue'
+import TeamPoolSlotCard from './TeamPoolSlotCard.vue'
 import {
   formatProxyCapacityOptionLabel,
-  formatQuotaResetCountdown,
   getProxyBoundSlotIds,
   getProxyPlatformUsage,
   getProxyTotalBound,
   hasAnyProxyCapacity,
   hasProxyCapacityForPlatform,
-  remainingQuotaBarClass,
   sortProxiesForPlatform,
   type ProxyBoundSlotEntry,
 } from './teamPoolProxyUtils'
 import { useAppStore } from '@/stores/app'
 import { useClipboard } from '@/composables/useClipboard'
-import { extractTeamErrorMessage, formatTeamDateTime } from '@/utils/teamFormat'
+import { extractTeamErrorMessage } from '@/utils/teamFormat'
 import {
   teamPoolAPI,
   type CreateTeamPoolSlotRequest,
@@ -1725,7 +1548,6 @@ import {
   type TeamPoolPlatformCapability,
   type TeamPoolPlatformId,
   type TeamPoolProxy,
-  type TeamPoolQuotaWindow,
   type TeamPoolRuntimeType,
   type TeamPoolSlot,
   type TeamPoolTestChatResult,
@@ -1763,10 +1585,6 @@ const slotBusyMap = reactive<Record<string, Record<string, boolean>>>({})
 function setSlotBusy(vmId: string, action: string, busy: boolean): void {
   if (!slotBusyMap[vmId]) slotBusyMap[vmId] = {}
   slotBusyMap[vmId][action] = busy
-}
-
-function isSlotBusy(vmId: string, action: string): boolean {
-  return Boolean(slotBusyMap[vmId]?.[action])
 }
 
 // ==================== Capabilities & Derived Helpers ====================
@@ -1840,23 +1658,6 @@ function platformBadgeColor(platform: string): string {
   return 'primary'
 }
 
-function credentialTypeLabel(raw: string): string {
-  const s = raw.toLowerCase()
-  const map: Record<string, string> = {
-    oauth: 'OAuth',
-    pkce: 'OAuth',
-    setup_token: 'Setup Token',
-    session_key: 'Session Cookie',
-    cookie: 'Cookie',
-    console: 'Console Key',
-    console_api_key: 'Console Key',
-    api_key: 'API Key',
-    auth_json: 'auth.json',
-    refresh_token: 'Refresh Token',
-  }
-  return map[s] || raw
-}
-
 function slotId(slot: TeamPoolSlot): string {
   return String(slot.vm_id || slot.id || '')
 }
@@ -1909,6 +1710,72 @@ const filteredSlots = computed(() => {
   if (platformFilter.value === 'all') return slots.value
   return slots.value.filter((s) => slotPlatform(s) === platformFilter.value)
 })
+
+const normalGroupExpanded = ref(true)
+const unavailableGroupExpanded = ref(true)
+
+function isSlotHealthyForGroup(slot: TeamPoolSlot): boolean {
+  return isSlotRunning(slot) && slot.schedulable !== false && !slot.circuit_open
+}
+
+const normalSlots = computed(() => filteredSlots.value.filter(isSlotHealthyForGroup))
+const unavailableSlots = computed(() => filteredSlots.value.filter((s) => !isSlotHealthyForGroup(s)))
+
+function handleSlotCardAction(
+  action:
+    | 'start'
+    | 'stop'
+    | 'toggle-schedulable'
+    | 'recover'
+    | 'refresh'
+    | 'probe'
+    | 'diagnose'
+    | 'rebind'
+    | 'kernel'
+    | 'desktop'
+    | 'resume'
+    | 'delete',
+  slot: TeamPoolSlot,
+): void {
+  switch (action) {
+    case 'start':
+      void handleStartSlot(slot)
+      break
+    case 'stop':
+      void handleStopSlot(slot)
+      break
+    case 'toggle-schedulable':
+      void handleToggleSlotSchedulable(slot)
+      break
+    case 'recover':
+      void handleRecoverSlot(slot)
+      break
+    case 'refresh':
+      void handleRefreshSlot(slot)
+      break
+    case 'probe':
+      void handleProbeSlot(slot)
+      break
+    case 'diagnose':
+      openDiagnoseDialog(slot)
+      break
+    case 'rebind':
+      openRebindProxyDialog(slot)
+      break
+    case 'kernel':
+      openKernelSwitchDialog(slot)
+      break
+    case 'desktop':
+      void handleToggleSlotDesktop(slot)
+      break
+    case 'resume':
+      void openResumeWizard(slot)
+      break
+    case 'delete':
+      confirmDeleteSlotTarget.value = slot
+      break
+  }
+}
 
 const onlineSlotsCount = computed(() => {
   if (slots.value.length > 0) return slots.value.filter(isSlotRunning).length
@@ -2023,71 +1890,9 @@ function slotProxyLabel(slot: TeamPoolSlot): string {
   return '未绑定'
 }
 
-interface NormalizedQuota {
-  percent: number | null
-  resetAt: string | null
-}
-
-function normalizeQuota(raw: TeamPoolQuotaWindow | number | null | undefined, fallbackReset?: string | null): NormalizedQuota {
-  if (typeof raw === 'number' && Number.isFinite(raw)) {
-    const pct = raw > 0 && raw <= 1 ? raw * 100 : raw
-    return { percent: pct, resetAt: fallbackReset || null }
-  }
-  if (raw && typeof raw === 'object') {
-    let pct: number | null = null
-    if (typeof raw.used_percent === 'number' && Number.isFinite(raw.used_percent)) {
-      pct = raw.used_percent
-    } else if (typeof raw.percent === 'number' && Number.isFinite(raw.percent)) {
-      pct = raw.percent
-    } else if (typeof raw.utilization === 'number' && Number.isFinite(raw.utilization)) {
-      pct = raw.utilization > 0 && raw.utilization <= 1 ? raw.utilization * 100 : raw.utilization
-    } else if (typeof raw.remaining_percent === 'number' && Number.isFinite(raw.remaining_percent)) {
-      pct = Math.max(0, 100 - raw.remaining_percent)
-    }
-    return {
-      percent: pct,
-      resetAt: raw.reset_at || raw.resets_at || fallbackReset || null,
-    }
-  }
-  return { percent: null, resetAt: fallbackReset || null }
-}
-
-function quota5h(slot: TeamPoolSlot): NormalizedQuota {
-  return normalizeQuota(slot.quota_5h ?? slot.utilization_5h ?? null, slot.reset_5h || slot.reset_5h_at)
-}
-
-function quota7d(slot: TeamPoolSlot): NormalizedQuota {
-  return normalizeQuota(slot.quota_7d ?? slot.utilization_7d ?? null, slot.reset_7d || slot.reset_7d_at)
-}
-
 function clampPercent(value: number | null): number {
   if (value == null || !Number.isFinite(value)) return 0
   return Math.max(0, Math.min(100, value))
-}
-
-function formatQuotaPercent(quota: NormalizedQuota): string {
-  if (quota.percent == null || !Number.isFinite(quota.percent)) return '—'
-  return `${Math.round(clampPercent(quota.percent))}%`
-}
-
-function formatRemainingQuota(percent: number | null | undefined): string {
-  if (percent == null || !Number.isFinite(percent)) return '—'
-  return `剩余 ${Math.round(clampPercent(percent))}%`
-}
-
-function hasSlotTodayStats(slot: TeamPoolSlot): boolean {
-  return (
-    slot.today_requests != null ||
-    typeof slot.today_cost === 'number' ||
-    (slot.inflight != null && slot.max_concurrency != null)
-  )
-}
-
-function quotaBarClass(percent: number | null): string {
-  if (percent == null) return 'bg-gray-300 dark:bg-dark-600'
-  if (percent >= 90) return 'bg-red-500'
-  if (percent >= 75) return 'bg-amber-500'
-  return 'bg-primary'
 }
 
 function poolStatusColor(status?: string): string {
@@ -2135,23 +1940,6 @@ function slotStatusColor(status: string | undefined): string {
     default:
       return 'neutral'
   }
-}
-
-function slotStatusLabel(status: string): string {
-  const map: Record<string, string> = {
-    running: '运行中',
-    active: '运行中',
-    online: '在线',
-    ready: '就绪',
-    stopped: '已停止',
-    starting: '启动中',
-    stopping: '停止中',
-    provisioning: '创建中',
-    pending: '待处理',
-    error: '异常',
-    failed: '失败',
-  }
-  return map[status] || status || '未知'
 }
 
 function proxyHealthColor(proxy: TeamPoolProxy): string {

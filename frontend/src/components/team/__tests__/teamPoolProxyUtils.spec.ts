@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { TeamPoolProxy, TeamPoolSlot } from '@/api/teamPool'
 import {
+  computeRemainingPercent,
+  computeSevenDaySegments,
   formatProxyCapacityOptionLabel,
   formatQuotaResetCountdown,
+  formatShortPlanLabel,
   getProxyBoundSlotIds,
   getProxyPlatformUsage,
   getProxyTotalBound,
@@ -10,6 +13,7 @@ import {
   hasProxyCapacityForPlatform,
   remainingQuotaBarClass,
   sortProxiesForPlatform,
+  summarizeHealth24h,
 } from '../teamPoolProxyUtils'
 
 describe('teamPoolProxyUtils', () => {
@@ -98,5 +102,44 @@ describe('teamPoolProxyUtils', () => {
     expect(remainingQuotaBarClass(35)).toBe('bg-amber-500')
     expect(remainingQuotaBarClass(10)).toBe('bg-red-500')
     expect(remainingQuotaBarClass(null)).toBe('bg-gray-300 dark:bg-dark-600')
+  })
+
+  it('formats short plans, remaining percent, 7-day segments, and 24h sparkline', () => {
+    expect(formatShortPlanLabel('Google AI Pro')).toBe('Pro')
+    expect(formatShortPlanLabel('ChatGPT Plus')).toBe('Plus')
+    expect(formatShortPlanLabel('plus')).toBe('Plus')
+    expect(formatShortPlanLabel('Claude Max 20x')).toBe('Max')
+    expect(formatShortPlanLabel('custom-tier')).toBe('custom-tier')
+
+    expect(computeRemainingPercent(94, null)).toBe(6)
+    expect(computeRemainingPercent(38.5, 61.5)).toBe(61.5)
+    expect(computeRemainingPercent(null, null)).toBeNull()
+
+    const segs = computeSevenDaySegments(85)
+    expect(segs).toHaveLength(7)
+    expect(segs.slice(0, 5)).toEqual([100, 100, 100, 100, 100])
+    expect(segs[5]).toBe(95)
+    expect(segs[6]).toBe(0)
+    expect(computeSevenDaySegments(null)).toEqual([0, 0, 0, 0, 0, 0, 0])
+
+    const empty = summarizeHealth24h(null, 24)
+    expect(empty.bars).toHaveLength(24)
+    expect(empty.successRate).toBeNull()
+
+    const summary = summarizeHealth24h(
+      [
+        [10, 0],
+        [0, 0],
+        [8, 2],
+        [20, 0],
+      ],
+      4,
+    )
+    expect(summary.bars).toHaveLength(4)
+    expect(summary.bars[0].heightPct).toBeGreaterThanOrEqual(22)
+    expect(summary.bars[1].total).toBe(0)
+    expect(summary.bars[2].hasErr).toBe(true)
+    expect(summary.bars[3].heightPct).toBe(100)
+    expect(summary.successRate).toBe(95)
   })
 })

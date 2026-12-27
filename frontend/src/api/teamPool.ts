@@ -185,6 +185,7 @@ export interface TeamPoolQuotaBucket {
 export interface TeamPoolSlot {
   id: string
   vm_id?: string
+  slot_code?: string | null
   name?: string
   label?: string
   status?: string
@@ -218,6 +219,9 @@ export interface TeamPoolSlot {
   today_cost?: number | null
   inflight?: number | null
   max_concurrency?: number | null
+  active_sessions?: number | null
+  max_sessions?: number | null
+  health_24h?: Array<[number, number]> | null
   utilization_5h?: number | null
   utilization_7d?: number | null
   reset_5h?: string | null
@@ -363,6 +367,9 @@ export interface TeamPoolProbeResult {
   today_cost?: number | null
   inflight?: number | null
   max_concurrency?: number | null
+  active_sessions?: number | null
+  max_sessions?: number | null
+  health_24h?: Array<[number, number]> | null
   slot?: TeamPoolSlot
   message?: string
   error?: string
@@ -690,6 +697,8 @@ export interface TeamPoolMonitorSlotHealth {
   today_cost?: number | null
   inflight?: number | null
   max_concurrency?: number | null
+  max_sessions?: number | null
+  health_24h?: Array<[number, number]> | null
   reset_5h?: string | null
   reset_7d?: string | null
   requests_24h?: number

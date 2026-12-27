@@ -163,7 +163,7 @@ export function formatProxyCapacityOptionLabel(
   const claude = getProxyPlatformUsage(proxy, 'anthropic', slots)
   const codex = getProxyPlatformUsage(proxy, 'openai', slots)
   const gemini = getProxyPlatformUsage(proxy, 'gemini', slots)
-  const tag = proxy.is_public ? '公共 · ' : ''
+  const tag = proxy.is_public ? '公共共享 · ' : '团队专属 · '
   const exit = proxy.exit_ip ? ` · ${proxy.exit_ip}` : ''
   return `${tag}${maskedUrl}${exit} · Codex ${codex.used}/${codex.limit} · Gemini ${gemini.used}/${gemini.limit} · Claude ${claude.used}/${claude.limit}`
 }
@@ -190,4 +190,107 @@ export function remainingQuotaBarClass(remainingPercent: number | null | undefin
   if (remainingPercent > 20) return 'bg-amber-500'
   return 'bg-red-500'
 }
+
+export function formatShortPlanLabel(raw?: string | null): string {
+  const s = String(raw || '').trim()
+  if (!s) return ''
+  const lower = s.toLowerCase()
+  if (lower.includes('ultra')) return 'Ultra'
+  if (lower.includes('pro')) return 'Pro'
+  if (lower.includes('plus')) return 'Plus'
+  if (lower.includes('max')) return 'Max'
+  if (lower.includes('team')) return 'Team'
+  if (lower.includes('enterprise')) return 'Enterprise'
+  if (lower.includes('free')) return 'Free'
+  return s
+}
+
+export function computeRemainingPercent(
+  usedPercent: number | null | undefined,
+  remainingPercent?: number | null,
+): number | null {
+  if (typeof remainingPercent === 'number' && Number.isFinite(remainingPercent)) {
+    return Math.max(0, Math.min(100, remainingPercent))
+  }
+  if (typeof usedPercent === 'number' && Number.isFinite(usedPercent)) {
+    return Math.max(0, Math.min(100, 100 - usedPercent))
+  }
+  return null
+}
+
+export interface HealthSparkBar {
+  total: number
+  ok: number
+  err: number
+  heightPct: number
+  hasErr: boolean
+}
+
+export interface HealthSparkSummary {
+  bars: HealthSparkBar[]
+  successRate: number | null
+}
+
+export function summarizeHealth24h(
+  raw?: Array<[number, number]> | null,
+  targetBars = 24,
+): HealthSparkSummary {
+  const count = Math.max(1, targetBars)
+  const emptyBars = (): HealthSparkBar[] =>
+    Array.from({ length: count }, () => ({ total: 0, ok: 0, err: 0, heightPct: 12, hasErr: false }))
+
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return { bars: emptyBars(), successRate: null }
+  }
+
+  const buckets: Array<{ ok: number; err: number }> = Array.from({ length: count }, () => ({ ok: 0, err: 0 }))
+  let totalOk = 0
+  let totalErr = 0
+
+  for (let i = 0; i < raw.length; i++) {
+    const pair = raw[i]
+    if (!Array.isArray(pair) || pair.length < 2) continue
+    const ok = Number.isFinite(pair[0]) && pair[0] > 0 ? pair[0] : 0
+    const err = Number.isFinite(pair[1]) && pair[1] > 0 ? pair[1] : 0
+    totalOk += ok
+    totalErr += err
+    const targetIdx = Math.min(count - 1, Math.floor((i * count) / raw.length))
+    buckets[targetIdx].ok += ok
+    buckets[targetIdx].err += err
+  }
+
+  const maxTotal = buckets.reduce((m, b) => Math.max(m, b.ok + b.err), 0)
+  const bars: HealthSparkBar[] = buckets.map((b) => {
+    const total = b.ok + b.err
+    if (total === 0 || maxTotal === 0) {
+      return { total: 0, ok: 0, err: 0, heightPct: 12, hasErr: false }
+    }
+    return {
+      total,
+      ok: b.ok,
+      err: b.err,
+      heightPct: Math.max(22, Math.round((total / maxTotal) * 100)),
+      hasErr: b.err > 0,
+    }
+  })
+
+  const grandTotal = totalOk + totalErr
+  const successRate = grandTotal > 0 ? Math.round((totalOk / grandTotal) * 100) : null
+  return { bars, successRate }
+}
+
+export function computeSevenDaySegments(remainingPercent: number | null | undefined): number[] {
+  const segCount = 7
+  if (remainingPercent == null || !Number.isFinite(remainingPercent)) {
+    return Array.from({ length: segCount }, () => 0)
+  }
+  const clamped = Math.max(0, Math.min(100, remainingPercent))
+  const perSeg = 100 / segCount
+  return Array.from({ length: segCount }, (_, idx) => {
+    const start = idx * perSeg
+    const fill = (clamped - start) / perSeg
+    return Math.round(Math.max(0, Math.min(1, fill)) * 100)
+  })
+}
+
 
