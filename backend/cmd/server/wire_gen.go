@@ -435,7 +435,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	auditLogService := service.ProvideAuditLogService(auditLogRepository, settingService, configConfig)
 	auditLogHandler := admin.NewAuditLogHandler(auditLogService, totpService)
 	teamExclusivePoolHandler := admin.NewTeamExclusivePoolHandler(teamExclusivePoolService)
-	channelHealthMonitorService := service.ProvideChannelHealthMonitorService(channelRepository, groupRepository, accountRepository, teamExclusivePoolService, pelicanGroupTestService, opsService, channelMonitorV3Service, settingService, configConfig)
+	channelHealthMonitorService := service.ProvideChannelHealthMonitorService(channelRepository, groupRepository, accountRepository, teamExclusivePoolService, pelicanGroupTestService, opsService, channelMonitorV3Service, settingService, accountTestService, configConfig)
 	channelHealthHandler := admin.NewChannelHealthHandler(channelHealthMonitorService)
 	upstreamBillingProbeService := service.ProvideUpstreamBillingProbeService(accountRepository, accountTestService, settingService, leaderLockCache, db, configConfig, newAPIAuthorizationRepository, secretEncryptor, cnProviderBalanceService)
 	openCodeGoUsageService := service.ProvideOpenCodeGoUsageService(accountRepository, httpUpstream, settingService, leaderLockCache, db, configConfig)

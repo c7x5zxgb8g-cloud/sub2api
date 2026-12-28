@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -96,6 +97,44 @@ func (s *chHealthAccountRepoStub) GetByIDs(_ context.Context, ids []int64) ([]*A
 func (s *chHealthAccountRepoStub) Update(_ context.Context, _ *Account) error {
 	s.updated++
 	return nil
+}
+
+func (s *chHealthAccountRepoStub) ListActive(_ context.Context) ([]Account, error) {
+	out := make([]Account, 0, len(s.accounts))
+	for _, a := range s.accounts {
+		if a != nil && a.Status == StatusActive {
+			out = append(out, *a)
+		}
+	}
+	return out, nil
+}
+
+type recordedModelSyncCall struct {
+	accountID int64
+	options   UpstreamModelSyncOptions
+}
+
+type upstreamModelSyncerStub struct {
+	mu      sync.Mutex
+	calls   []recordedModelSyncCall
+	errByID map[int64]error
+}
+
+func (s *upstreamModelSyncerStub) SyncUpstreamModelCatalogWithOptions(_ context.Context, account *Account, options UpstreamModelSyncOptions) (*UpstreamModelCatalog, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, recordedModelSyncCall{accountID: account.ID, options: options})
+	if s.errByID != nil {
+		if err, ok := s.errByID[account.ID]; ok {
+			return nil, err
+		}
+	}
+	return &UpstreamModelCatalog{
+		Models:          []string{"gemini-4-neon"},
+		DiscoverySource: "upstream",
+		Applied:         true,
+		Changed:         true,
+	}, nil
 }
 
 type chHealthTeamPoolRepoStub struct {
@@ -607,4 +646,167 @@ func TestChannelMonitorV3Prober_SkipsEmptyTeamPool(t *testing.T) {
 	require.False(t, llmCalled)
 	require.Empty(t, v3Repo.claims)
 	require.Empty(t, v3Repo.finished)
+}
+
+func TestChannelHealth_SyncEligibleUpstreamModels_ScopeAndProtection(t *testing.T) {
+	teamAccID := int64(148)
+	accounts := map[int64]*Account{
+		// Eligible: team exclusive pool account (no pool_mode flag needed)
+		teamAccID: {
+			ID: teamAccID, Name: "vm2api-team-5-gemini", Platform: PlatformGemini,
+			Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true,
+		},
+		// Eligible: extra.pool_mode = true
+		201: {
+			ID: 201, Name: "pool-extra", Platform: PlatformOpenAI,
+			Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true,
+			Extra: map[string]any{"pool_mode": true},
+		},
+		// Eligible: credentials.pool_mode = true
+		202: {
+			ID: 202, Name: "pool-creds", Platform: PlatformAnthropic,
+			Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true,
+			Credentials: map[string]any{"pool_mode": true},
+		},
+		// Eligible: explicit opt-in
+		203: {
+			ID: 203, Name: "public-opt-in", Platform: PlatformOpenAI,
+			Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true,
+			Extra: map[string]any{"model_whitelist_auto_sync": map[string]any{"enabled": true}},
+		},
+		// Protected: curated public account (tokease-*) with model_mapping and nil Extra
+		301: {
+			ID: 301, Name: "tokease-原厂直连-zp3", Platform: PlatformOpenAI,
+			Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true,
+			Credentials: map[string]any{"model_mapping": map[string]any{"deepseek-v3": "deepseek-v3", "glm-4.6": "glm-4.6"}},
+		},
+		// Protected: explicit opt-out overrides pool_mode
+		302: {
+			ID: 302, Name: "pool-opt-out", Platform: PlatformGemini,
+			Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true,
+			Extra: map[string]any{"pool_mode": true, "model_whitelist_auto_sync": map[string]any{"enabled": false}},
+		},
+		// Protected: inactive
+		303: {
+			ID: 303, Name: "pool-inactive", Platform: PlatformOpenAI,
+			Type: AccountTypeAPIKey, Status: StatusError, Schedulable: true,
+			Extra: map[string]any{"pool_mode": true},
+		},
+		// Protected: non-schedulable
+		304: {
+			ID: 304, Name: "pool-unschedulable", Platform: PlatformOpenAI,
+			Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: false,
+			Extra: map[string]any{"pool_mode": true},
+		},
+		// Protected: OAuth account
+		305: {
+			ID: 305, Name: "oauth-pool", Platform: PlatformGemini,
+			Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true,
+			Extra: map[string]any{"pool_mode": true},
+		},
+	}
+
+	syncer := &upstreamModelSyncerStub{}
+	svc := NewChannelHealthMonitorService(
+		nil, nil,
+		&chHealthAccountRepoStub{accounts: accounts},
+		NewTeamExclusivePoolService(&chHealthTeamPoolRepoStub{
+			overviews: []AdminTeamExclusivePoolOverview{{
+				TeamID: 5,
+				Pools:  []TeamExclusivePool{{TeamID: 5, Platform: PlatformGemini, AccountID: &teamAccID}},
+			}},
+		}),
+		nil, nil, nil, nil,
+	)
+	svc.SetUpstreamModelSyncer(syncer)
+
+	count := svc.SyncEligibleUpstreamModels(context.Background(), true)
+	require.Equal(t, 4, count)
+
+	got := make(map[int64]UpstreamModelSyncOptions, len(syncer.calls))
+	for _, c := range syncer.calls {
+		got[c.accountID] = c.options
+	}
+	wantOpts := UpstreamModelSyncOptions{Apply: true, Automatic: true}
+	require.Len(t, got, 4)
+	require.Equal(t, wantOpts, got[teamAccID])
+	require.Equal(t, wantOpts, got[201])
+	require.Equal(t, wantOpts, got[202])
+	require.Equal(t, wantOpts, got[203])
+	for _, protectedID := range []int64{301, 302, 303, 304, 305} {
+		_, synced := got[protectedID]
+		require.False(t, synced, "account %d must not be auto-synced", protectedID)
+	}
+}
+
+func TestChannelHealth_ProbeChannel_TriggersModelSyncForEligibleAccounts(t *testing.T) {
+	teamID := int64(5)
+	teamChID := int64(10)
+	anthropicAccID := int64(146)
+	openaiAccID := int64(147)
+	geminiAccID := int64(148)
+	geminiGrpID := int64(203)
+
+	bff := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"code": 0,
+			"data": BFFTeamProbeResponse{
+				TeamID:   teamID,
+				ProbedAt: time.Now(),
+				Health: &TeamHealthSummary{
+					TeamID:       teamID,
+					TeamName:     "Trial Team",
+					ChannelID:    &teamChID,
+					HealthStatus: ChannelHealthHealthy,
+					Platforms: []TeamPlatformHealthSummary{
+						{Platform: PlatformGemini, Label: "Gemini", GroupID: &geminiGrpID, AccountID: &geminiAccID, HealthStatus: ChannelHealthHealthy, OnlineSlots: 1},
+					},
+				},
+			},
+		})
+	}))
+	defer bff.Close()
+
+	syncer := &upstreamModelSyncerStub{
+		errByID: map[int64]error{
+			geminiAccID: errors.New("temporary upstream error"),
+		},
+	}
+	svc := NewChannelHealthMonitorService(
+		&chHealthChannelRepoStub{
+			channels: []Channel{{ID: teamChID, Name: "Trial Exclusive", Status: StatusActive, GroupIDs: []int64{geminiGrpID}}},
+		},
+		&chHealthGroupRepoStub{groups: map[int64]*Group{geminiGrpID: {ID: geminiGrpID, Name: "Trial · Gemini", Platform: PlatformGemini, Status: StatusActive}}},
+		&chHealthAccountRepoStub{
+			accounts: map[int64]*Account{
+				anthropicAccID: {ID: anthropicAccID, Name: "vm2api-team-5-anthropic", Platform: PlatformAnthropic, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true, Extra: map[string]any{"pool_mode": true}},
+				openaiAccID:    {ID: openaiAccID, Name: "vm2api-team-5-openai", Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true, Extra: map[string]any{"pool_mode": true}},
+				geminiAccID:    {ID: geminiAccID, Name: "vm2api-team-5-gemini", Platform: PlatformGemini, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true, Extra: map[string]any{"pool_mode": true}},
+			},
+		},
+		NewTeamExclusivePoolService(&chHealthTeamPoolRepoStub{
+			overviews: []AdminTeamExclusivePoolOverview{{
+				TeamID:    teamID,
+				TeamName:  "Trial Team",
+				ChannelID: &teamChID,
+				Pools: []TeamExclusivePool{
+					{TeamID: teamID, Platform: PlatformAnthropic, AccountID: &anthropicAccID, ChannelID: &teamChID},
+					{TeamID: teamID, Platform: PlatformOpenAI, AccountID: &openaiAccID, ChannelID: &teamChID},
+					{TeamID: teamID, Platform: PlatformGemini, AccountID: &geminiAccID, ExclusiveGroupID: &geminiGrpID, ChannelID: &teamChID},
+				},
+			}},
+		}),
+		nil, nil, nil, nil,
+	)
+	svc.bffInternalURL = bff.URL
+	svc.bffInternalSecret = "test-secret"
+	svc.SetUpstreamModelSyncer(syncer)
+
+	resp, err := svc.ProbeChannel(context.Background(), teamChID, ChannelProbeRequest{IncludeE2E: false, Platform: "gemini"})
+	require.NoError(t, err)
+	require.Equal(t, ChannelHealthHealthy, resp.HealthStatus)
+
+	require.Len(t, syncer.calls, 1)
+	require.Equal(t, geminiAccID, syncer.calls[0].accountID)
+	require.Equal(t, UpstreamModelSyncOptions{Apply: true, Automatic: false, WhitelistOnly: true}, syncer.calls[0].options)
 }

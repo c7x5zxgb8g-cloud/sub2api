@@ -33,10 +33,19 @@ const (
 	channelHealthCacheTTL     = 30 * time.Second
 	channelHealthE2ETimeout   = 45 * time.Second
 
+	channelUpstreamModelSyncInterval     = 10 * time.Minute
+	channelUpstreamModelSyncInitialDelay = 15 * time.Second
+	channelUpstreamModelSyncTimeout      = 15 * time.Second
+	channelUpstreamModelSyncConcurrency  = 3
+
 	channelHealthCategoryPublic = "公共渠道"
 	channelHealthCategoryTeam   = "团队专属号池"
 	channelHealthAlertSource    = "team_pool_health"
 )
+
+type upstreamModelSyncer interface {
+	SyncUpstreamModelCatalogWithOptions(ctx context.Context, account *Account, options UpstreamModelSyncOptions) (*UpstreamModelCatalog, error)
+}
 
 var (
 	proxySegmentSafeRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
@@ -262,13 +271,16 @@ type ChannelHealthMonitorService struct {
 	opsService         *OpsService
 	monitorV3          *ChannelMonitorV3Service
 	settingService     *SettingService
+	modelSyncer        upstreamModelSyncer
 
-	bffInternalURL    string
-	bffInternalSecret string
-	httpClient        *http.Client
-	proxyHTTPClient   *http.Client
-	now               func() time.Time
-	pollInterval      time.Duration
+	bffInternalURL        string
+	bffInternalSecret     string
+	httpClient            *http.Client
+	proxyHTTPClient       *http.Client
+	now                   func() time.Time
+	pollInterval          time.Duration
+	modelSyncInterval     time.Duration
+	modelSyncInitialDelay time.Duration
 
 	mu               sync.RWMutex
 	cachedBFF        *BFFTeamPoolsHealthResponse
@@ -308,9 +320,11 @@ func NewChannelHealthMonitorService(
 		bffInternalSecret:  strings.TrimSpace(os.Getenv("TEAM_POOL_BFF_INTERNAL_SECRET")),
 		httpClient:         &http.Client{Timeout: 15 * time.Second},
 		proxyHTTPClient:    &http.Client{Timeout: 60 * time.Second},
-		now:                time.Now,
-		pollInterval:       channelHealthPollInterval,
-		emptyGroupIDs:      make(map[int64]bool),
+		now:                   time.Now,
+		pollInterval:          channelHealthPollInterval,
+		modelSyncInterval:     channelUpstreamModelSyncInterval,
+		modelSyncInitialDelay: channelUpstreamModelSyncInitialDelay,
+		emptyGroupIDs:         make(map[int64]bool),
 		latestE2E:          make(map[int64]*ChannelE2EProbeSnapshot),
 		activeAlertIDs:     make(map[teamPlatformKey]int64),
 		activeAlertLevel:   make(map[teamPlatformKey]string),
@@ -319,8 +333,18 @@ func NewChannelHealthMonitorService(
 	}
 }
 
+// SetUpstreamModelSyncer attaches the service used for periodic and
+// probe-triggered upstream model catalog synchronization.
+func (s *ChannelHealthMonitorService) SetUpstreamModelSyncer(syncer upstreamModelSyncer) {
+	if s == nil {
+		return
+	}
+	s.modelSyncer = syncer
+}
+
 // ProvideChannelHealthMonitorService constructs the service and starts its 60s
-// background poller only when cfg allows background jobs.
+// background poller and periodic upstream model sync only when cfg allows
+// background jobs.
 func ProvideChannelHealthMonitorService(
 	channelRepo ChannelRepository,
 	groupRepo GroupRepository,
@@ -330,6 +354,7 @@ func ProvideChannelHealthMonitorService(
 	opsService *OpsService,
 	monitorV3 *ChannelMonitorV3Service,
 	settingService *SettingService,
+	accountTestService *AccountTestService,
 	cfg *config.Config,
 ) *ChannelHealthMonitorService {
 	svc := NewChannelHealthMonitorService(
@@ -342,17 +367,21 @@ func ProvideChannelHealthMonitorService(
 		monitorV3,
 		settingService,
 	)
+	if accountTestService != nil {
+		svc.SetUpstreamModelSyncer(accountTestService)
+	}
 	startBackgroundService(cfg, svc)
 	return svc
 }
 
-// Start launches the 60s background health poller.
+// Start launches the 60s background health poller and periodic upstream model sync loop.
 func (s *ChannelHealthMonitorService) Start() {
 	if s == nil {
 		return
 	}
 	s.startOnce.Do(func() {
 		go s.pollLoop()
+		go s.modelSyncLoop()
 	})
 }
 
@@ -362,6 +391,180 @@ func (s *ChannelHealthMonitorService) Stop() {
 		return
 	}
 	s.stopOnce.Do(s.cancel)
+}
+
+func (s *ChannelHealthMonitorService) modelSyncLoop() {
+	delay := s.modelSyncInitialDelay
+	if delay > 0 {
+		timer := time.NewTimer(delay)
+		defer timer.Stop()
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-timer.C:
+		}
+	}
+	s.SyncEligibleUpstreamModels(s.ctx, true)
+
+	interval := s.modelSyncInterval
+	if interval <= 0 {
+		interval = channelUpstreamModelSyncInterval
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-ticker.C:
+			s.SyncEligibleUpstreamModels(s.ctx, true)
+		}
+	}
+}
+
+func extraBoolTrue(extra map[string]any, key string) bool {
+	if extra == nil {
+		return false
+	}
+	v, ok := extra[key]
+	if !ok {
+		return false
+	}
+	b, ok := v.(bool)
+	return ok && b
+}
+
+func hasExplicitModelWhitelistAutoSyncEnabled(account *Account) bool {
+	if account == nil || account.Extra == nil {
+		return false
+	}
+	raw, exists := account.Extra[ModelWhitelistAutoSyncExtraKey]
+	if !exists {
+		return false
+	}
+	cfg, ok := raw.(map[string]any)
+	if !ok {
+		return false
+	}
+	enabled, ok := cfg["enabled"].(bool)
+	return ok && enabled
+}
+
+func isEligibleForAutoUpstreamModelSync(account *Account, teamAccountIDs map[int64]bool) bool {
+	if account == nil || account.ID <= 0 {
+		return false
+	}
+	if account.Status != StatusActive || !account.Schedulable {
+		return false
+	}
+	if account.Type != AccountTypeAPIKey {
+		return false
+	}
+	if !account.ModelWhitelistAutoSyncEnabled() {
+		return false
+	}
+	if teamAccountIDs != nil && teamAccountIDs[account.ID] {
+		return true
+	}
+	if account.IsPoolMode() || extraBoolTrue(account.Extra, "pool_mode") {
+		return true
+	}
+	return hasExplicitModelWhitelistAutoSyncEnabled(account)
+}
+
+// SyncEligibleUpstreamModels refreshes upstream model catalogs for team exclusive
+// pool accounts, pool-mode accounts, and accounts explicitly opted in via
+// extra.model_whitelist_auto_sync.enabled=true. Curated public accounts without
+// an explicit opt-in are intentionally left untouched.
+func (s *ChannelHealthMonitorService) SyncEligibleUpstreamModels(ctx context.Context, automatic bool) int {
+	if s == nil || s.modelSyncer == nil || s.accountRepo == nil || ctx.Err() != nil {
+		return 0
+	}
+	teamAccountIDs := make(map[int64]bool)
+	if s.teamExclusivePools != nil {
+		overviews, err := s.teamExclusivePools.ListTeamsWithExclusivePools(ctx)
+		if err != nil {
+			slog.Warn("channel_health_upstream_model_sync_list_teams_failed", "error", err)
+		} else {
+			for _, ov := range overviews {
+				for _, p := range ov.Pools {
+					if p.AccountID != nil && *p.AccountID > 0 {
+						teamAccountIDs[*p.AccountID] = true
+					}
+				}
+			}
+		}
+	}
+
+	accounts, err := s.accountRepo.ListActive(ctx)
+	if err != nil {
+		slog.Warn("channel_health_upstream_model_sync_list_accounts_failed", "error", err)
+		return 0
+	}
+
+	eligible := make([]*Account, 0)
+	for i := range accounts {
+		if isEligibleForAutoUpstreamModelSync(&accounts[i], teamAccountIDs) {
+			cp := accounts[i]
+			eligible = append(eligible, &cp)
+		}
+	}
+	if len(eligible) == 0 {
+		return 0
+	}
+
+	sem := make(chan struct{}, channelUpstreamModelSyncConcurrency)
+	var wg sync.WaitGroup
+	for _, acc := range eligible {
+		if ctx.Err() != nil {
+			break
+		}
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(a *Account) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			s.syncSingleAccountUpstreamModels(ctx, a, automatic)
+		}(acc)
+	}
+	wg.Wait()
+	return len(eligible)
+}
+
+func (s *ChannelHealthMonitorService) syncSingleAccountUpstreamModels(ctx context.Context, acc *Account, automatic bool) {
+	if s == nil || s.modelSyncer == nil || acc == nil || ctx.Err() != nil {
+		return
+	}
+	syncCtx, cancel := context.WithTimeout(ctx, channelUpstreamModelSyncTimeout)
+	defer cancel()
+
+	var opts UpstreamModelSyncOptions
+	if automatic {
+		opts = UpstreamModelSyncOptions{Apply: true, Automatic: true}
+	} else {
+		opts = UpstreamModelSyncOptions{Apply: true, WhitelistOnly: true}
+	}
+
+	catalog, err := s.modelSyncer.SyncUpstreamModelCatalogWithOptions(syncCtx, acc, opts)
+	if err != nil {
+		slog.Warn("channel_health_upstream_model_sync_failed",
+			"account_id", acc.ID,
+			"account_name", acc.Name,
+			"platform", acc.Platform,
+			"automatic", automatic,
+			"error", err,
+		)
+		return
+	}
+	if catalog != nil && catalog.Applied && catalog.Changed {
+		slog.Info("channel_health_upstream_models_synced",
+			"account_id", acc.ID,
+			"account_name", acc.Name,
+			"platform", acc.Platform,
+			"model_count", len(catalog.Models),
+			"automatic", automatic,
+		)
+	}
 }
 
 func (s *ChannelHealthMonitorService) pollLoop() {
@@ -667,6 +870,31 @@ func (s *ChannelHealthMonitorService) ProbeChannel(ctx context.Context, channelI
 			s.evaluateTeamAlerts(ctx, *probeResp.Health)
 		}
 
+		// Best-effort upstream model catalog refresh for matching team pool accounts.
+		if s.modelSyncer != nil && s.accountRepo != nil {
+			teamAccountIDs := make(map[int64]bool)
+			syncAccountIDs := make([]int64, 0, len(teamOverview.Pools))
+			for _, pool := range teamOverview.Pools {
+				normP := strings.ToLower(strings.TrimSpace(pool.Platform))
+				if targetPlatform != "all" && normP != targetPlatform {
+					continue
+				}
+				if pool.AccountID != nil && *pool.AccountID > 0 {
+					teamAccountIDs[*pool.AccountID] = true
+					syncAccountIDs = append(syncAccountIDs, *pool.AccountID)
+				}
+			}
+			if len(syncAccountIDs) > 0 {
+				if accs, aErr := s.accountRepo.GetByIDs(ctx, syncAccountIDs); aErr == nil {
+					for _, acc := range accs {
+						if isEligibleForAutoUpstreamModelSync(acc, teamAccountIDs) {
+							s.syncSingleAccountUpstreamModels(ctx, acc, false)
+						}
+					}
+				}
+			}
+		}
+
 		if req.IncludeE2E {
 			platformHealthMap := make(map[string]TeamPlatformHealthSummary)
 			if probeResp != nil && probeResp.Health != nil {
@@ -743,6 +971,15 @@ func (s *ChannelHealthMonitorService) ProbeChannel(ctx context.Context, channelI
 		resp.HealthStatus = classifyPublicChannelHealth(stats)
 		resp.Issues = issues
 		resp.ControlPlane = stats
+
+		// Best-effort upstream model catalog refresh for pool-mode or explicitly opted-in accounts only.
+		if s.modelSyncer != nil {
+			for _, acc := range accountsByID {
+				if isEligibleForAutoUpstreamModelSync(acc, nil) {
+					s.syncSingleAccountUpstreamModels(ctx, acc, false)
+				}
+			}
+		}
 
 		if req.IncludeE2E && len(ch.GroupIDs) > 0 && s.groupRepo != nil {
 			pricingList := ch.ModelPricing
