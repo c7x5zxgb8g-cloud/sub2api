@@ -13,6 +13,9 @@ func TestDefaultModels_ContainsFallbackCatalogModels(t *testing.T) {
 
 	required := []string{
 		"models/gemini-4-carbon",
+		"models/gemini-4-hydrogen",
+		"models/gemini-4-neon",
+		"models/gemini-helium",
 		"models/gemini-3-pro-image",
 		"models/gemini-3.1-pro-preview-customtools",
 		"models/gemini-3.1-flash-image",
@@ -51,5 +54,20 @@ func TestHasFallbackModel_Carbon(t *testing.T) {
 	}
 	if HasFallbackModel("gemini-4-carbon-preview") {
 		t.Fatal("must not invent a preview alias")
+	}
+}
+
+func TestHasFallbackModel_Gemini4AndHelium(t *testing.T) {
+	for _, model := range []string{
+		"gemini-4-neon",
+		"models/gemini-4-neon",
+		"gemini-4-hydrogen",
+		"models/gemini-4-hydrogen",
+		"gemini-helium",
+		"models/gemini-helium",
+	} {
+		if !HasFallbackModel(model) {
+			t.Fatalf("expected fallback model: %s", model)
+		}
 	}
 }
