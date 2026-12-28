@@ -33,10 +33,10 @@
           </div>
         </div>
 
-        <div class="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
+        <div class="flex flex-col justify-between gap-2 lg:flex-row lg:items-center">
           <!-- Left: Search + Filters -->
-          <div class="flex flex-1 flex-wrap items-center gap-3">
-            <div class="relative w-full sm:w-64">
+          <div class="flex flex-1 flex-wrap items-center gap-2">
+            <div class="relative w-full sm:w-56">
               <Icon
                 name="search"
                 size="md"
@@ -55,7 +55,7 @@
               v-model="filters.status"
               :options="statusFilterOptions"
               :placeholder="t('admin.channels.allStatus', 'All Status')"
-              class="w-40"
+              class="w-32"
               @change="loadChannels"
             />
           </div>

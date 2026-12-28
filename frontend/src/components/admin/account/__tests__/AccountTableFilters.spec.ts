@@ -149,7 +149,9 @@ describe('AccountTableFilters', () => {
     const wrapper = mountFilters()
     expect(wrapper.classes()).toEqual(expect.arrayContaining(['min-w-0', 'grid-cols-2', 'sm:flex-wrap']))
     for (const select of wrapper.findAllComponents(Select)) {
-      expect(select.classes()).toEqual(expect.arrayContaining(['min-w-0', 'w-full', 'sm:w-36']))
+      const classes = select.classes()
+      expect(classes).toEqual(expect.arrayContaining(['min-w-0', 'w-full']))
+      expect(classes.some(cls => cls === 'sm:w-28' || cls === 'sm:w-32')).toBe(true)
     }
   })
 })

@@ -3,11 +3,11 @@
     <TablePageLayout>
       <!-- Single Row: Search, Filters, and Actions -->
       <template #filters>
-        <div class="flex flex-wrap items-center gap-3">
+        <div class="flex flex-wrap items-center gap-2">
           <!-- Left: Search + Active Filters -->
-          <div class="flex min-w-0 basis-full flex-wrap items-center gap-3 md:basis-auto md:flex-1">
+          <div class="flex min-w-0 basis-full flex-wrap items-center gap-2 md:basis-auto md:flex-1">
             <!-- Search Box -->
-            <div class="relative w-full md:w-64">
+            <div class="relative w-full md:w-52">
               <Icon
                 name="search"
                 size="md"

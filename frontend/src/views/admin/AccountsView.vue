@@ -3,9 +3,9 @@
     <TablePageLayout>
       <template #filters>
         <div ref="whitelistBatchStatusTarget" />
-        <div class="flex flex-wrap-reverse items-start justify-between gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <AccountTableFilters
-            class="lg:w-auto lg:flex-1"
+            class="w-full xl:w-auto"
             v-model:searchQuery="params.search"
             :filters="params"
             :groups="groups"
@@ -14,6 +14,7 @@
             @update:searchQuery="debouncedReload"
           />
           <AccountTableActions
+            class="ml-auto"
             :loading="loading"
             @refresh="handleManualRefresh"
             @create="showCreate = true"
@@ -271,7 +272,7 @@
           default-sort-key="name"
           default-sort-order="asc"
           :sort-storage-key="ACCOUNT_SORT_STORAGE_KEY"
-          :estimate-row-height="156"
+          :estimate-row-height="96"
           :overscan="5"
           :virtualize-threshold="50"
         >

@@ -1,6 +1,6 @@
 <template>
-  <div class="min-w-[150px] text-xs" :title="t('accountPerformance.semantics', { minutes: windowMinutes })">
-    <div v-for="line in lines" :key="line.key" :data-metric="line.key" class="flex justify-between gap-3 py-0.5">
+  <div class="min-w-[140px] text-[11px] leading-tight" :title="t('accountPerformance.semantics', { minutes: windowMinutes })">
+    <div v-for="line in lines" :key="line.key" :data-metric="line.key" class="flex justify-between gap-2 py-0">
       <span class="inline-flex items-center text-gray-500 dark:text-gray-400">
         {{ line.label }}
         <template v-if="line.key === 'cache'">
@@ -21,7 +21,7 @@
     <span v-if="!unavailable && metrics?.statistics_updated_at" data-testid="performance-snapshot" class="block text-gray-500" :title="metrics.statistics_updated_at">
       {{ t(metrics.statistics_status === 'stale' ? 'accountPerformance.snapshotRefreshing' : 'accountPerformance.snapshotTime', { time: snapshotTime }) }}
     </span>
-    <button v-if="canConfigure" type="button" data-testid="performance-configure" class="mt-1 text-primary-600 hover:underline dark:text-primary-400" @click="emit('configure')">
+    <button v-if="canConfigure" type="button" data-testid="performance-configure" class="mt-0.5 text-[11px] text-primary-600 hover:underline dark:text-primary-400" @click="emit('configure')">
       {{ metrics?.paused ? t('accountPerformance.paused') : t('accountPerformance.configure') }}
     </button>
     <span v-else-if="metrics?.paused" class="text-amber-600">{{ t('accountPerformance.paused') }}</span>
