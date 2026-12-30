@@ -70,6 +70,15 @@
           <button
             type="button"
             class="btn btn-secondary h-8 px-3 text-xs"
+            :disabled="loading"
+            data-testid="admin-drawer-batch-rt-btn"
+            @click="batchRTModalOpen = true"
+          >
+            批量 RT 导入
+          </button>
+          <button
+            type="button"
+            class="btn btn-secondary h-8 px-3 text-xs"
             :disabled="loading || probingAll"
             @click="handleProbeAllSlots"
           >
@@ -762,6 +771,81 @@
     </template>
   </BaseDialog>
 
+  <!-- Sub-Modal: Single-Slot RT / Credential Import -->
+  <BaseDialog
+    :show="Boolean(importRTTarget)"
+    :title="importRTTarget ? `导入 RT / 凭证 · ${getSlotDisplayName(importRTTarget)}` : '导入 RT / 凭证'"
+    width="normal"
+    :z-index="60"
+    @close="closeImportRTModal"
+  >
+    <div v-if="importRTTarget" class="space-y-3 text-xs" data-testid="admin-drawer-import-rt-modal">
+      <p class="text-gray-500 dark:text-gray-400">
+        平台：{{ formatPlatformDisplayName(normalizeSlotPlatform(importRTTarget)) }} · 槽位 ID：{{ getSlotId(importRTTarget) }}
+      </p>
+      <div class="flex justify-end">
+        <input
+          ref="adminSingleRTFileRef"
+          type="file"
+          class="hidden"
+          accept=".json,.txt,application/json,text/plain"
+          @change="handleAdminSingleRTFile"
+        />
+        <button
+          type="button"
+          class="btn btn-secondary h-7 px-2.5 text-[11px]"
+          :disabled="importingSingleRT"
+          @click="adminSingleRTFileRef?.click()"
+        >
+          上传 JSON / TXT
+        </button>
+      </div>
+      <textarea
+        v-model.trim="importRTInput"
+        rows="5"
+        spellcheck="false"
+        class="input w-full font-mono text-xs"
+        :placeholder="importRTPlaceholder"
+        :disabled="importingSingleRT"
+      />
+      <p v-if="importRTDetection" class="text-[11px]" :class="importRTDetection.warning ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'">
+        识别类型：{{ importRTDetection.label }}
+        <template v-if="importRTDetection.warning"> — {{ importRTDetection.warning }}</template>
+      </p>
+      <p v-if="importRTError" role="alert" class="rounded-lg bg-red-50 px-3 py-2 text-red-700 dark:bg-red-900/20 dark:text-red-300">
+        {{ importRTError }}
+      </p>
+    </div>
+    <template #footer>
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn btn-secondary" :disabled="importingSingleRT" @click="closeImportRTModal">取消</button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="importingSingleRT || !importRTInput.trim() || Boolean(importRTDetection?.warning)"
+          data-testid="admin-drawer-import-rt-submit"
+          @click="submitAdminImportRT"
+        >
+          {{ importingSingleRT ? '导入中...' : '确认导入' }}
+        </button>
+      </div>
+    </template>
+  </BaseDialog>
+
+  <!-- Sub-Modal: Batch RT Import (Admin) -->
+  <TeamPoolBatchRTModal
+    v-if="teamId"
+    :show="batchRTModalOpen"
+    :team-id="teamId"
+    :slots="slots"
+    :initial-platform="platformFilter === 'openai' ? 'openai' : platformFilter === 'gemini' ? 'gemini' : 'anthropic'"
+    :gemini-ready="adminGeminiReady"
+    mode="admin"
+    :z-index="60"
+    @close="batchRTModalOpen = false"
+    @imported="handleAdminBatchRTImported"
+  />
+
   <!-- Confirm Delete Slot -->
   <ConfirmDialog
     :show="Boolean(deleteSlotTarget)"
@@ -781,7 +865,9 @@ import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
+import TeamPoolBatchRTModal from '@/components/team/TeamPoolBatchRTModal.vue'
 import TeamPoolSlotCard from '@/components/team/TeamPoolSlotCard.vue'
+import { detectSingleCredentialKind } from '@/components/team/teamPoolRTUtils'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import type {
@@ -823,6 +909,7 @@ import {
   adminDiagnoseTeamSlot,
   adminGetTeamPoolCapabilities,
   adminImportTeamProxies,
+  adminImportTeamSlotCredential,
   adminListTeamProxies,
   adminListTeamSlots,
   adminListUnassignedTeamPoolSlots,
@@ -937,6 +1024,25 @@ const claimingSlotId = ref('')
 const unassignedSlots = ref<TeamPoolSlot[]>([])
 
 const deleteSlotTarget = ref<TeamPoolSlot | null>(null)
+const batchRTModalOpen = ref(false)
+const importRTTarget = ref<TeamPoolSlot | null>(null)
+const importRTInput = ref('')
+const importRTError = ref('')
+const importingSingleRT = ref(false)
+const adminSingleRTFileRef = ref<HTMLInputElement | null>(null)
+
+const importRTDetection = computed(() =>
+  importRTTarget.value
+    ? detectSingleCredentialKind(normalizeSlotPlatform(importRTTarget.value), importRTInput.value)
+    : null
+)
+
+const importRTPlaceholder = computed(() => {
+  const p = importRTTarget.value ? normalizeSlotPlatform(importRTTarget.value) : 'openai'
+  if (p === 'openai') return 'rt_xxxx 或 email----rt_xxxx 或 auth.json'
+  if (p === 'gemini') return '1//... 或 email----1//... 或账号 JSON'
+  return 'sk-ant-ort01-... / email----rt / sk-ant-sid01-... / OAuth JSON'
+})
 
 const subModalOpen = computed(() =>
   Boolean(
@@ -944,10 +1050,12 @@ const subModalOpen = computed(() =>
       rebindSlotTarget.value ||
       deleteSlotTarget.value ||
       createModalOpen.value ||
-      claimModalOpen.value
+      claimModalOpen.value ||
+      batchRTModalOpen.value ||
+      importRTTarget.value
   )
 )
-const busyGlobal = computed(() => loading.value || probingAll.value || rebindSaving.value || createSaving.value)
+const busyGlobal = computed(() => loading.value || probingAll.value || rebindSaving.value || createSaving.value || importingSingleRT.value)
 
 const claudeSeatInfo = computed(() => formatClaudeSeatBadge(capabilities.value?.crag ?? null))
 const adminGeminiReady = computed(() =>
@@ -1142,8 +1250,15 @@ async function handleSlotAction(action: string, slot: TeamPoolSlot) {
   const vmId = getSlotId(slot)
   if (!vmId) return
 
-  if (action === 'desktop' || action === 'resume') {
-    appStore.showSuccess('桌面连接与重新授权上号请在团队工作台内操作')
+  if (action === 'desktop') {
+    appStore.showSuccess('桌面连接请在团队工作台内操作')
+    return
+  }
+
+  if (action === 'resume') {
+    importRTTarget.value = slot
+    importRTInput.value = ''
+    importRTError.value = ''
     return
   }
 
@@ -1498,6 +1613,55 @@ async function handleResetSticky(platform: TeamPoolPlatformId) {
     appStore.showError(sanitizeHealthText(extractApiErrorMessage(err, '清空粘性绑定失败')))
   } finally {
     resettingStickyPlatform.value = null
+  }
+}
+
+async function handleAdminBatchRTImported() {
+  await loadAll()
+  emit('updated')
+}
+
+function closeImportRTModal() {
+  if (importingSingleRT.value) return
+  importRTTarget.value = null
+  importRTInput.value = ''
+  importRTError.value = ''
+}
+
+async function handleAdminSingleRTFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  try {
+    importRTInput.value = await file.text()
+  } catch {
+    appStore.showError(`读取文件失败：${file.name}`)
+  } finally {
+    input.value = ''
+  }
+}
+
+async function submitAdminImportRT() {
+  if (!props.teamId || !importRTTarget.value || importingSingleRT.value) return
+  const val = importRTInput.value.trim()
+  if (!val || importRTDetection.value?.warning) return
+  importingSingleRT.value = true
+  importRTError.value = ''
+  const vmId = getSlotId(importRTTarget.value)
+  try {
+    await adminImportTeamSlotCredential(props.teamId, vmId, {
+      credential: val,
+      type: importRTDetection.value?.kind || 'refresh_token',
+    })
+    appStore.showSuccess('已导入凭证/RT')
+    importRTTarget.value = null
+    importRTInput.value = ''
+    await loadAll()
+    emit('updated')
+  } catch (err: unknown) {
+    importRTError.value = sanitizeHealthText(extractApiErrorMessage(err, '导入凭证失败'))
+  } finally {
+    importingSingleRT.value = false
   }
 }
 

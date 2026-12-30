@@ -4,7 +4,11 @@
 
 import { apiClient } from '../client'
 import type {
+  BatchImportRTRequest,
+  BatchImportRTResult,
   CreateTeamPoolSlotRequest,
+  ImportCredentialPayload,
+  ImportCredentialResult,
   ImportProxiesResult,
   SwitchSlotProxyRequest,
   SwitchSlotProxyResult,
@@ -542,6 +546,31 @@ export async function adminSwitchTeamPoolSlotProxy(
   return unwrapObject<SwitchSlotProxyResult>(data)
 }
 
+export async function adminImportTeamSlotCredential(
+  teamId: number,
+  vmId: string,
+  payload: ImportCredentialPayload
+): Promise<ImportCredentialResult> {
+  const { data } = await apiClient.post<unknown>(
+    `${teamPoolBase(teamId)}/slots/${encodeURIComponent(vmId)}/import-credential`,
+    payload,
+    { timeout: 60000 }
+  )
+  return unwrapObject<ImportCredentialResult>(data)
+}
+
+export async function adminBatchImportTeamPoolRT(
+  teamId: number,
+  payload: BatchImportRTRequest
+): Promise<BatchImportRTResult> {
+  const { data } = await apiClient.post<unknown>(
+    `${teamPoolBase(teamId)}/slots/batch-import-rt`,
+    payload,
+    { timeout: 180000 }
+  )
+  return unwrapObject<BatchImportRTResult>(data)
+}
+
 export async function adminGetTeamPoolMonitorOverview(
   teamId: number,
   params: { hours?: number; platform?: string } = {}
@@ -585,6 +614,8 @@ const channelHealthAPI = {
   adminListUnassignedTeamPoolSlots,
   adminClaimTeamPoolSlot,
   adminSwitchTeamPoolSlotProxy,
+  adminImportTeamSlotCredential,
+  adminBatchImportTeamPoolRT,
   adminGetTeamPoolMonitorOverview
 }
 

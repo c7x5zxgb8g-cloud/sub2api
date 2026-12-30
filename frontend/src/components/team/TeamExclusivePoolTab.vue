@@ -13,11 +13,19 @@
             </UBadge>
           </div>
           <p class="text-xs text-muted">
-            管理已分配给本团队的专属槽位：直接点击「立即上号」完成账号授权；默认使用系统代理池，如需自带代理可随时切换。
+            管理已分配给本团队的专属槽位：支持 RT 一键批量导入或单槽授权上号；默认使用系统代理池，如需自带代理可随时切换。
           </p>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+          <UButton
+            color="primary"
+            size="sm"
+            icon="i-lucide-upload"
+            :label="pendingAllSlotsCount > 0 ? `批量 RT 导入 (${pendingAllSlotsCount})` : '批量 RT 导入'"
+            data-testid="pool-batch-rt-btn"
+            @click="batchRTModalOpen = true"
+          />
           <UButton
             color="neutral"
             variant="outline"
@@ -232,10 +240,21 @@
       <div v-else class="space-y-5 p-4 sm:p-5">
         <!-- Group: Pending Onboarding Empty Slots -->
         <div v-if="pendingSlots.length" data-testid="pool-pending-slots-section">
-          <div class="mb-3 flex items-center gap-2 text-xs font-semibold text-amber-800 dark:text-amber-300">
-            <span class="h-2 w-2 rounded-full bg-amber-500" />
-            <span>待上号槽位</span>
-            <span class="tabular-nums text-amber-700/80 dark:text-amber-400">{{ pendingSlots.length }}</span>
+          <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-xs font-semibold text-amber-800 dark:text-amber-300">
+              <span class="h-2 w-2 rounded-full bg-amber-500" />
+              <span>待上号槽位</span>
+              <span class="tabular-nums text-amber-700/80 dark:text-amber-400">{{ pendingSlots.length }}</span>
+            </div>
+            <UButton
+              color="primary"
+              variant="outline"
+              size="xs"
+              icon="i-lucide-upload"
+              label="批量 RT 匹配空槽"
+              data-testid="pool-pending-batch-rt-btn"
+              @click="batchRTModalOpen = true"
+            />
           </div>
 
           <div
@@ -1105,34 +1124,61 @@
                 </form>
               </div>
 
-              <!-- Mode 3: Credential Import (Platform-aware) -->
+              <!-- Mode 3: Credential / RT Import (Platform-aware) -->
               <div v-else class="space-y-4">
                 <p class="text-xs leading-5 text-muted">
                   <template v-if="activeSlotPlatform === 'openai'">
-                    直接粘贴 Codex <code class="font-mono">auth.json</code> 内容、Refresh Token 或 OpenAI API Key（<code class="font-mono">sk-...</code>）。
+                    支持粘贴或上传 Codex Refresh Token（<code class="font-mono">rt_...</code> / <code class="font-mono">email----rt</code>）或 <code class="font-mono">auth.json</code> 内容；不支持普通 OpenAI API Key（<code class="font-mono">sk-...</code>）。
                   </template>
                   <template v-else-if="activeSlotPlatform === 'gemini'">
-                    直接粘贴 Google OAuth Refresh Token（<code class="font-mono">1//...</code>）或包含 <code class="font-mono">refresh_token</code> 的账号 JSON。
+                    直接粘贴或上传 Google OAuth Refresh Token（<code class="font-mono">1//...</code> / <code class="font-mono">email----1//...</code>）或包含 <code class="font-mono">refresh_token</code> 的账号 JSON。
                   </template>
                   <template v-else>
-                    直接粘贴 Claude Session Cookie（<code class="font-mono">sk-ant-sid...</code>）、Setup Token（<code class="font-mono">sk-ant-oat01-...</code>）或 Console API Key（<code class="font-mono">sk-ant-api...</code>）。
+                    支持粘贴或上传 Claude Refresh Token（<code class="font-mono">sk-ant-ort01-...</code> / <code class="font-mono">email----rt</code>）、OAuth / sub2api JSON、Session Cookie（<code class="font-mono">sk-ant-sid...</code>）、Setup Token（<code class="font-mono">sk-ant-oat01-...</code>）或 Console API Key（<code class="font-mono">sk-ant-api03-...</code>）。
                   </template>
                 </p>
 
-                <UFormField label="凭证内容" required>
-                  <UTextarea
-                    v-model.trim="credentialInput"
-                    :rows="5"
-                    class="font-mono text-xs"
-                    :placeholder="activeSlotPlatform === 'openai' ? '粘贴 auth.json JSON 内容、refresh_token 或 sk-...' : activeSlotPlatform === 'gemini' ? '粘贴 1//... 或 [{&quot;email&quot;:&quot;user@gmail.com&quot;,&quot;refresh_token&quot;:&quot;1//...&quot;}]' : 'sk-ant-sid01-... / sk-ant-oat01-... / sk-ant-api03-...'"
-                    data-testid="wizard-credential-input"
-                  />
+                <UFormField label="凭证 / RT 内容" required>
+                  <div class="space-y-2">
+                    <div class="flex justify-end">
+                      <input
+                        ref="singleCredFileInputRef"
+                        type="file"
+                        class="hidden"
+                        accept=".json,.txt,application/json,text/plain"
+                        @change="handleSingleCredentialFile"
+                      />
+                      <UButton
+                        color="neutral"
+                        variant="outline"
+                        size="xs"
+                        icon="i-lucide-upload"
+                        label="上传 JSON / TXT"
+                        @click="singleCredFileInputRef?.click()"
+                      />
+                    </div>
+                    <UTextarea
+                      v-model.trim="credentialInput"
+                      :rows="5"
+                      class="font-mono text-xs"
+                      :placeholder="activeSlotPlatform === 'openai' ? 'rt_xxxx 或 email----rt_xxxx 或粘贴 auth.json' : activeSlotPlatform === 'gemini' ? '1//... 或 email----1//... 或账号 JSON' : 'sk-ant-ort01-... / email----rt / sk-ant-sid01-... / sk-ant-oat01-... / sk-ant-api03-... / OAuth JSON'"
+                      data-testid="wizard-credential-input"
+                    />
+                  </div>
                 </UFormField>
 
-                <div v-if="detectedCredentialLabel" class="flex items-center gap-2 text-xs">
+                <div v-if="detectedCredentialLabel" class="flex flex-wrap items-center gap-2 text-xs">
                   <span class="text-muted">识别类型：</span>
-                  <UBadge color="info" variant="subtle" size="xs">{{ detectedCredentialLabel }}</UBadge>
+                  <UBadge :color="detectedCredentialWarning ? 'warning' : 'info'" variant="subtle" size="xs">{{ detectedCredentialLabel }}</UBadge>
                 </div>
+
+                <UAlert
+                  v-if="detectedCredentialWarning"
+                  color="warning"
+                  variant="subtle"
+                  icon="i-lucide-triangle-alert"
+                  :description="detectedCredentialWarning"
+                />
 
                 <UFormField label="备注 / 邮箱（可选）">
                   <UInput v-model.trim="credentialNote" placeholder="例如：team-account-01@example.com" />
@@ -1145,7 +1191,7 @@
                     icon="i-lucide-arrow-up-from-line"
                     label="导入凭证"
                     :loading="importingCredential"
-                    :disabled="!credentialInput"
+                    :disabled="!credentialInput || Boolean(detectedCredentialWarning)"
                     data-testid="wizard-credential-submit"
                     @click="handleImportCredential"
                   />
@@ -1643,6 +1689,18 @@
       @updated="refreshAll"
     />
 
+    <!-- ==================== Batch RT Import Modal ==================== -->
+    <TeamPoolBatchRTModal
+      :show="batchRTModalOpen"
+      :team-id="teamId"
+      :slots="slots"
+      :initial-platform="platformFilter === 'openai' ? 'openai' : platformFilter === 'gemini' ? 'gemini' : 'anthropic'"
+      :gemini-ready="Boolean(geminiCapability?.ready)"
+      mode="team"
+      @close="batchRTModalOpen = false"
+      @imported="handleBatchRTImported"
+    />
+
     <!-- Confirm Delete Slot -->
     <ConfirmDialog
       :show="Boolean(confirmDeleteSlotTarget)"
@@ -1679,9 +1737,11 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
+import TeamPoolBatchRTModal from './TeamPoolBatchRTModal.vue'
 import TeamPoolMonitorPanel from './TeamPoolMonitorPanel.vue'
 import TeamPoolPolicyModal from './TeamPoolPolicyModal.vue'
 import TeamPoolSlotCard from './TeamPoolSlotCard.vue'
+import { detectSingleCredentialKind } from './teamPoolRTUtils'
 import {
   formatProxyCapacityOptionLabel,
   getProxyBoundSlotIds,
@@ -1738,6 +1798,12 @@ const { copyToClipboard } = useClipboard()
 // ==================== Core State ====================
 const activeView = ref<'manage' | 'monitor'>('manage')
 const policyModalOpen = ref(false)
+const batchRTModalOpen = ref(false)
+
+async function handleBatchRTImported(): Promise<void> {
+  await refreshAll()
+  emit('pool-updated')
+}
 const loading = ref(false)
 const refreshing = ref(false)
 const loadError = ref('')
@@ -2660,8 +2726,8 @@ const proxyModeChoices: Array<{ value: ProxyModeChoice; title: string; desc: str
 const authModeTabs = computed<Array<{ key: AuthMode; label: string }>>(() => {
   if (activeSlotPlatform.value === 'openai') {
     return [
+      { key: 'credential', label: 'RT / auth.json 导入' },
       { key: 'pkce', label: '授权链接 (OAuth)' },
-      { key: 'credential', label: 'Token · auth.json · API Key' },
     ]
   }
   if (activeSlotPlatform.value === 'gemini') {
@@ -2671,9 +2737,9 @@ const authModeTabs = computed<Array<{ key: AuthMode; label: string }>>(() => {
     ]
   }
   return [
+    { key: 'credential', label: 'RT / Cookie / Token 导入' },
     { key: 'pkce', label: '授权链接 (PKCE)' },
     { key: 'shell', label: 'Claude Code 授权' },
-    { key: 'credential', label: 'Cookie · Setup Token · Console Key' },
   ]
 })
 
@@ -2920,7 +2986,7 @@ async function openResumeWizard(slot: TeamPoolSlot): Promise<void> {
   disconnectShellWs()
   resetWizardTransientState()
   activeSlot.value = slot
-  authMode.value = slotPlatform(slot) === 'gemini' ? 'credential' : 'pkce'
+  authMode.value = slotPlatform(slot) === 'anthropic' ? 'pkce' : 'credential'
   wizardStep.value = 2
   wizardOpen.value = true
   if (slot.desktop_supported !== false) {
@@ -3004,7 +3070,7 @@ async function handleCreateSlot(): Promise<void> {
       return
     }
     wizardStep.value = 2
-    authMode.value = slotPlatform(created) === 'gemini' ? 'credential' : 'pkce'
+    authMode.value = slotPlatform(created) === 'anthropic' ? 'pkce' : 'credential'
     if (slotId(created) && created.desktop_supported !== false) {
       await syncDesktopState(slotId(created))
     }
@@ -3394,59 +3460,37 @@ function handleSendShellLine(): void {
   shellWs.send(`${line}\n`)
 }
 
-// Mode 3: Credential Import
+// Mode 3: Credential / RT Import
 const credentialInput = ref('')
 const credentialNote = ref('')
 const importingCredential = ref(false)
+const singleCredFileInputRef = ref<HTMLInputElement | null>(null)
 
-type DetectedCredKind =
-  | 'setup_token'
-  | 'session_key'
-  | 'console_api_key'
-  | 'auth_json'
-  | 'api_key'
-  | 'refresh_token'
-  | 'cookie'
+const singleCredentialDetection = computed(() =>
+  detectSingleCredentialKind(activeSlotPlatform.value, credentialInput.value),
+)
 
-const detectedCredentialType = computed<DetectedCredKind>(() => {
-  const val = credentialInput.value.trim()
-  if (activeSlotPlatform.value === 'openai') {
-    if (val.startsWith('{')) return 'auth_json'
-    if (val.startsWith('sk-')) return 'api_key'
-    return 'refresh_token'
-  }
-  if (activeSlotPlatform.value === 'gemini') {
-    if (val.startsWith('{') || val.startsWith('[')) return 'auth_json'
-    return 'refresh_token'
-  }
-  if (val.startsWith('sk-ant-oat')) return 'setup_token'
-  if (val.startsWith('sk-ant-sid')) return 'session_key'
-  if (val.startsWith('sk-ant-api')) return 'console_api_key'
-  return 'cookie'
-})
+const detectedCredentialType = computed(() => singleCredentialDetection.value?.kind ?? 'refresh_token')
+const detectedCredentialLabel = computed(() => singleCredentialDetection.value?.label ?? '')
+const detectedCredentialWarning = computed(() => singleCredentialDetection.value?.warning ?? '')
 
-const detectedCredentialLabel = computed(() => {
-  const val = credentialInput.value.trim()
-  if (!val) return ''
-  if (activeSlotPlatform.value === 'gemini') {
-    return detectedCredentialType.value === 'auth_json' ? 'Gemini 账号 JSON' : 'Google Refresh Token (1//...)'
+async function handleSingleCredentialFile(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  try {
+    credentialInput.value = await file.text()
+  } catch {
+    appStore.showError(`读取文件失败：${file.name}`)
+  } finally {
+    input.value = ''
   }
-  const labels: Record<DetectedCredKind, string> = {
-    setup_token: 'Setup Token (sk-ant-oat...)',
-    session_key: 'Session Cookie (sk-ant-sid...)',
-    console_api_key: 'Console API Key (sk-ant-api...)',
-    auth_json: 'Codex auth.json',
-    api_key: 'OpenAI API Key (sk-...)',
-    refresh_token: 'Refresh Token / 自定义 Token',
-    cookie: '自定义 Cookie / Token',
-  }
-  return labels[detectedCredentialType.value]
-})
+}
 
 async function handleImportCredential(): Promise<void> {
   const vmId = activeVmId.value
   const value = credentialInput.value.trim()
-  if (!vmId || !value || importingCredential.value) return
+  if (!vmId || !value || importingCredential.value || detectedCredentialWarning.value) return
   importingCredential.value = true
   wizardError.value = ''
   wizardSuccess.value = ''
@@ -3458,15 +3502,21 @@ async function handleImportCredential(): Promise<void> {
       credential_type: kind,
       ...(kind === 'session_key' ? { session_key: value, cookie: value } : {}),
       ...(kind === 'setup_token' ? { setup_token: value, token: value } : {}),
-      ...(kind === 'console_api_key' || kind === 'api_key' ? { api_key: value } : {}),
+      ...(kind === 'console_api_key' ? { api_key: value } : {}),
       ...(kind === 'refresh_token' ? { refresh_token: value, token: value } : {}),
       ...(kind === 'auth_json' ? { auth_json: value } : {}),
       ...(credentialNote.value ? { note: credentialNote.value } : {}),
     }
     const res = await teamPoolAPI.importCredential(props.teamId, vmId, payload)
+    if (res?.slot) {
+      activeSlot.value = res.slot
+      const idx = slots.value.findIndex((s) => slotId(s) === vmId)
+      if (idx >= 0) slots.value[idx] = res.slot
+    }
     wizardSuccess.value = res?.message || '凭证导入成功，正在进入上线初始化'
     appStore.showSuccess('凭证已导入')
     credentialInput.value = ''
+    await refreshAll()
     emit('pool-updated')
     goToWizardStep(3)
   } catch (err) {

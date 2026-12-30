@@ -404,7 +404,49 @@ export interface ImportCredentialResult {
   status?: string
   message?: string
   account_email?: string
+  slot?: TeamPoolSlot
   bootstrap_triggered?: boolean
+}
+
+export interface BatchRTFileInput {
+  name: string
+  text: string
+}
+
+export interface BatchImportRTRequest {
+  platform: TeamPoolPlatformId
+  text?: string
+  files?: BatchRTFileInput[]
+  slot_ids?: string[]
+  skip_existing?: boolean
+  auto_create_missing?: boolean
+  name_prefix?: string
+}
+
+export interface BatchImportRTItemResult {
+  index: number
+  label: string
+  source?: string
+  vm_id?: string
+  slot_name?: string
+  account_email?: string
+  status: 'imported' | 'skipped' | 'failed' | 'unmatched' | string
+  code?: string
+  message?: string
+  created_slot?: boolean
+}
+
+export interface BatchImportRTResult {
+  ok?: boolean
+  platform: string
+  total_parsed: number
+  available_empty_slots: number
+  created_slots: number
+  imported: number
+  skipped: number
+  failed: number
+  unmatched: number
+  items: BatchImportRTItemResult[]
 }
 
 export interface TeamPoolBootstrapStep {
@@ -1525,6 +1567,18 @@ export async function importCredential(
   return data
 }
 
+export async function batchImportRT(
+  teamId: number,
+  payload: BatchImportRTRequest,
+): Promise<BatchImportRTResult> {
+  const { data } = await apiClient.post<BatchImportRTResult>(
+    `/teams/${teamId}/slots/batch-import-rt`,
+    payload,
+    { ...cfg(), timeout: 180000 },
+  )
+  return data
+}
+
 export async function getBootstrap(teamId: number, vmId: string): Promise<TeamPoolBootstrapStatus> {
   const { data } = await apiClient.get<TeamPoolBootstrapStatus>(
     `/teams/${teamId}/slots/${encodeURIComponent(vmId)}/bootstrap`,
@@ -1606,6 +1660,7 @@ export const teamPoolAPI = {
   generateOAuthURL,
   exchangeOAuthCode,
   importCredential,
+  batchImportRT,
   getBootstrap,
   triggerBootstrap,
   desktopWsUrl,

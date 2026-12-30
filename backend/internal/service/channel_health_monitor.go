@@ -57,9 +57,10 @@ var (
 		"recover":       true,
 		"diagnose":      true,
 		"schedulable":   true,
-		"kernel-switch": true,
-		"switch-proxy":  true,
-		"test-chat":     true,
+		"kernel-switch":     true,
+		"switch-proxy":      true,
+		"test-chat":         true,
+		"import-credential": true,
 	}
 	allowedProxyActions = map[string]bool{
 		"probe":  true,
@@ -1266,7 +1267,15 @@ func (s *ChannelHealthMonitorService) ProxyAdminTeamPool(
 
 	client := s.proxyHTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: 60 * time.Second}
+		timeout := 60 * time.Second
+		if cleanSubpath == "slots/batch-import-rt" {
+			timeout = 180 * time.Second
+		}
+		client = &http.Client{Timeout: timeout}
+	} else if cleanSubpath == "slots/batch-import-rt" && client.Timeout > 0 && client.Timeout < 180*time.Second {
+		cloned := *client
+		cloned.Timeout = 180 * time.Second
+		client = &cloned
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -1337,6 +1346,12 @@ func validateAdminTeamPoolProxyPath(method, rawSubpath string) (string, error) {
 					return p, nil
 				}
 				return "", infraerrors.Forbidden("DISALLOWED_PROXY_METHOD", "method not allowed for slots/claim")
+			}
+			if segments[1] == "batch-import-rt" {
+				if m == http.MethodPost {
+					return p, nil
+				}
+				return "", infraerrors.Forbidden("DISALLOWED_PROXY_METHOD", "method not allowed for slots/batch-import-rt")
 			}
 			if m == http.MethodGet || m == http.MethodDelete {
 				return p, nil
