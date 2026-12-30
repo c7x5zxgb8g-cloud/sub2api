@@ -58,6 +58,7 @@ var (
 		"diagnose":      true,
 		"schedulable":   true,
 		"kernel-switch": true,
+		"switch-proxy":  true,
 		"test-chat":     true,
 	}
 	allowedProxyActions = map[string]bool{
@@ -1311,8 +1312,16 @@ func validateAdminTeamPoolProxyPath(method, rawSubpath string) (string, error) {
 			if m == http.MethodGet {
 				return p, nil
 			}
-		case "slots":
+		case "capabilities":
 			if m == http.MethodGet {
+				return p, nil
+			}
+		case "unassigned-slots":
+			if m == http.MethodGet {
+				return p, nil
+			}
+		case "slots":
+			if m == http.MethodGet || m == http.MethodPost {
 				return p, nil
 			}
 		case "proxies":
@@ -1323,6 +1332,12 @@ func validateAdminTeamPoolProxyPath(method, rawSubpath string) (string, error) {
 	case 2:
 		switch segments[0] {
 		case "slots":
+			if segments[1] == "claim" {
+				if m == http.MethodPost {
+					return p, nil
+				}
+				return "", infraerrors.Forbidden("DISALLOWED_PROXY_METHOD", "method not allowed for slots/claim")
+			}
 			if m == http.MethodGet || m == http.MethodDelete {
 				return p, nil
 			}

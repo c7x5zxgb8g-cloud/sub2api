@@ -3,6 +3,7 @@ import {
   formatAdvancedSummary,
   formatClaudeSeatBadge,
   formatGeminiSeatBadge,
+  isSlotPendingOnboarding,
   resolveCreateFormDefaults,
 } from '../teamPoolOnboardingUtils'
 import type { TeamPoolCapabilities } from '@/api/teamPool'
@@ -175,5 +176,30 @@ describe('teamPoolOnboardingUtils', () => {
     expect(summary).toContain('美西')
     expect(summary).toContain('创建后暂不启动')
     expect(summary).not.toMatch(FORBIDDEN_BRAND_RE)
+  })
+
+  it('detects empty slots pending team onboarding accurately', () => {
+    expect(isSlotPendingOnboarding({ id: 'vm-1', status: 'stopped', auth_status: '' })).toBe(true)
+    expect(isSlotPendingOnboarding({ id: 'vm-2', status: 'stopped', auth_status: 'unbound' })).toBe(true)
+    expect(isSlotPendingOnboarding({ id: 'vm-3', status: 'running', auth_status: 'unauthorized' })).toBe(true)
+    expect(isSlotPendingOnboarding({ id: 'gemini-1', status: 'ready', auth_status: 'authorizing' })).toBe(true)
+
+    expect(
+      isSlotPendingOnboarding({
+        id: 'gemini-2',
+        status: 'ready',
+        auth_status: 'authorized',
+        account_email: 'user@gmail.com',
+      }),
+    ).toBe(false)
+    expect(
+      isSlotPendingOnboarding({
+        id: 'vm-4',
+        status: 'error',
+        auth_status: 'unbound',
+        account_email: 'paid@example.com',
+      }),
+    ).toBe(false)
+    expect(isSlotPendingOnboarding({ id: 'vm-5', status: 'running', auth_status: 'ready' })).toBe(false)
   })
 })

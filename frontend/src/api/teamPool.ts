@@ -309,10 +309,25 @@ export interface CreateTeamPoolSlotRequest {
   vcpus?: number
   disk_gb?: number
   auto_start?: boolean
+  prefer_public_proxy?: boolean
   credential?: string
   proxy_mode: 'pool' | 'import'
   proxy_id?: string
   proxy_url?: string
+}
+
+export interface SwitchSlotProxyRequest {
+  mode: 'pool' | 'custom'
+  proxy_id?: string
+  proxy_url?: string
+}
+
+export interface SwitchSlotProxyResult {
+  ok?: boolean
+  proxy_id?: string
+  previous_proxy_id?: string
+  slot?: TeamPoolSlot
+  message?: string
 }
 
 export interface TeamPoolKernelSwitchResult {
@@ -1518,6 +1533,19 @@ export async function getBootstrap(teamId: number, vmId: string): Promise<TeamPo
   return data
 }
 
+export async function switchSlotProxy(
+  teamId: number,
+  vmId: string,
+  payload: SwitchSlotProxyRequest,
+): Promise<SwitchSlotProxyResult> {
+  const { data } = await apiClient.post<SwitchSlotProxyResult>(
+    `/teams/${teamId}/slots/${encodeURIComponent(vmId)}/switch-proxy`,
+    payload,
+    cfg(),
+  )
+  return data
+}
+
 export async function triggerBootstrap(
   teamId: number,
   vmId: string,
@@ -1553,6 +1581,7 @@ export const teamPoolAPI = {
   getSlot,
   createSlot,
   switchSlotKernel,
+  switchSlotProxy,
   startSlot,
   stopSlot,
   probeSlot,

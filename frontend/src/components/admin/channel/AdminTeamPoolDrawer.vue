@@ -48,7 +48,25 @@
           </div>
         </div>
 
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            class="btn btn-primary h-8 px-3 text-xs"
+            :disabled="loading"
+            data-testid="admin-drawer-create-slot-btn"
+            @click="openCreateSlotModal"
+          >
+            + 分配空槽
+          </button>
+          <button
+            type="button"
+            class="btn btn-secondary h-8 px-3 text-xs"
+            :disabled="loading"
+            data-testid="admin-drawer-claim-slot-btn"
+            @click="openClaimSlotModal"
+          >
+            划拨已有槽位
+          </button>
           <button
             type="button"
             class="btn btn-secondary h-8 px-3 text-xs"
@@ -89,6 +107,26 @@
           <div v-if="filteredSlots.length === 0" class="rounded-xl border border-dashed border-gray-300 px-6 py-10 text-center text-sm text-gray-400 dark:border-dark-600 dark:text-gray-500">
             {{ t('admin.channels.health.drawerNoSlots') }}
           </div>
+
+          <!-- Group 0: Pending Onboarding Empty Slots -->
+          <details v-if="pendingSlots.length > 0" open class="space-y-3">
+            <summary class="flex cursor-pointer select-none items-center gap-2 text-sm font-semibold text-amber-800 dark:text-amber-300">
+              <span class="h-2.5 w-2.5 rounded-full bg-amber-500" />
+              <span>待上号空槽 ({{ pendingSlots.length }})</span>
+            </summary>
+            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              <TeamPoolSlotCard
+                v-for="slot in pendingSlots"
+                :key="getSlotId(slot)"
+                v-bind="{ slot }"
+                :proxy-label="resolveProxyLabel(slot)"
+                :show-kernel-switch="canSwitchKernel(slot)"
+                :needs-recover="false"
+                :busy-actions="slotBusyMap[getSlotId(slot)]"
+                @action="handleSlotAction"
+              />
+            </div>
+          </details>
 
           <!-- Group 1: Normal / Running & Schedulable -->
           <details v-if="healthySlots.length > 0" open class="space-y-3">
@@ -423,10 +461,10 @@
     </template>
   </BaseDialog>
 
-  <!-- Sub-Modal: Rebind Proxy -->
+  <!-- Sub-Modal: Switch Proxy (Pool / Custom) -->
   <BaseDialog
     :show="Boolean(rebindSlotTarget)"
-    :title="rebindSlotTarget ? `换绑代理 · ${getSlotDisplayName(rebindSlotTarget)}` : '换绑代理'"
+    :title="rebindSlotTarget ? `切换出口代理 · ${getSlotDisplayName(rebindSlotTarget)}` : '切换出口代理'"
     width="normal"
     :z-index="60"
     @close="rebindSlotTarget = null"
@@ -435,10 +473,34 @@
       <p class="text-gray-500 dark:text-gray-400">
         当前代理：{{ resolveProxyLabel(rebindSlotTarget) }}
       </p>
-      <div class="space-y-1.5">
-        <label class="block font-medium text-gray-700 dark:text-gray-200">选择目标代理</label>
+      <div class="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          class="rounded-lg border px-3 py-2 text-left transition-colors"
+          :class="rebindMode === 'pool'
+            ? 'border-primary-500 bg-primary-50/70 text-primary-900 dark:bg-primary-900/30 dark:text-primary-200'
+            : 'border-gray-200 text-gray-600 dark:border-dark-600 dark:text-gray-300'"
+          @click="rebindMode = 'pool'"
+        >
+          <div class="font-semibold">默认代理池</div>
+          <div class="text-[11px] opacity-80">自动或指定池内代理</div>
+        </button>
+        <button
+          type="button"
+          class="rounded-lg border px-3 py-2 text-left transition-colors"
+          :class="rebindMode === 'custom'
+            ? 'border-primary-500 bg-primary-50/70 text-primary-900 dark:bg-primary-900/30 dark:text-primary-200'
+            : 'border-gray-200 text-gray-600 dark:border-dark-600 dark:text-gray-300'"
+          @click="rebindMode = 'custom'"
+        >
+          <div class="font-semibold">自定义代理</div>
+          <div class="text-[11px] opacity-80">检测连通后自动切换</div>
+        </button>
+      </div>
+      <div v-if="rebindMode === 'pool'" class="space-y-1.5">
+        <label class="block font-medium text-gray-700 dark:text-gray-200">选择目标代理（留空自动挑选）</label>
         <select v-model="selectedRebindProxyId" class="input text-xs">
-          <option value="">请选择代理...</option>
+          <option value="">自动使用默认代理池</option>
           <option
             v-for="p in proxies"
             :key="p.id"
@@ -447,6 +509,15 @@
             {{ p.label || p.name || p.id }} ({{ p.exit_ip || p.host || '未探测' }})
           </option>
         </select>
+      </div>
+      <div v-else class="space-y-1.5">
+        <label class="block font-medium text-gray-700 dark:text-gray-200">自定义代理地址</label>
+        <input
+          v-model.trim="rebindCustomProxyUrl"
+          type="text"
+          class="input font-mono text-xs"
+          placeholder="socks5://user:pass@host:port 或 host:port:user:pass"
+        />
       </div>
     </div>
     <template #footer>
@@ -467,12 +538,226 @@
           <button
             type="button"
             class="btn btn-primary"
-            :disabled="rebindSaving || !selectedRebindProxyId"
+            :disabled="rebindSaving || (rebindMode === 'custom' && !rebindCustomProxyUrl.trim())"
             @click="submitRebindProxy"
           >
-            {{ rebindSaving ? '保存中...' : '确认绑定' }}
+            {{ rebindSaving ? '切换中...' : rebindMode === 'custom' ? '检测并切换' : '确认切换' }}
           </button>
         </div>
+      </div>
+    </template>
+  </BaseDialog>
+
+  <!-- Sub-Modal: Admin Pre-Provision Empty Slots -->
+  <BaseDialog
+    :show="createModalOpen"
+    :title="`分配空槽 · ${teamName || `#${teamId}`}`"
+    width="wide"
+    :z-index="60"
+    :close-on-click-outside="false"
+    @close="createModalOpen = false"
+  >
+    <div class="space-y-4 text-xs">
+      <!-- Real-time Seat Availability Strip -->
+      <div v-if="capabilities" class="flex flex-wrap gap-2 rounded-lg border border-gray-200 bg-gray-50 p-2.5 dark:border-dark-600 dark:bg-dark-800">
+        <span class="inline-flex items-center gap-1.5">
+          <strong class="text-gray-700 dark:text-gray-200">Claude 增强席位:</strong>
+          <span :class="claudeSeatInfo.canAllocate ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'">
+            {{ claudeSeatInfo.text }}
+          </span>
+          <span v-if="claudeSeatInfo.detail" class="text-gray-500">({{ claudeSeatInfo.detail }})</span>
+        </span>
+        <span v-if="capabilities.gemini_crag?.configured" class="inline-flex items-center gap-1.5">
+          <strong class="text-gray-700 dark:text-gray-200">Gemini 席位:</strong>
+          <span :class="geminiSeatInfo.canAllocate ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'">
+            {{ geminiSeatInfo.text }}
+          </span>
+          <span v-if="geminiSeatInfo.detail" class="text-gray-500">({{ geminiSeatInfo.detail }})</span>
+        </span>
+      </div>
+
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div class="space-y-1">
+          <label class="block font-medium text-gray-700 dark:text-gray-200">平台</label>
+          <select v-model="createDraft.platform" class="input text-xs" @change="onAdminCreatePlatformChange">
+            <option value="anthropic">Claude (Anthropic)</option>
+            <option value="openai">Codex (OpenAI)</option>
+            <option v-if="adminGeminiReady" value="gemini">Gemini (Google)</option>
+          </select>
+        </div>
+
+        <div class="space-y-1">
+          <label class="block font-medium text-gray-700 dark:text-gray-200">预建数量 (1–5)</label>
+          <input v-model.number="createDraft.count" type="number" min="1" max="5" step="1" class="input text-xs" />
+        </div>
+
+        <div v-if="createDraft.platform === 'anthropic'" class="space-y-1">
+          <label class="block font-medium text-gray-700 dark:text-gray-200">运行模式</label>
+          <select v-model="createDraft.dataplane" class="input text-xs">
+            <option value="wrap">标准模式（默认）</option>
+            <option value="crag" :disabled="!claudeSeatInfo.canAllocate">
+              增强模式（{{ claudeSeatInfo.text }}）
+            </option>
+          </select>
+        </div>
+
+        <div v-if="createDraft.platform !== 'gemini'" class="space-y-1">
+          <label class="block font-medium text-gray-700 dark:text-gray-200">运行形态</label>
+          <select v-model="createDraft.runtimeType" class="input text-xs">
+            <option v-for="rt in adminCreateRuntimeOptions" :key="rt.value" :value="rt.value">
+              {{ rt.label }}
+            </option>
+          </select>
+        </div>
+
+        <div class="space-y-1">
+          <label class="block font-medium text-gray-700 dark:text-gray-200">名称前缀（可选）</label>
+          <input v-model.trim="createDraft.namePrefix" type="text" class="input text-xs" placeholder="留空自动生成" />
+        </div>
+
+        <div class="space-y-1">
+          <label class="block font-medium text-gray-700 dark:text-gray-200">出口代理</label>
+          <select v-model="createDraft.proxyMode" class="input text-xs">
+            <option value="public">自动使用本机代理池（推荐）</option>
+            <option value="specific">指定已有代理</option>
+            <option value="import">导入新代理</option>
+          </select>
+        </div>
+      </div>
+
+      <div v-if="createDraft.proxyMode === 'specific'" class="space-y-1">
+        <label class="block font-medium text-gray-700 dark:text-gray-200">选择代理</label>
+        <select v-model="createDraft.proxyId" class="input text-xs">
+          <option value="">请选择代理...</option>
+          <option v-for="p in proxies" :key="p.id" :value="p.id">
+            {{ p.label || p.name || p.id }} ({{ p.exit_ip || p.host || '未探测' }})
+          </option>
+        </select>
+      </div>
+      <div v-else-if="createDraft.proxyMode === 'import'" class="space-y-1">
+        <label class="block font-medium text-gray-700 dark:text-gray-200">新代理地址</label>
+        <input v-model.trim="createDraft.proxyUrl" type="text" class="input font-mono text-xs" placeholder="socks5://user:pass@host:port 或 host:port:user:pass" />
+      </div>
+
+      <details v-if="createDraft.platform !== 'gemini'" class="rounded-lg border border-gray-200 dark:border-dark-600">
+        <summary class="cursor-pointer select-none px-3 py-2 font-medium text-gray-700 dark:text-gray-200">
+          高级运行配置（默认：{{ adminCreateSummary }}）
+        </summary>
+        <div class="grid grid-cols-1 gap-3 border-t border-gray-200 p-3 sm:grid-cols-2 dark:border-dark-600">
+          <div v-if="createDraft.runtimeType !== 'host'" class="space-y-1">
+            <label class="block text-gray-600 dark:text-gray-300">内存</label>
+            <select v-model="createDraft.memory" class="input text-xs">
+              <option v-for="m in (capabilities?.memory_options || ['512m', '1g', '2g', '3g', '4g'])" :key="m" :value="m">
+                {{ m.toUpperCase() }}
+              </option>
+            </select>
+          </div>
+          <div v-if="createDraft.runtimeType !== 'host'" class="space-y-1">
+            <label class="block text-gray-600 dark:text-gray-300">系统镜像</label>
+            <select v-model="createDraft.kernel" class="input text-xs">
+              <option v-for="img in (capabilities?.create_options?.os_images || DEFAULT_OS_IMAGES)" :key="img.id" :value="img.id">
+                {{ img.label }}
+              </option>
+            </select>
+          </div>
+          <div v-if="createDraft.runtimeType === 'kvm'" class="space-y-1">
+            <label class="block text-gray-600 dark:text-gray-300">vCPU (1–4)</label>
+            <input v-model.number="createDraft.vcpus" type="number" min="1" max="4" class="input text-xs" />
+          </div>
+          <div v-if="createDraft.runtimeType === 'kvm'" class="space-y-1">
+            <label class="block text-gray-600 dark:text-gray-300">磁盘 GB (1–20)</label>
+            <input v-model.number="createDraft.diskGb" type="number" min="1" max="20" class="input text-xs" />
+          </div>
+          <div v-if="createDraft.platform === 'anthropic'" class="space-y-1">
+            <label class="block text-gray-600 dark:text-gray-300">模拟设备环境</label>
+            <select v-model="createDraft.computerOs" class="input text-xs">
+              <option v-for="opt in (capabilities?.create_options?.computer_os_options || DEFAULT_COMPUTER_OS_OPTIONS)" :key="opt.id" :value="opt.id">
+                {{ opt.label }}
+              </option>
+            </select>
+          </div>
+          <div class="space-y-1">
+            <label class="block text-gray-600 dark:text-gray-300">区域偏好</label>
+            <select v-model="createDraft.region" class="input text-xs">
+              <option v-for="opt in (capabilities?.create_options?.region_options || DEFAULT_REGION_OPTIONS)" :key="opt.id" :value="opt.id">
+                {{ opt.label }}
+              </option>
+            </select>
+          </div>
+          <div class="space-y-1">
+            <label class="block text-gray-600 dark:text-gray-300">语言环境</label>
+            <select v-model="createDraft.locale" class="input text-xs">
+              <option v-for="opt in (capabilities?.create_options?.locale_options || DEFAULT_LOCALE_OPTIONS)" :key="opt.id" :value="opt.id">
+                {{ opt.label }}
+              </option>
+            </select>
+          </div>
+          <label class="flex items-center gap-2 sm:col-span-2">
+            <input v-model="createDraft.autoStart" type="checkbox" />
+            <span>创建后立即启动（空槽默认关闭以节省内存，用户点「立即上号」时会自动拉起）</span>
+          </label>
+        </div>
+      </details>
+
+      <p v-if="createError" role="alert" class="rounded-lg bg-red-50 px-3 py-2 text-red-700 dark:bg-red-900/20 dark:text-red-300">
+        {{ createError }}
+      </p>
+    </div>
+    <template #footer>
+      <div class="flex justify-end gap-2">
+        <button type="button" class="btn btn-secondary" :disabled="createSaving" @click="createModalOpen = false">取消</button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="createSaving || !canSubmitAdminCreate"
+          data-testid="admin-drawer-create-slot-submit"
+          @click="submitAdminCreateSlots"
+        >
+          {{ createSaving ? '创建中...' : `确认创建 ${createDraft.count} 个空槽` }}
+        </button>
+      </div>
+    </template>
+  </BaseDialog>
+
+  <!-- Sub-Modal: Claim Existing Unassigned Slot -->
+  <BaseDialog
+    :show="claimModalOpen"
+    :title="`划拨已有槽位 · ${teamName || `#${teamId}`}`"
+    width="normal"
+    :z-index="60"
+    @close="claimModalOpen = false"
+  >
+    <div class="space-y-3 text-xs">
+      <div v-if="claimLoading" class="py-8 text-center text-gray-400">正在加载无主槽位...</div>
+      <div v-else-if="unassignedSlots.length === 0" class="rounded-lg border border-dashed border-gray-300 p-6 text-center text-gray-400 dark:border-dark-600">
+        暂无可划拨的无主槽位。在宿主面板新建未绑定用户的槽位后，可在此一键划拨给该团队。
+      </div>
+      <div v-else class="divide-y divide-gray-100 rounded-lg border border-gray-200 dark:divide-dark-700 dark:border-dark-700">
+        <div
+          v-for="item in unassignedSlots"
+          :key="getSlotId(item)"
+          class="flex items-center justify-between gap-3 px-3 py-2.5"
+        >
+          <div class="min-w-0">
+            <p class="truncate font-mono font-medium text-gray-900 dark:text-white">{{ getSlotDisplayName(item) }}</p>
+            <p class="text-[11px] text-gray-500">
+              {{ formatPlatformDisplayName(normalizeSlotPlatform(item)) }} · {{ item.runtime_type || '默认' }} · {{ item.status || 'unknown' }}
+            </p>
+          </div>
+          <button
+            type="button"
+            class="btn btn-primary h-7 px-2.5 text-xs shrink-0"
+            :disabled="Boolean(claimingSlotId)"
+            @click="submitClaimSlot(getSlotId(item))"
+          >
+            {{ claimingSlotId === getSlotId(item) ? '划拨中...' : '划拨给此团队' }}
+          </button>
+        </div>
+      </div>
+    </div>
+    <template #footer>
+      <div class="flex justify-end">
+        <button type="button" class="btn btn-secondary" @click="claimModalOpen = false">关闭</button>
       </div>
     </template>
   </BaseDialog>
@@ -500,12 +785,28 @@ import TeamPoolSlotCard from '@/components/team/TeamPoolSlotCard.vue'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import type {
+  CreateTeamPoolSlotRequest,
+  TeamPoolCapabilities,
+  TeamPoolDataplane,
   TeamPoolDiagnoseResult,
   TeamPoolPlatformId,
   TeamPoolProxy,
+  TeamPoolRuntimeType,
   TeamPoolSlot,
   TeamPoolTestChatResult
 } from '@/api/teamPool'
+import {
+  DEFAULT_COMPUTER_OS_OPTIONS,
+  DEFAULT_LOCALE_OPTIONS,
+  DEFAULT_OS_IMAGES,
+  DEFAULT_REGION_OPTIONS,
+  formatAdvancedSummary,
+  formatClaudeSeatBadge,
+  formatGeminiSeatBadge,
+  formatRuntimeLabel,
+  isSlotPendingOnboarding,
+  resolveCreateFormDefaults
+} from '@/components/team/teamPoolOnboardingUtils'
 import {
   getProxyBoundSlotIds,
   getProxyPlatformUsage,
@@ -515,13 +816,16 @@ import {
   normalizeSlotPlatform
 } from '@/components/team/teamPoolProxyUtils'
 import {
-  adminBindTeamProxy,
+  adminClaimTeamPoolSlot,
+  adminCreateTeamPoolSlot,
   adminDeleteTeamProxy,
   adminDeleteTeamSlot,
   adminDiagnoseTeamSlot,
+  adminGetTeamPoolCapabilities,
   adminImportTeamProxies,
   adminListTeamProxies,
   adminListTeamSlots,
+  adminListUnassignedTeamPoolSlots,
   adminProbeTeamProxy,
   adminProbeTeamSlot,
   adminRecoverTeamSlot,
@@ -530,6 +834,7 @@ import {
   adminSetTeamSlotSchedulable,
   adminStartTeamSlot,
   adminStopTeamSlot,
+  adminSwitchTeamPoolSlotProxy,
   adminSwitchTeamSlotKernel,
   adminTestChatTeamSlot,
   adminUnbindTeamProxy,
@@ -563,6 +868,7 @@ const probingAll = ref(false)
 const loadError = ref('')
 const slots = ref<TeamPoolSlot[]>([])
 const proxies = ref<TeamPoolProxy[]>([])
+const capabilities = ref<TeamPoolCapabilities | null>(null)
 const platformFilter = ref<'all' | TeamPoolPlatformId>('all')
 
 const slotBusyMap = reactive<Record<string, Record<string, boolean>>>({})
@@ -581,15 +887,109 @@ const testChatLoading = ref(false)
 const testChatResult = ref<TeamPoolTestChatResult | null>(null)
 
 const rebindSlotTarget = ref<TeamPoolSlot | null>(null)
+const rebindMode = ref<'pool' | 'custom'>('pool')
 const selectedRebindProxyId = ref('')
+const rebindCustomProxyUrl = ref('')
 const rebindSaving = ref(false)
+
+const createModalOpen = ref(false)
+const createSaving = ref(false)
+const createError = ref('')
+const createDraft = reactive<{
+  platform: TeamPoolPlatformId
+  dataplane: TeamPoolDataplane
+  runtimeType: TeamPoolRuntimeType
+  count: number
+  namePrefix: string
+  proxyMode: 'public' | 'specific' | 'import'
+  proxyId: string
+  proxyUrl: string
+  memory: string
+  vcpus: number
+  diskGb: number
+  kernel: string
+  computerOs: string
+  region: string
+  locale: string
+  autoStart: boolean
+}>({
+  platform: 'anthropic',
+  dataplane: 'wrap',
+  runtimeType: 'kvm',
+  count: 1,
+  namePrefix: '',
+  proxyMode: 'public',
+  proxyId: '',
+  proxyUrl: '',
+  memory: '512m',
+  vcpus: 2,
+  diskGb: 1,
+  kernel: 'ubuntu-24.04',
+  computerOs: 'macos',
+  region: 'auto',
+  locale: 'en_US.UTF-8',
+  autoStart: false
+})
+
+const claimModalOpen = ref(false)
+const claimLoading = ref(false)
+const claimingSlotId = ref('')
+const unassignedSlots = ref<TeamPoolSlot[]>([])
 
 const deleteSlotTarget = ref<TeamPoolSlot | null>(null)
 
 const subModalOpen = computed(() =>
-  Boolean(diagnoseSlotTarget.value || rebindSlotTarget.value || deleteSlotTarget.value)
+  Boolean(
+    diagnoseSlotTarget.value ||
+      rebindSlotTarget.value ||
+      deleteSlotTarget.value ||
+      createModalOpen.value ||
+      claimModalOpen.value
+  )
 )
-const busyGlobal = computed(() => loading.value || probingAll.value || rebindSaving.value)
+const busyGlobal = computed(() => loading.value || probingAll.value || rebindSaving.value || createSaving.value)
+
+const claudeSeatInfo = computed(() => formatClaudeSeatBadge(capabilities.value?.crag ?? null))
+const adminGeminiReady = computed(() =>
+  Boolean(capabilities.value?.platforms?.some((p) => p.id === 'gemini' && p.ready))
+)
+const geminiSeatInfo = computed(() =>
+  formatGeminiSeatBadge(adminGeminiReady.value, capabilities.value?.gemini_crag ?? null)
+)
+
+const adminCreateRuntimeOptions = computed(() => {
+  const plat = capabilities.value?.platforms?.find((p) => p.id === createDraft.platform)
+  const list = plat?.runtimes?.length
+    ? plat.runtimes
+    : createDraft.platform === 'openai'
+      ? ['host', 'docker']
+      : ['docker', 'kvm']
+  return list.map((rt) => ({ value: rt as TeamPoolRuntimeType, label: formatRuntimeLabel(rt) }))
+})
+
+const adminCreateSummary = computed(() =>
+  formatAdvancedSummary({
+    platform: createDraft.platform,
+    dataplane: createDraft.dataplane,
+    runtimeType: createDraft.runtimeType,
+    memory: createDraft.memory,
+    vcpus: createDraft.vcpus,
+    diskGb: createDraft.diskGb,
+    kernel: createDraft.kernel,
+    computerOs: createDraft.computerOs,
+    region: createDraft.region,
+    locale: createDraft.locale,
+    autoStart: createDraft.autoStart
+  })
+)
+
+const canSubmitAdminCreate = computed(() => {
+  if (createDraft.platform === 'gemini' && !geminiSeatInfo.value.canAllocate) return false
+  if (createDraft.platform === 'anthropic' && createDraft.dataplane === 'crag' && !claudeSeatInfo.value.canAllocate) return false
+  if (createDraft.proxyMode === 'specific' && !createDraft.proxyId) return false
+  if (createDraft.proxyMode === 'import' && !createDraft.proxyUrl.trim()) return false
+  return true
+})
 
 function isSlotRunningAndSchedulable(slot: TeamPoolSlot): boolean {
   const s = String(slot.status || slot.state || slot.phase || '').toLowerCase()
@@ -641,8 +1041,10 @@ const filteredSlots = computed(() => {
   return slots.value.filter((s) => normalizeSlotPlatform(s) === platformFilter.value)
 })
 
-const healthySlots = computed(() => filteredSlots.value.filter(isSlotRunningAndSchedulable))
-const abnormalSlots = computed(() => filteredSlots.value.filter((s) => !isSlotRunningAndSchedulable(s)))
+const pendingSlots = computed(() => filteredSlots.value.filter(isSlotPendingOnboarding))
+const onboardedSlots = computed(() => filteredSlots.value.filter((s) => !isSlotPendingOnboarding(s)))
+const healthySlots = computed(() => onboardedSlots.value.filter(isSlotRunningAndSchedulable))
+const abnormalSlots = computed(() => onboardedSlots.value.filter((s) => !isSlotRunningAndSchedulable(s)))
 
 const onlineSlotsCount = computed(() =>
   slots.value.filter((s) => {
@@ -685,12 +1087,14 @@ async function loadAll() {
   loading.value = true
   loadError.value = ''
   try {
-    const [slotList, proxyList] = await Promise.all([
+    const [slotList, proxyList, capRes] = await Promise.all([
       adminListTeamSlots(props.teamId),
-      adminListTeamProxies(props.teamId)
+      adminListTeamProxies(props.teamId),
+      adminGetTeamPoolCapabilities(props.teamId).catch(() => null)
     ])
     slots.value = slotList
     proxies.value = proxyList
+    if (capRes) capabilities.value = capRes
   } catch (err: unknown) {
     loadError.value = sanitizeHealthText(
       extractApiErrorMessage(err, '加载团队专属号池数据失败，请确认号池服务可达')
@@ -753,7 +1157,9 @@ async function handleSlotAction(action: string, slot: TeamPoolSlot) {
 
   if (action === 'rebind') {
     rebindSlotTarget.value = slot
+    rebindMode.value = 'pool'
     selectedRebindProxyId.value = String(slot.proxy_id || '')
+    rebindCustomProxyUrl.value = ''
     return
   }
 
@@ -837,17 +1243,141 @@ async function runSlotTestChat(slot: TeamPoolSlot) {
   }
 }
 
+function onAdminCreatePlatformChange() {
+  const defs = resolveCreateFormDefaults(createDraft.platform, capabilities.value)
+  createDraft.runtimeType = defs.runtimeType
+  createDraft.memory = defs.memory
+  createDraft.vcpus = defs.vcpus
+  createDraft.diskGb = defs.diskGb
+  createDraft.kernel = defs.kernel
+  createDraft.computerOs = defs.computerOs
+  createDraft.region = defs.region
+  createDraft.locale = defs.locale
+  createDraft.autoStart = false
+  if (createDraft.platform !== 'anthropic') {
+    createDraft.dataplane = 'wrap'
+  }
+}
+
+function openCreateSlotModal() {
+  createError.value = ''
+  createDraft.platform = platformFilter.value === 'all' ? 'anthropic' : platformFilter.value
+  createDraft.count = 1
+  createDraft.namePrefix = ''
+  createDraft.proxyMode = 'public'
+  createDraft.proxyId = ''
+  createDraft.proxyUrl = ''
+  onAdminCreatePlatformChange()
+  createModalOpen.value = true
+}
+
+async function submitAdminCreateSlots() {
+  if (!props.teamId || createSaving.value || !canSubmitAdminCreate.value) return
+  const count = Math.max(1, Math.min(5, Math.round(Number(createDraft.count) || 1)))
+  createSaving.value = true
+  createError.value = ''
+  let okCount = 0
+  try {
+    for (let i = 1; i <= count; i++) {
+      const payload: CreateTeamPoolSlotRequest = {
+        platform: createDraft.platform,
+        proxy_mode: createDraft.proxyMode === 'import' ? 'import' : 'pool'
+      }
+      if (createDraft.namePrefix) {
+        payload.name = count > 1 ? `${createDraft.namePrefix}-${i}` : createDraft.namePrefix
+      }
+      if (createDraft.proxyMode === 'public') {
+        payload.prefer_public_proxy = true
+      } else if (createDraft.proxyMode === 'specific') {
+        payload.proxy_id = createDraft.proxyId
+      } else {
+        payload.proxy_url = createDraft.proxyUrl.trim()
+      }
+      if (createDraft.platform !== 'gemini') {
+        payload.runtime_type = createDraft.runtimeType
+        if (createDraft.runtimeType !== 'host') {
+          payload.memory = createDraft.memory
+          if (createDraft.kernel) payload.kernel = createDraft.kernel
+        }
+        if (createDraft.runtimeType === 'kvm') {
+          payload.vcpus = Math.max(1, Math.min(4, Math.round(Number(createDraft.vcpus) || 2)))
+          payload.disk_gb = Math.max(1, Math.min(20, Math.round(Number(createDraft.diskGb) || 1)))
+        }
+        if (createDraft.platform === 'anthropic') {
+          payload.dataplane = createDraft.dataplane
+          if (createDraft.computerOs) payload.computer_os = createDraft.computerOs
+        }
+        if (createDraft.region) payload.region = createDraft.region
+        if (createDraft.locale) payload.locale = createDraft.locale
+        payload.auto_start = createDraft.autoStart
+      }
+      await adminCreateTeamPoolSlot(props.teamId, payload)
+      okCount++
+    }
+    appStore.showSuccess(`已为该团队预建 ${okCount} 个空槽`)
+    createModalOpen.value = false
+    await loadAll()
+    emit('updated')
+  } catch (err: unknown) {
+    const msg = sanitizeHealthText(extractApiErrorMessage(err, '创建空槽失败'))
+    createError.value = okCount > 0 ? `已创建 ${okCount} 个，第 ${okCount + 1} 个失败：${msg}` : msg
+    if (okCount > 0) {
+      await loadAll()
+      emit('updated')
+    }
+  } finally {
+    createSaving.value = false
+  }
+}
+
+async function openClaimSlotModal() {
+  if (!props.teamId) return
+  claimModalOpen.value = true
+  claimLoading.value = true
+  unassignedSlots.value = []
+  try {
+    unassignedSlots.value = await adminListUnassignedTeamPoolSlots(props.teamId)
+  } catch (err: unknown) {
+    appStore.showError(sanitizeHealthText(extractApiErrorMessage(err, '加载无主槽位失败')))
+  } finally {
+    claimLoading.value = false
+  }
+}
+
+async function submitClaimSlot(vmId: string) {
+  if (!props.teamId || claimingSlotId.value) return
+  claimingSlotId.value = vmId
+  try {
+    await adminClaimTeamPoolSlot(props.teamId, vmId)
+    appStore.showSuccess('已划拨槽位至该团队')
+    unassignedSlots.value = unassignedSlots.value.filter((s) => getSlotId(s) !== vmId)
+    await loadAll()
+    emit('updated')
+  } catch (err: unknown) {
+    appStore.showError(sanitizeHealthText(extractApiErrorMessage(err, '划拨槽位失败')))
+  } finally {
+    claimingSlotId.value = ''
+  }
+}
+
 async function submitRebindProxy() {
-  if (!props.teamId || !rebindSlotTarget.value || !selectedRebindProxyId.value) return
+  if (!props.teamId || !rebindSlotTarget.value) return
+  if (rebindMode.value === 'custom' && !rebindCustomProxyUrl.value.trim()) return
   rebindSaving.value = true
   try {
-    await adminBindTeamProxy(props.teamId, selectedRebindProxyId.value, getSlotId(rebindSlotTarget.value))
-    appStore.showSuccess('已换绑代理')
+    await adminSwitchTeamPoolSlotProxy(
+      props.teamId,
+      getSlotId(rebindSlotTarget.value),
+      rebindMode.value === 'custom'
+        ? { mode: 'custom', proxy_url: rebindCustomProxyUrl.value.trim() }
+        : { mode: 'pool', proxy_id: selectedRebindProxyId.value || undefined }
+    )
+    appStore.showSuccess(rebindMode.value === 'custom' ? '已检测并切换至自定义代理' : '已切换代理')
     rebindSlotTarget.value = null
     await loadAll()
     emit('updated')
   } catch (err: unknown) {
-    appStore.showError(sanitizeHealthText(extractApiErrorMessage(err, '换绑代理失败')))
+    appStore.showError(sanitizeHealthText(extractApiErrorMessage(err, '切换代理失败')))
   } finally {
     rebindSaving.value = false
   }

@@ -6,6 +6,7 @@ import type {
   TeamPoolGeminiCragCapability,
   TeamPoolPlatformId,
   TeamPoolRuntimeType,
+  TeamPoolSlot,
 } from '@/api/teamPool'
 
 export interface SeatStatusInfo {
@@ -368,4 +369,38 @@ export function formatAdvancedSummary(input: CreateSummaryInput): string {
     parts.push('创建后暂不启动')
   }
   return parts.join(' · ')
+}
+
+const AUTHORIZED_STATUS_SET = new Set([
+  'authorized',
+  'authenticated',
+  'ready',
+  'active',
+  'ok',
+  'completed',
+  'bound',
+])
+
+const PENDING_AUTH_STATUS_SET = new Set([
+  '',
+  'unbound',
+  'unauthorized',
+  'unauthenticated',
+  'pending',
+  'none',
+  'init',
+  'authorizing',
+  'not_authorized',
+])
+
+export function isSlotPendingOnboarding(slot: TeamPoolSlot): boolean {
+  if (!slot) return false
+  const hasEmail = Boolean(String(slot.account_email || '').trim())
+  if (hasEmail) return false
+  const auth = String(slot.auth_status || '').trim().toLowerCase()
+  if (AUTHORIZED_STATUS_SET.has(auth)) return false
+  if (PENDING_AUTH_STATUS_SET.has(auth)) return true
+  const boot = String(slot.bootstrap_status || '').trim().toLowerCase()
+  if (boot === 'pending' || boot === 'unauthorized' || boot === 'unbound') return true
+  return false
 }

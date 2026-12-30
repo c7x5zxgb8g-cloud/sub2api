@@ -13,7 +13,7 @@
             </UBadge>
           </div>
           <p class="text-xs text-muted">
-            管理团队专属账号与独立代理，仅供本团队成员使用。
+            管理已分配给本团队的专属槽位：直接点击「立即上号」完成账号授权；默认使用系统代理池，如需自带代理可随时切换。
           </p>
         </div>
 
@@ -37,14 +37,6 @@
             label="刷新"
             data-testid="pool-refresh-btn"
             @click="refreshAll"
-          />
-          <UButton
-            color="primary"
-            size="sm"
-            icon="i-lucide-plus"
-            label="新增账号"
-            data-testid="pool-add-slot-btn"
-            @click="openCreateWizard"
           />
         </div>
       </div>
@@ -120,82 +112,44 @@
         description="系统正在为您初始化团队专属号池，请稍后刷新查看状态。"
       />
 
-      <div class="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:px-5">
+      <div class="grid grid-cols-3 gap-3 p-4 sm:px-5">
         <div class="rounded-xl border border-default bg-muted/30 px-3.5 py-3">
-          <p class="text-xs text-muted">在线账号</p>
+          <p class="text-xs text-muted">在线运行</p>
           <p class="mt-1 text-lg font-semibold tabular-nums text-highlighted" data-testid="pool-online-count">
             {{ onlineSlotsCount }}
           </p>
         </div>
+        <div class="rounded-xl border border-amber-200/80 bg-amber-50/40 px-3.5 py-3 dark:border-amber-800/50 dark:bg-amber-950/20">
+          <p class="text-xs text-amber-800 dark:text-amber-300">待上号空槽</p>
+          <p class="mt-1 text-lg font-semibold tabular-nums text-amber-900 dark:text-amber-200" data-testid="pool-pending-count">
+            {{ pendingAllSlotsCount }}
+          </p>
+        </div>
         <div class="rounded-xl border border-default bg-muted/30 px-3.5 py-3">
-          <p class="text-xs text-muted">账号总数</p>
+          <p class="text-xs text-muted">已分配总槽位</p>
           <p class="mt-1 text-lg font-semibold tabular-nums text-highlighted" data-testid="pool-total-count">
             {{ totalSlotsCount }}
           </p>
         </div>
-        <div class="rounded-xl border border-default bg-muted/30 px-3.5 py-3">
-          <p class="text-xs text-muted">可用代理</p>
-          <p class="mt-1 text-lg font-semibold tabular-nums text-highlighted" data-testid="pool-free-proxy-count">
-            {{ freeProxyCount }}
-          </p>
-        </div>
-        <div class="rounded-xl border border-default bg-muted/30 px-3.5 py-3">
-          <p class="text-xs text-muted">代理总数</p>
-          <p class="mt-1 text-lg font-semibold tabular-nums text-highlighted">
-            {{ totalProxyCount }}
-          </p>
-        </div>
       </div>
 
-      <!-- Platform Sub-pools Strip + Enhanced Seat Capacity -->
+      <!-- Platform Sub-pools Strip -->
       <div
-        v-if="pool?.pools?.length || capabilities"
-        class="flex flex-wrap items-center justify-between gap-2 border-t border-default bg-muted/20 px-4 py-2.5 sm:px-5"
+        v-if="pool?.pools?.length"
+        class="flex flex-wrap items-center gap-2 border-t border-default bg-muted/20 px-4 py-2.5 sm:px-5"
       >
-        <div v-if="pool?.pools?.length" class="flex flex-wrap items-center gap-2">
-          <div
-            v-for="sub in pool.pools"
-            :key="sub.platform"
-            class="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-default bg-white/70 px-2.5 py-1 text-xs dark:bg-dark-800/70"
-          >
-            <span class="font-medium text-highlighted">{{ platformShortLabel(sub.platform) }}</span>
-            <UBadge :color="poolStatusColor(sub.status)" variant="subtle" size="xs">
-              {{ poolStatusLabel(sub.status) }}
-            </UBadge>
-            <span class="tabular-nums text-muted">
-              {{ sub.online_slot_count ?? countSlotsByPlatform(sub.platform, true) }}/{{ sub.slot_count ?? countSlotsByPlatform(sub.platform, false) }} 在线
-            </span>
-          </div>
-        </div>
-
-        <div v-if="capabilities" class="flex flex-wrap items-center gap-2" data-testid="pool-seat-capacity-strip">
-          <div
-            class="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-default bg-white/70 px-2.5 py-1 text-xs dark:bg-dark-800/70"
-            :title="claudeSeatInfo.reason || claudeSeatInfo.detail || undefined"
-            data-testid="pool-seat-claude-crag"
-          >
-            <span class="font-medium text-highlighted">Claude 增强席位</span>
-            <UBadge :color="claudeSeatInfo.color" variant="subtle" size="xs">
-              {{ claudeSeatInfo.text }}
-            </UBadge>
-            <span v-if="claudeSeatInfo.detail" class="tabular-nums text-[11px] text-muted">
-              {{ claudeSeatInfo.detail }}
-            </span>
-          </div>
-          <div
-            v-if="showGeminiSeatChip"
-            class="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-default bg-white/70 px-2.5 py-1 text-xs dark:bg-dark-800/70"
-            :title="geminiSeatInfo.reason || geminiSeatInfo.detail || undefined"
-            data-testid="pool-seat-gemini-crag"
-          >
-            <span class="font-medium text-highlighted">Gemini 席位</span>
-            <UBadge :color="geminiSeatInfo.color" variant="subtle" size="xs">
-              {{ geminiSeatInfo.text }}
-            </UBadge>
-            <span v-if="geminiSeatInfo.detail" class="tabular-nums text-[11px] text-muted">
-              {{ geminiSeatInfo.detail }}
-            </span>
-          </div>
+        <div
+          v-for="sub in pool.pools"
+          :key="sub.platform"
+          class="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-default bg-white/70 px-2.5 py-1 text-xs dark:bg-dark-800/70"
+        >
+          <span class="font-medium text-highlighted">{{ platformShortLabel(sub.platform) }}</span>
+          <UBadge :color="poolStatusColor(sub.status)" variant="subtle" size="xs">
+            {{ poolStatusLabel(sub.status) }}
+          </UBadge>
+          <span class="tabular-nums text-muted">
+            {{ sub.online_slot_count ?? countSlotsByPlatform(sub.platform, true) }}/{{ sub.slot_count ?? countSlotsByPlatform(sub.platform, false) }} 在线
+          </span>
         </div>
       </div>
     </div>
@@ -252,14 +206,6 @@
           </div>
         </div>
 
-        <UButton
-          color="primary"
-          variant="outline"
-          size="sm"
-          icon="i-lucide-plus"
-          label="新增账号"
-          @click="openCreateWizard"
-        />
       </div>
 
       <UAlert
@@ -273,26 +219,82 @@
       />
 
       <div v-if="loading && !slots.length" class="p-8 text-center text-sm text-muted" role="status">
-        正在加载账号列表...
+        正在加载槽位列表...
       </div>
 
       <div v-else-if="!filteredSlots.length" class="p-6">
-        <EmptyState :title="platformFilter === 'all' ? '尚未添加专属账号' : `暂无 ${platformShortLabel(platformFilter)} 账号`">
+        <EmptyState :title="platformFilter === 'all' ? '暂未分配专属槽位' : `暂无 ${platformShortLabel(platformFilter)} 槽位`">
           <template #icon><UIcon name="i-lucide-layers" class="h-9 w-9" /></template>
-          <p class="mt-1 text-xs text-muted">先准备空闲代理，再点击“新增账号”完成添加与授权。</p>
-          <UButton
-            v-if="platformFilter !== 'gemini' || geminiCapability?.ready"
-            class="mt-3"
-            color="primary"
-            size="sm"
-            icon="i-lucide-plus"
-            label="新增账号"
-            @click="openCreateWizard"
-          />
+          <p class="mt-1 text-xs text-muted">请联系平台管理员为本团队开通并分配槽位，分配后即可在此一键上号。</p>
         </EmptyState>
       </div>
 
-      <div v-else class="space-y-4 p-4 sm:p-5">
+      <div v-else class="space-y-5 p-4 sm:p-5">
+        <!-- Group: Pending Onboarding Empty Slots -->
+        <div v-if="pendingSlots.length" data-testid="pool-pending-slots-section">
+          <div class="mb-3 flex items-center gap-2 text-xs font-semibold text-amber-800 dark:text-amber-300">
+            <span class="h-2 w-2 rounded-full bg-amber-500" />
+            <span>待上号槽位</span>
+            <span class="tabular-nums text-amber-700/80 dark:text-amber-400">{{ pendingSlots.length }}</span>
+          </div>
+
+          <div
+            class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+            data-testid="pool-slots-grid-pending"
+          >
+            <article
+              v-for="slot in pendingSlots"
+              :key="slotId(slot)"
+              class="flex flex-col justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/35 p-4 shadow-sm transition-shadow hover:shadow-md dark:border-amber-800/60 dark:bg-amber-950/20"
+              :data-testid="`pool-pending-slot-${slotId(slot)}`"
+            >
+              <div class="space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex min-w-0 items-center gap-1.5">
+                    <UBadge :color="platformBadgeColor(slotPlatform(slot))" variant="subtle" size="xs">
+                      {{ platformShortLabel(slotPlatform(slot)) }}
+                    </UBadge>
+                    <UBadge v-if="isSlotCrag(slot)" color="primary" variant="outline" size="xs">
+                      增强模式
+                    </UBadge>
+                  </div>
+                  <UBadge color="warning" variant="subtle" size="xs">待上号</UBadge>
+                </div>
+
+                <div>
+                  <p class="truncate font-mono text-sm font-semibold text-highlighted">
+                    {{ slotDisplayName(slot) }}
+                  </p>
+                  <p class="mt-1 truncate text-xs text-muted">
+                    代理：{{ slotProxyDisplayWithOrigin(slot) }}
+                  </p>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2 pt-1">
+                <UButton
+                  color="primary"
+                  size="xs"
+                  icon="i-lucide-key-round"
+                  :label="Boolean(slotBusyMap[slotId(slot)]?.onboard) ? '正在启动...' : '立即上号'"
+                  :loading="Boolean(slotBusyMap[slotId(slot)]?.onboard)"
+                  :data-testid="`pool-onboard-btn-${slotId(slot)}`"
+                  @click="openResumeWizard(slot)"
+                />
+                <UButton
+                  color="neutral"
+                  variant="outline"
+                  size="xs"
+                  icon="i-lucide-link-2"
+                  label="切换代理"
+                  :data-testid="`pool-switch-proxy-btn-${slotId(slot)}`"
+                  @click="openRebindProxyDialog(slot)"
+                />
+              </div>
+            </article>
+          </div>
+        </div>
+
         <!-- Group: Healthy / Normal -->
         <div v-if="normalSlots.length">
           <button
@@ -365,91 +367,34 @@
       </div>
     </div>
 
-    <!-- ==================== Proxy Pool Section ==================== -->
-    <div class="surface-card overflow-hidden" data-testid="pool-proxies-card">
-      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-default p-4 sm:px-5">
-        <div>
-          <h3 class="text-sm font-semibold text-highlighted">团队 SOCKS5 代理池</h3>
-          <p class="mt-0.5 text-xs text-muted">
-            导入的代理自动绑定归属本团队；每条代理支持按平台独立名额复用（如 Gemini 最多 1 个、Codex 最多 3 个、Claude 最多 3 个），可自由分配给不同平台账号。
-          </p>
+    <!-- ==================== My Custom Proxies (Collapsed) ==================== -->
+    <details
+      v-if="teamCustomProxies.length > 0"
+      class="surface-card overflow-hidden"
+      data-testid="pool-proxies-card"
+    >
+      <summary class="flex cursor-pointer select-none items-center justify-between gap-3 p-4 text-sm font-semibold text-highlighted hover:bg-muted/20 sm:px-5">
+        <div class="flex items-center gap-2">
+          <span>我导入的自定义代理</span>
+          <UBadge color="neutral" variant="subtle" size="xs">{{ teamCustomProxies.length }}</UBadge>
         </div>
-        <UButton
-          color="neutral"
-          variant="outline"
-          size="xs"
-          :icon="importFormOpen ? 'i-lucide-circle-slash' : 'i-lucide-plus'"
-          :label="importFormOpen ? '收起导入' : '批量导入代理'"
-          data-testid="pool-toggle-import-proxy-btn"
-          @click="importFormOpen = !importFormOpen"
-        />
-      </div>
+        <span class="text-xs font-normal text-muted">展开查看或清理未使用的自定义代理</span>
+      </summary>
 
-      <form
-        v-if="importFormOpen"
-        class="space-y-3 border-b border-default bg-muted/25 p-4 sm:px-5"
-        @submit.prevent="handleImportProxies"
-      >
-        <UFormField
-          label="SOCKS5 代理列表（每行一条）"
-          hint="支持格式：socks5://user:pass@host:port 或 socks5://host:port"
-          required
-        >
-          <UTextarea
-            v-model="proxyImportText"
-            :rows="4"
-            placeholder="socks5://user:pass@1.2.3.4:1080&#10;socks5://user:pass@5.6.7.8:1080"
-            class="font-mono text-xs"
-            data-testid="pool-proxy-import-textarea"
-          />
-        </UFormField>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs text-muted">当前待导入：{{ parsedImportProxies.length }} 条</span>
-          <div class="flex items-center gap-2">
-            <UButton color="neutral" variant="ghost" size="xs" label="清空" @click="proxyImportText = ''" />
-            <UButton
-              type="submit"
-              color="primary"
-              size="xs"
-              icon="i-lucide-arrow-down-to-line"
-              label="确认导入"
-              :loading="importingProxies"
-              :disabled="parsedImportProxies.length === 0"
-              data-testid="pool-proxy-import-submit"
-            />
-          </div>
-        </div>
-      </form>
-
-      <div v-if="!proxies.length" class="p-6 text-center text-xs text-muted">
-        暂无团队代理。点击右上角“批量导入代理”添加 SOCKS5 代理，或在新增账号时直接导入单条代理。
-      </div>
-
-      <div v-else class="overflow-x-auto">
+      <div class="overflow-x-auto border-t border-default">
         <table class="min-w-full divide-y divide-gray-100 text-left text-xs dark:divide-dark-700">
           <thead class="bg-muted/30 text-muted">
             <tr>
-              <th class="px-4 py-2.5 font-medium sm:px-5">代理 ID / 节点</th>
+              <th class="px-4 py-2.5 font-medium sm:px-5">代理节点</th>
               <th class="px-4 py-2.5 font-medium">出口 IP / 状态</th>
-              <th class="px-4 py-2.5 font-medium">平台名额与绑定</th>
+              <th class="px-4 py-2.5 font-medium">已绑槽位</th>
               <th class="px-4 py-2.5 text-right font-medium sm:px-5">操作</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
-            <tr v-for="proxy in proxies" :key="proxy.id" :data-testid="`pool-proxy-row-${proxy.id}`">
-              <td class="px-4 py-3 sm:px-5">
-                <div class="flex flex-col gap-0.5">
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    <span class="font-mono text-highlighted">{{ maskProxyUrl(proxy) }}</span>
-                    <UBadge :color="proxy.is_public ? 'neutral' : 'success'" variant="subtle" size="xs">
-                      {{ proxy.is_public ? '公共共享' : '团队专属' }}
-                    </UBadge>
-                  </div>
-                  <span class="text-[11px] text-muted">
-                    ID: {{ proxy.id }}
-                    <template v-if="proxy.label || proxy.name"> · {{ proxy.label || proxy.name }}</template>
-                  </span>
-                </div>
+            <tr v-for="proxy in teamCustomProxies" :key="proxy.id" :data-testid="`pool-proxy-row-${proxy.id}`">
+              <td class="px-4 py-3 font-mono text-highlighted sm:px-5">
+                {{ maskProxyUrl(proxy) }}
               </td>
               <td class="px-4 py-3">
                 <div class="flex flex-wrap items-center gap-1.5">
@@ -461,46 +406,16 @@
                 </div>
               </td>
               <td class="px-4 py-3">
-                <div class="flex flex-col gap-1.5">
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    <UBadge
-                      :color="proxyUsageColor(proxy, 'anthropic')"
-                      variant="subtle"
-                      size="xs"
-                    >
-                      Claude {{ proxyUsageText(proxy, 'anthropic') }}
-                    </UBadge>
-                    <UBadge
-                      :color="proxyUsageColor(proxy, 'openai')"
-                      variant="subtle"
-                      size="xs"
-                    >
-                      Codex {{ proxyUsageText(proxy, 'openai') }}
-                    </UBadge>
-                    <UBadge
-                      :color="proxyUsageColor(proxy, 'gemini')"
-                      variant="subtle"
-                      size="xs"
-                    >
-                      Gemini {{ proxyUsageText(proxy, 'gemini') }}
-                    </UBadge>
-                  </div>
-                  <div v-if="proxyBoundEntries(proxy).length" class="flex flex-wrap items-center gap-1">
-                    <span
-                      v-for="entry in proxyBoundEntries(proxy)"
-                      :key="entry.id"
-                      class="inline-flex items-center gap-1 rounded bg-muted/50 px-1.5 py-0.5 text-[11px] text-default"
-                    >
-                      <span class="font-medium">{{ platformShortLabel(entry.platform) }}:</span>
-                      <span class="font-mono">{{ entry.name }}</span>
-                    </span>
-                  </div>
-                  <p
-                    v-if="proxy.is_public && proxyTotalBoundCount(proxy) > proxyBoundEntries(proxy).length"
-                    class="text-[11px] text-muted"
+                <span v-if="proxyBoundEntries(proxy).length === 0" class="text-muted">未使用</span>
+                <div v-else class="flex flex-wrap items-center gap-1">
+                  <span
+                    v-for="entry in proxyBoundEntries(proxy)"
+                    :key="entry.id"
+                    class="inline-flex items-center gap-1 rounded bg-muted/50 px-1.5 py-0.5 text-[11px] text-default"
                   >
-                    含其他团队/平台已占名额
-                  </p>
+                    <span class="font-medium">{{ platformShortLabel(entry.platform) }}:</span>
+                    <span class="font-mono">{{ entry.name }}</span>
+                  </span>
                 </div>
               </td>
               <td class="px-4 py-3 text-right sm:px-5">
@@ -515,34 +430,8 @@
                     :data-testid="`pool-proxy-probe-${proxy.id}`"
                     @click="handleProbeProxy(proxy)"
                   />
-                  <template v-if="proxyUnbindableEntries(proxy).length === 1">
-                    <UButton
-                      color="warning"
-                      variant="ghost"
-                      size="xs"
-                      icon="i-lucide-circle-slash"
-                      label="解绑"
-                      :loading="unbindingProxyId === proxy.id"
-                      :data-testid="`pool-proxy-unbind-${proxy.id}`"
-                      @click="handleUnbindProxyRow(proxy, proxyUnbindableEntries(proxy)[0].id)"
-                    />
-                  </template>
-                  <template v-else-if="proxyUnbindableEntries(proxy).length > 1">
-                    <UButton
-                      v-for="entry in proxyUnbindableEntries(proxy)"
-                      :key="entry.id"
-                      color="warning"
-                      variant="ghost"
-                      size="xs"
-                      icon="i-lucide-circle-slash"
-                      :label="`解绑 ${entry.name}`"
-                      :loading="unbindingProxyId === `${proxy.id}:${entry.id}`"
-                      :data-testid="`pool-proxy-unbind-${proxy.id}-${entry.id}`"
-                      @click="handleUnbindProxyRow(proxy, entry.id)"
-                    />
-                  </template>
                   <UButton
-                    v-if="!proxy.is_public && proxyTotalBoundCount(proxy) === 0"
+                    v-if="proxyTotalBoundCount(proxy) === 0"
                     color="error"
                     variant="ghost"
                     size="xs"
@@ -557,7 +446,7 @@
           </tbody>
         </table>
       </div>
-    </div>
+    </details>
     </template>
 
     <!-- ==================== Add / Onboard Account Wizard ==================== -->
@@ -571,10 +460,10 @@
       @close="closeWizard"
     >
       <div class="space-y-5">
-        <!-- Stepper -->
-        <ol class="grid grid-cols-3 gap-2">
+        <!-- Stepper (2-step: Onboard -> Initialize) -->
+        <ol class="grid grid-cols-2 gap-2">
           <li
-            v-for="step in wizardSteps"
+            v-for="step in onboardSteps"
             :key="step.index"
             class="flex items-center gap-2 rounded-xl border px-3 py-2 text-xs transition-colors"
             :class="wizardStep === step.index
@@ -591,7 +480,7 @@
                   ? 'bg-emerald-600 text-white'
                   : 'bg-elevated text-muted'"
             >
-              {{ step.index }}
+              {{ step.display }}
             </span>
             <span class="truncate font-medium">{{ step.label }}</span>
           </li>
@@ -937,7 +826,18 @@
                   增强模式
                 </UBadge>
               </div>
-              <p class="mt-0.5 text-xs text-muted">代理：{{ slotProxyLabel(activeSlot) }}</p>
+              <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+                <span>代理：{{ slotProxyDisplayWithOrigin(activeSlot) }}</span>
+                <UButton
+                  color="neutral"
+                  variant="outline"
+                  size="xs"
+                  icon="i-lucide-link-2"
+                  label="切换代理"
+                  data-testid="wizard-inline-switch-proxy-btn"
+                  @click="openRebindProxyDialog(activeSlot)"
+                />
+              </div>
             </div>
             <div v-if="activeSlotDesktopSupported" class="flex items-center gap-3">
               <USwitch
@@ -1628,11 +1528,11 @@
       </template>
     </BaseDialog>
 
-    <!-- ==================== Rebind / Unbind Proxy Dialog ==================== -->
+    <!-- ==================== Switch Proxy Dialog (Pool / Custom) ==================== -->
     <BaseDialog
       content-class="team-dialog"
       :show="Boolean(rebindProxyTarget)"
-      :title="rebindProxyTarget ? `换绑 / 解绑代理 · ${slotDisplayName(rebindProxyTarget)}` : '换绑 / 解绑代理'"
+      :title="rebindProxyTarget ? `切换出口代理 · ${slotDisplayName(rebindProxyTarget)}` : '切换出口代理'"
       width="normal"
       @close="closeRebindProxyDialog"
     >
@@ -1640,22 +1540,72 @@
         <div class="rounded-xl border border-default bg-muted/20 p-3 text-xs">
           <p class="text-muted">当前绑定代理</p>
           <p class="mt-1 font-mono font-medium text-highlighted">
-            {{ slotProxyLabel(rebindProxyTarget) }}
-          </p>
-          <p v-if="rebindProxyTarget.exit_ip" class="mt-0.5 font-mono text-[11px] text-muted">
-            当前出口 IP：{{ rebindProxyTarget.exit_ip }}
+            {{ slotProxyDisplayWithOrigin(rebindProxyTarget) }}
           </p>
         </div>
 
-        <UFormField label="选择可用 SOCKS5 代理进行换绑（按当前账号平台名额过滤）">
-          <Select
-            v-model="rebindProxyId"
-            :options="rebindProxyOptions"
-            searchable
-            placeholder="请选择一条有余量的代理"
-            empty-text="暂无可用代理，可先在代理池批量导入"
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            class="rounded-xl border p-3 text-left text-xs transition-colors"
+            :class="proxySwitchMode === 'pool'
+              ? 'border-primary-500 bg-primary-50/60 text-highlighted dark:bg-primary-900/25'
+              : 'border-default bg-transparent text-muted hover:bg-muted/40'"
+            data-testid="switch-proxy-mode-pool"
+            @click="proxySwitchMode = 'pool'; rebindProxyError = ''"
+          >
+            <p class="font-semibold text-highlighted">默认代理池</p>
+            <p class="mt-1 leading-5 text-muted">使用系统维护的出口代理</p>
+          </button>
+          <button
+            type="button"
+            class="rounded-xl border p-3 text-left text-xs transition-colors"
+            :class="proxySwitchMode === 'custom'
+              ? 'border-primary-500 bg-primary-50/60 text-highlighted dark:bg-primary-900/25'
+              : 'border-default bg-transparent text-muted hover:bg-muted/40'"
+            data-testid="switch-proxy-mode-custom"
+            @click="proxySwitchMode = 'custom'; rebindProxyError = ''"
+          >
+            <p class="font-semibold text-highlighted">我的自定义代理</p>
+            <p class="mt-1 leading-5 text-muted">填入该账号专属的代理地址</p>
+          </button>
+        </div>
+
+        <template v-if="proxySwitchMode === 'pool'">
+          <UAlert
+            color="info"
+            variant="subtle"
+            icon="i-lucide-shield"
+            description="点击确认后，系统将自动挑选默认代理池中当前平台负载最低且可用的代理；也可在下方手动指定。"
           />
-        </UFormField>
+          <UFormField label="指定代理（可选，留空自动分配）">
+            <Select
+              v-model="rebindProxyId"
+              :options="rebindProxyOptions"
+              searchable
+              placeholder="留空自动使用默认代理池"
+              empty-text="暂无其他可选代理"
+            />
+          </UFormField>
+        </template>
+
+        <template v-else>
+          <UFormField
+            label="自定义代理地址"
+            hint="支持 socks5://user:pass@host:port、http://user:pass@host:port 或 host:port:user:pass"
+            required
+          >
+            <UInput
+              v-model.trim="customProxyUrl"
+              placeholder="socks5://user:pass@1.2.3.4:1080 或 1.2.3.4:1080:user:pass"
+              class="font-mono text-xs"
+              data-testid="switch-proxy-custom-input"
+            />
+          </UFormField>
+          <p class="text-[11px] text-muted">
+            切换前会自动进行连通性测试；若检测失败，原有代理保持不变。
+          </p>
+        </template>
 
         <UAlert
           v-if="rebindProxyError"
@@ -1667,30 +1617,18 @@
       </div>
 
       <template #footer>
-        <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center justify-end gap-2 w-full">
+          <UButton color="neutral" variant="outline" size="sm" label="取消" @click="closeRebindProxyDialog" />
           <UButton
-            v-if="rebindProxyTarget && slotBoundProxyId(rebindProxyTarget)"
-            color="warning"
-            variant="outline"
+            color="primary"
             size="sm"
-            icon="i-lucide-circle-slash"
-            label="解除当前代理"
+            icon="i-lucide-check"
+            :label="proxySwitchMode === 'custom' ? '检测并切换' : '切换至默认代理池'"
             :loading="rebindingProxy"
-            @click="handleUnbindSlotProxy"
+            :disabled="proxySwitchMode === 'custom' && !customProxyUrl.trim()"
+            data-testid="pool-rebind-proxy-confirm"
+            @click="handleConfirmRebindProxy"
           />
-          <div class="ml-auto flex items-center gap-2">
-            <UButton color="neutral" variant="outline" size="sm" label="取消" @click="closeRebindProxyDialog" />
-            <UButton
-              color="primary"
-              size="sm"
-              icon="i-lucide-check"
-              label="确认换绑"
-              :loading="rebindingProxy"
-              :disabled="!rebindProxyId"
-              data-testid="pool-rebind-proxy-confirm"
-              @click="handleConfirmRebindProxy"
-            />
-          </div>
         </div>
       </template>
     </BaseDialog>
@@ -1747,9 +1685,7 @@ import TeamPoolSlotCard from './TeamPoolSlotCard.vue'
 import {
   formatProxyCapacityOptionLabel,
   getProxyBoundSlotIds,
-  getProxyPlatformUsage,
   getProxyTotalBound,
-  hasAnyProxyCapacity,
   hasProxyCapacityForPlatform,
   sortProxiesForPlatform,
   type ProxyBoundSlotEntry,
@@ -1764,6 +1700,7 @@ import {
   formatGeminiSeatBadge,
   formatRuntimeDescription,
   formatRuntimeLabel,
+  isSlotPendingOnboarding,
   resolveCreateFormDefaults,
 } from './teamPoolOnboardingUtils'
 import { useAppStore } from '@/stores/app'
@@ -1829,10 +1766,6 @@ const geminiCap = computed(() => capabilities.value?.gemini_crag ?? null)
 
 const geminiSeatInfo = computed(() =>
   formatGeminiSeatBadge(Boolean(geminiCapability.value?.ready), geminiCap.value),
-)
-
-const showGeminiSeatChip = computed(() =>
-  Boolean(geminiCapability.value?.ready || geminiCap.value?.configured),
 )
 
 const cragCanAllocate = computed(() => claudeSeatInfo.value.canAllocate)
@@ -1951,8 +1884,23 @@ function isSlotHealthyForGroup(slot: TeamPoolSlot): boolean {
   return isSlotRunning(slot) && slot.schedulable !== false && !slot.circuit_open
 }
 
-const normalSlots = computed(() => filteredSlots.value.filter(isSlotHealthyForGroup))
-const unavailableSlots = computed(() => filteredSlots.value.filter((s) => !isSlotHealthyForGroup(s)))
+const pendingSlots = computed(() => filteredSlots.value.filter(isSlotPendingOnboarding))
+const onboardedFilteredSlots = computed(() => filteredSlots.value.filter((s) => !isSlotPendingOnboarding(s)))
+const normalSlots = computed(() => onboardedFilteredSlots.value.filter(isSlotHealthyForGroup))
+const unavailableSlots = computed(() => onboardedFilteredSlots.value.filter((s) => !isSlotHealthyForGroup(s)))
+const pendingAllSlotsCount = computed(() => slots.value.filter(isSlotPendingOnboarding).length)
+const teamCustomProxies = computed(() => proxies.value.filter((p) => !p.is_public))
+
+function slotProxyDisplayWithOrigin(slot: TeamPoolSlot): string {
+  const pid = slot.proxy_id ? String(slot.proxy_id) : ''
+  const found = pid ? proxies.value.find((p) => p.id === pid) : undefined
+  if (!found && !slot.proxy_label && !slot.proxy_url && !slot.exit_ip) {
+    return '未绑定'
+  }
+  const origin = found ? (found.is_public ? '默认代理池' : '自定义代理') : '当前代理'
+  const addr = slot.exit_ip || (found ? maskProxyUrl(found) : slotProxyLabel(slot))
+  return `${origin} · ${addr}`
+}
 
 function handleSlotCardAction(
   action:
@@ -2022,47 +1970,13 @@ const totalSlotsCount = computed(() => {
   return typeof pool.value?.total_slots === 'number' ? pool.value.total_slots : 0
 })
 
-const freeProxyCount = computed(() => {
-  if (proxies.value.length > 0) return freeProxies.value.length
-  if (typeof pool.value?.free_proxy_count === 'number') return pool.value.free_proxy_count
-  return typeof pool.value?.free_proxies === 'number' ? pool.value.free_proxies : 0
-})
-
-const totalProxyCount = computed(() => {
-  if (proxies.value.length > 0) return proxies.value.length
-  if (typeof pool.value?.proxy_count === 'number') return pool.value.proxy_count
-  return typeof pool.value?.total_proxies === 'number' ? pool.value.total_proxies : 0
-})
-
-function proxyBoundVmId(proxy: TeamPoolProxy): string {
-  return String(proxy.bound_vm_id || proxy.vm_id || '').trim()
-}
-
 function proxyBoundEntries(proxy: TeamPoolProxy): ProxyBoundSlotEntry[] {
   return getProxyBoundSlotIds(proxy, slots.value)
-}
-
-function proxyUnbindableEntries(proxy: TeamPoolProxy): ProxyBoundSlotEntry[] {
-  return proxyBoundEntries(proxy).filter((e) => e.canUnbind)
 }
 
 function proxyTotalBoundCount(proxy: TeamPoolProxy): number {
   return getProxyTotalBound(proxy, slots.value)
 }
-
-function proxyUsageText(proxy: TeamPoolProxy, platform: TeamPoolPlatformId): string {
-  const usage = getProxyPlatformUsage(proxy, platform, slots.value)
-  return `${usage.used}/${usage.limit}`
-}
-
-function proxyUsageColor(proxy: TeamPoolProxy, platform: TeamPoolPlatformId): string {
-  const usage = getProxyPlatformUsage(proxy, platform, slots.value)
-  if (usage.full) return 'warning'
-  if (usage.used > 0) return 'info'
-  return 'success'
-}
-
-const freeProxies = computed(() => proxies.value.filter((p) => hasAnyProxyCapacity(p, slots.value)))
 
 const availableCreateProxies = computed(() => {
   const eligible = proxies.value.filter((p) =>
@@ -2260,42 +2174,9 @@ async function refreshSlotAndPool(vmId: string): Promise<void> {
 }
 
 // ==================== Proxy Pool Actions ====================
-const importFormOpen = ref(false)
-const proxyImportText = ref('')
-const importingProxies = ref(false)
 const confirmDeleteProxyTarget = ref<TeamPoolProxy | null>(null)
 const deletingProxyId = ref('')
 const probingProxyId = ref('')
-const unbindingProxyId = ref('')
-
-const parsedImportProxies = computed(() =>
-  proxyImportText.value
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith('#')),
-)
-
-async function handleImportProxies(): Promise<void> {
-  if (importingProxies.value || parsedImportProxies.value.length === 0) return
-  importingProxies.value = true
-  try {
-    const res = await teamPoolAPI.importProxies(props.teamId, parsedImportProxies.value)
-    const importedCount = res?.imported ?? res?.items?.length ?? res?.proxies?.length ?? parsedImportProxies.value.length
-    const failedCount = res?.failed ?? res?.errors?.length ?? 0
-    if (failedCount > 0) {
-      appStore.showWarning(`已导入 ${importedCount} 条代理，${failedCount} 条失败`)
-    } else {
-      appStore.showSuccess(`已导入 ${importedCount} 条 SOCKS5 代理`)
-    }
-    proxyImportText.value = ''
-    importFormOpen.value = false
-    await refreshAll()
-  } catch (err) {
-    appStore.showError(extractTeamErrorMessage(err, '批量导入代理失败'))
-  } finally {
-    importingProxies.value = false
-  }
-}
 
 async function handleConfirmDeleteProxy(): Promise<void> {
   const target = confirmDeleteProxyTarget.value
@@ -2333,22 +2214,6 @@ async function handleProbeProxy(proxy: TeamPoolProxy): Promise<void> {
     appStore.showError(extractTeamErrorMessage(err, '代理探测失败'))
   } finally {
     probingProxyId.value = ''
-  }
-}
-
-async function handleUnbindProxyRow(proxy: TeamPoolProxy, explicitVmId?: string): Promise<void> {
-  const vmId = String(explicitVmId || proxyBoundVmId(proxy)).trim()
-  if (!vmId || unbindingProxyId.value) return
-  const busyKey = proxyUnbindableEntries(proxy).length > 1 ? `${proxy.id}:${vmId}` : proxy.id
-  unbindingProxyId.value = busyKey
-  try {
-    await teamPoolAPI.unbindProxy(props.teamId, proxy.id, vmId)
-    appStore.showSuccess(`已解除代理 ${maskProxyUrl(proxy)} 与 ${vmId} 的绑定`)
-    await refreshAll()
-  } catch (err) {
-    appStore.showError(extractTeamErrorMessage(err, '解绑代理失败'))
-  } finally {
-    unbindingProxyId.value = ''
   }
 }
 
@@ -2501,29 +2366,26 @@ async function handleRunTestChat(): Promise<void> {
   }
 }
 
-// ==================== Rebind / Unbind Proxy Dialog ====================
+// ==================== Switch Proxy Dialog (Pool / Custom) ====================
 const rebindProxyTarget = ref<TeamPoolSlot | null>(null)
+const proxySwitchMode = ref<'pool' | 'custom'>('custom')
 const rebindProxyId = ref<string | null>(null)
+const customProxyUrl = ref('')
 const rebindingProxy = ref(false)
 const rebindProxyError = ref('')
 
 function slotBoundProxyId(slot: TeamPoolSlot): string {
   if (slot.proxy_id) return String(slot.proxy_id)
   const vmId = slotId(slot)
-  const found = proxies.value.find((p) => proxyBoundVmId(p) === vmId)
+  const found = proxies.value.find((p) => String(p.bound_vm_id || p.vm_id || '').trim() === vmId)
   return found?.id || ''
 }
 
 function openRebindProxyDialog(slot: TeamPoolSlot): void {
   rebindProxyTarget.value = slot
-  const plat = slotPlatform(slot)
-  const currentId = slotBoundProxyId(slot)
-  const candidates = sortProxiesForPlatform(
-    proxies.value.filter((p) => p.id !== currentId && hasProxyCapacityForPlatform(p, plat, slots.value)),
-    plat,
-    slots.value,
-  )
-  rebindProxyId.value = candidates[0]?.id ?? null
+  proxySwitchMode.value = 'custom'
+  customProxyUrl.value = ''
+  rebindProxyId.value = null
   rebindProxyError.value = ''
 }
 
@@ -2535,41 +2397,39 @@ function closeRebindProxyDialog(): void {
 
 async function handleConfirmRebindProxy(): Promise<void> {
   const target = rebindProxyTarget.value
-  const newProxyId = rebindProxyId.value
-  if (!target || !newProxyId || rebindingProxy.value) return
+  if (!target || rebindingProxy.value) return
+  if (proxySwitchMode.value === 'custom' && !customProxyUrl.value.trim()) {
+    rebindProxyError.value = '请输入自定义代理地址'
+    return
+  }
   rebindingProxy.value = true
   rebindProxyError.value = ''
   const vmId = slotId(target)
-  const currentProxyId = slotBoundProxyId(target)
   try {
-    if (currentProxyId && currentProxyId !== newProxyId) {
-      await teamPoolAPI.unbindProxy(props.teamId, currentProxyId, vmId)
+    const res = await teamPoolAPI.switchSlotProxy(
+      props.teamId,
+      vmId,
+      proxySwitchMode.value === 'custom'
+        ? { mode: 'custom', proxy_url: customProxyUrl.value.trim() }
+        : { mode: 'pool', proxy_id: rebindProxyId.value || undefined },
+    )
+    if (res?.slot) {
+      const idx = slots.value.findIndex((s) => slotId(s) === vmId)
+      if (idx >= 0) slots.value[idx] = res.slot
+      if (activeSlot.value && slotId(activeSlot.value) === vmId) {
+        activeSlot.value = res.slot
+      }
     }
-    await teamPoolAPI.bindProxy(props.teamId, newProxyId, vmId)
-    appStore.showSuccess(`已为 ${slotDisplayName(target)} 换绑代理`)
+    appStore.showSuccess(
+      proxySwitchMode.value === 'custom'
+        ? `已为 ${slotDisplayName(target)} 检测并切换至自定义代理`
+        : `已将 ${slotDisplayName(target)} 切换至默认代理池`,
+    )
     rebindProxyTarget.value = null
+    customProxyUrl.value = ''
     await refreshAll()
   } catch (err) {
-    rebindProxyError.value = extractTeamErrorMessage(err, '换绑代理失败')
-  } finally {
-    rebindingProxy.value = false
-  }
-}
-
-async function handleUnbindSlotProxy(): Promise<void> {
-  const target = rebindProxyTarget.value
-  if (!target || rebindingProxy.value) return
-  const currentProxyId = slotBoundProxyId(target)
-  if (!currentProxyId) return
-  rebindingProxy.value = true
-  rebindProxyError.value = ''
-  try {
-    await teamPoolAPI.unbindProxy(props.teamId, currentProxyId, slotId(target))
-    appStore.showSuccess(`已解除 ${slotDisplayName(target)} 的代理绑定`)
-    rebindProxyTarget.value = null
-    await refreshAll()
-  } catch (err) {
-    rebindProxyError.value = extractTeamErrorMessage(err, '解绑代理失败')
+    rebindProxyError.value = extractTeamErrorMessage(err, '切换代理失败')
   } finally {
     rebindingProxy.value = false
   }
@@ -2780,10 +2640,9 @@ const activeSlotDesktopSupported = computed(() =>
   activeSlot.value ? activeSlot.value.desktop_supported !== false : true,
 )
 
-const wizardSteps = [
-  { index: 1 as const, label: '配置与代理' },
-  { index: 2 as const, label: '原生授权上号' },
-  { index: 3 as const, label: '上线初始化' },
+const onboardSteps = [
+  { index: 2 as const, display: 1, label: '授权上号' },
+  { index: 3 as const, display: 2, label: '上线初始化' },
 ]
 
 const wizardTitle = computed(() => {
@@ -3037,32 +2896,25 @@ function resetWizardTransientState(): void {
   desktopState.novnc_url = null
 }
 
-function openCreateWizard(): void {
-  stopBootstrapPolling()
-  disconnectDesktopWs()
-  disconnectShellWs()
-  resetWizardTransientState()
-  activeSlot.value = null
-  wizardStep.value = 1
-  const defaultPlat: TeamPoolPlatformId =
-    platformFilter.value === 'openai' && platformChoices.value.some((p) => p.id === 'openai' && p.ready)
-      ? 'openai'
-      : platformFilter.value === 'gemini' && platformChoices.value.some((p) => p.id === 'gemini' && p.ready)
-        ? 'gemini'
-        : 'anthropic'
-  createForm.platform = defaultPlat
-  createForm.dataplane = 'wrap'
-  createForm.credential = ''
-  advancedOptionsOpen.value = false
-  applyPlatformDefaults(defaultPlat)
-  createForm.name = ''
-  createForm.mode = availableCreateProxies.value.length > 0 ? 'auto' : 'import'
-  createForm.proxyId = availableCreateProxies.value[0]?.id ?? null
-  createForm.proxyUrl = ''
-  wizardOpen.value = true
-}
-
 async function openResumeWizard(slot: TeamPoolSlot): Promise<void> {
+  const vmId = slotId(slot)
+  // Auto-wake idle pre-provisioned Claude/Codex empty slots before onboarding.
+  if (slotPlatform(slot) !== 'gemini' && !isSlotRunning(slot) && vmId) {
+    setSlotBusy(vmId, 'onboard', true)
+    try {
+      await teamPoolAPI.startSlot(props.teamId, vmId)
+      const fresh = await teamPoolAPI.getSlot(props.teamId, vmId).catch(() => null)
+      if (fresh) {
+        slot = fresh
+        const idx = slots.value.findIndex((s) => slotId(s) === vmId)
+        if (idx >= 0) slots.value[idx] = fresh
+      }
+    } catch (err) {
+      appStore.showWarning(extractTeamErrorMessage(err, '自动启动槽位失败，仍可尝试授权或稍后重试'))
+    } finally {
+      setSlotBusy(vmId, 'onboard', false)
+    }
+  }
   stopBootstrapPolling()
   disconnectDesktopWs()
   disconnectShellWs()

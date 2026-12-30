@@ -308,7 +308,7 @@
               @click="trigger('rebind')"
             >
               <UIcon name="i-lucide-link-2" class="h-3.5 w-3.5 text-gray-400" />
-              <span>换绑代理</span>
+              <span>切换代理</span>
             </button>
             <button
               v-if="showKernelSwitch"
@@ -340,7 +340,7 @@
               @click="trigger('resume')"
             >
               <UIcon name="i-lucide-key-round" class="h-3.5 w-3.5 text-gray-400" />
-              <span>继续上号</span>
+              <span>重新上号 / 换号</span>
             </button>
             <button
               type="button"

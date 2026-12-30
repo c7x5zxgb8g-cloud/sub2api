@@ -4,7 +4,11 @@
 
 import { apiClient } from '../client'
 import type {
+  CreateTeamPoolSlotRequest,
   ImportProxiesResult,
+  SwitchSlotProxyRequest,
+  SwitchSlotProxyResult,
+  TeamPoolCapabilities,
   TeamPoolConfigPatch,
   TeamPoolConfigResponse,
   TeamPoolDataplane,
@@ -496,6 +500,48 @@ export async function adminResetTeamPoolSticky(
   return unwrapObject<TeamPoolResetStickyResult>(data)
 }
 
+export async function adminGetTeamPoolCapabilities(
+  teamId: number
+): Promise<TeamPoolCapabilities> {
+  const { data } = await apiClient.get<unknown>(`${teamPoolBase(teamId)}/capabilities`)
+  return unwrapObject<TeamPoolCapabilities>(data)
+}
+
+export async function adminCreateTeamPoolSlot(
+  teamId: number,
+  payload: CreateTeamPoolSlotRequest
+): Promise<TeamPoolSlot> {
+  const { data } = await apiClient.post<unknown>(`${teamPoolBase(teamId)}/slots`, payload)
+  return unwrapObject<TeamPoolSlot>(data)
+}
+
+export async function adminListUnassignedTeamPoolSlots(teamId: number): Promise<TeamPoolSlot[]> {
+  const { data } = await apiClient.get<unknown>(`${teamPoolBase(teamId)}/unassigned-slots`)
+  return unwrapList<TeamPoolSlot>(data, ['items'])
+}
+
+export async function adminClaimTeamPoolSlot(
+  teamId: number,
+  vmId: string
+): Promise<{ ok?: boolean; slot?: TeamPoolSlot }> {
+  const { data } = await apiClient.post<unknown>(`${teamPoolBase(teamId)}/slots/claim`, {
+    vm_id: vmId
+  })
+  return unwrapObject<{ ok?: boolean; slot?: TeamPoolSlot }>(data)
+}
+
+export async function adminSwitchTeamPoolSlotProxy(
+  teamId: number,
+  vmId: string,
+  payload: SwitchSlotProxyRequest
+): Promise<SwitchSlotProxyResult> {
+  const { data } = await apiClient.post<unknown>(
+    `${teamPoolBase(teamId)}/slots/${encodeURIComponent(vmId)}/switch-proxy`,
+    payload
+  )
+  return unwrapObject<SwitchSlotProxyResult>(data)
+}
+
 export async function adminGetTeamPoolMonitorOverview(
   teamId: number,
   params: { hours?: number; platform?: string } = {}
@@ -534,6 +580,11 @@ const channelHealthAPI = {
   adminUpdateTeamPoolConfig,
   adminUpdateTeamPoolMembers,
   adminResetTeamPoolSticky,
+  adminGetTeamPoolCapabilities,
+  adminCreateTeamPoolSlot,
+  adminListUnassignedTeamPoolSlots,
+  adminClaimTeamPoolSlot,
+  adminSwitchTeamPoolSlotProxy,
   adminGetTeamPoolMonitorOverview
 }
 
