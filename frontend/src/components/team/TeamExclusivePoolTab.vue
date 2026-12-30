@@ -1134,7 +1134,7 @@
                     直接粘贴或上传 Google OAuth Refresh Token（<code class="font-mono">1//...</code> / <code class="font-mono">email----1//...</code>）或包含 <code class="font-mono">refresh_token</code> 的账号 JSON。
                   </template>
                   <template v-else>
-                    支持粘贴或上传 Claude Refresh Token（<code class="font-mono">sk-ant-ort01-...</code> / <code class="font-mono">email----rt</code>）、OAuth / sub2api JSON、Session Cookie（<code class="font-mono">sk-ant-sid...</code>）、Setup Token（<code class="font-mono">sk-ant-oat01-...</code>）或 Console API Key（<code class="font-mono">sk-ant-api03-...</code>）。
+                    支持粘贴或上传 Claude OAuth / sub2api JSON（需含 <code class="font-mono">access_token</code> + <code class="font-mono">refresh_token</code>）、Session Cookie（<code class="font-mono">sk-ant-sid...</code>）、Setup Token（<code class="font-mono">sk-ant-oat01-...</code>）或 Console API Key（<code class="font-mono">sk-ant-api03-...</code>）；<code class="font-mono">vm2api</code> 暂不支持 Claude 纯 RT 单独导入。
                   </template>
                 </p>
 
@@ -1161,7 +1161,7 @@
                       v-model.trim="credentialInput"
                       :rows="5"
                       class="font-mono text-xs"
-                      :placeholder="activeSlotPlatform === 'openai' ? 'rt_xxxx 或 email----rt_xxxx 或粘贴 auth.json' : activeSlotPlatform === 'gemini' ? '1//... 或 email----1//... 或账号 JSON' : 'sk-ant-ort01-... / email----rt / sk-ant-sid01-... / sk-ant-oat01-... / sk-ant-api03-... / OAuth JSON'"
+                      :placeholder="activeSlotPlatform === 'openai' ? 'rt_xxxx 或 email----rt_xxxx 或粘贴 auth.json' : activeSlotPlatform === 'gemini' ? '1//... 或 email----1//... 或账号 JSON' : 'OAuth JSON（含 access_token + refresh_token）/ sk-ant-sid01-... / sk-ant-oat01-... / sk-ant-api03-...'"
                       data-testid="wizard-credential-input"
                     />
                   </div>
@@ -2737,7 +2737,7 @@ const authModeTabs = computed<Array<{ key: AuthMode; label: string }>>(() => {
     ]
   }
   return [
-    { key: 'credential', label: 'RT / Cookie / Token 导入' },
+    { key: 'credential', label: 'JSON / Cookie / Token 导入' },
     { key: 'pkce', label: '授权链接 (PKCE)' },
     { key: 'shell', label: 'Claude Code 授权' },
   ]

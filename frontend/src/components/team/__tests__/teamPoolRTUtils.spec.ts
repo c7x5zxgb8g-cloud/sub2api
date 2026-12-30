@@ -43,8 +43,17 @@ describe('teamPoolRTUtils', () => {
   it('warns on unsupported or mismatched single credentials', () => {
     expect(detectSingleCredentialKind('openai', 'sk-proj-123')?.warning).toBeTruthy()
     expect(detectSingleCredentialKind('openai', 'rt_valid_123')?.warning).toBeUndefined()
-    expect(detectSingleCredentialKind('anthropic', 'sk-ant-ort01-xyz')?.label).toContain('Refresh Token')
+    expect(detectSingleCredentialKind('anthropic', 'sk-ant-ort01-xyz')?.warning).toBeTruthy()
+    expect(
+      detectSingleCredentialKind(
+        'anthropic',
+        '{"access_token":"sk-ant-oat01-x","refresh_token":"sk-ant-ort01-y"}',
+      )?.warning,
+    ).toBeUndefined()
     expect(detectSingleCredentialKind('anthropic', 'rt_wrong')?.warning).toBeTruthy()
     expect(detectSingleCredentialKind('gemini', 'g@gmail.com----1//0gABC')?.warning).toBeUndefined()
+    expect(
+      previewBatchRTInput('anthropic', 'sk-ant-ort01-bare\n{"access_token":"sk-ant-oat01-a","refresh_token":"sk-ant-ort01-b"}'),
+    ).toMatchObject({ total: 2, validCount: 1, invalidCount: 1 })
   })
 })

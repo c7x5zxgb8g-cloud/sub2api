@@ -1,6 +1,9 @@
 import type { TeamPoolPlatformId, TeamPoolSlot } from '@/api/teamPool'
 import { isSlotPendingOnboarding } from './teamPoolOnboardingUtils'
 
+const CLAUDE_BARE_RT_UNSUPPORTED_MSG =
+  'vm2api 暂不支持 Claude 纯 RT 单独导入，请提供含 access_token + refresh_token 的 JSON，或使用 sessionKey / Setup Token'
+
 export interface BatchRTPreviewItem {
   index: number
   label: string
@@ -209,14 +212,17 @@ function previewObject(
   if (isGeminiRT(rt)) {
     return { index, label: maskLabel(email, rt, fallback), email, source, status: 'invalid', reason: '不能将 Gemini RT 导入 Claude 槽位' }
   }
-  const keyToken = sessionKey || rt || at || (apiKey.toLowerCase().startsWith('sk-ant-api') ? apiKey : '')
-  if (!keyToken) {
-    return { index, label: maskLabel(email, apiKey, fallback), email, source, status: 'invalid', reason: '缺少 refresh_token、access_token、sessionKey 或 api_key' }
+  if (rt && !at && !sessionKey) {
+    return { index, label: maskLabel(email, rt, fallback), email, source, status: 'invalid', reason: CLAUDE_BARE_RT_UNSUPPORTED_MSG }
   }
-  const dedup = `anthropic:${keyToken}`
+  const keyToken = sessionKey || at || (apiKey.toLowerCase().startsWith('sk-ant-api') ? apiKey : '')
+  if (!keyToken) {
+    return { index, label: maskLabel(email, apiKey, fallback), email, source, status: 'invalid', reason: '缺少 access_token（+ refresh_token）、sessionKey 或 api_key' }
+  }
+  const dedup = `anthropic:${rt || keyToken}`
   const dup = seen.has(dedup)
   seen.add(dedup)
-  return { index, label: maskLabel(email, keyToken, fallback), email, source, status: dup ? 'duplicate' : 'ready', reason: dup ? '批次内重复' : undefined }
+  return { index, label: maskLabel(email, rt || keyToken, fallback), email, source, status: dup ? 'duplicate' : 'ready', reason: dup ? '批次内重复' : undefined }
 }
 
 function previewLine(
@@ -259,6 +265,10 @@ function previewLine(
     if (isCodexRTPrefix(token)) return { index, label, email, source, status: 'invalid', reason: '不能将 Codex RT 导入 Claude 槽位' }
     if (isGeminiRT(token)) return { index, label, email, source, status: 'invalid', reason: '不能将 Gemini RT 导入 Claude 槽位' }
     if (isLikelyOpenAIAPIKey(token)) return { index, label, email, source, status: 'invalid', reason: '不能将 OpenAI API Key 导入 Claude 槽位' }
+    const lt = token.toLowerCase()
+    if (!lt.startsWith('sk-ant-sid') && !lt.startsWith('sk-ant-oat') && !lt.startsWith('sk-ant-api')) {
+      return { index, label, email, source, status: 'invalid', reason: CLAUDE_BARE_RT_UNSUPPORTED_MSG }
+    }
   }
 
   const dedup = `${platform}:${token}`
@@ -381,6 +391,17 @@ export function detectSingleCredentialKind(
       if (platform === 'gemini') {
         return { kind: 'auth_json', label: 'Gemini 账号 JSON' }
       }
+      const target = Array.isArray(parsed)
+        ? (parsed[0] as Record<string, unknown>)
+        : ((parsed as Record<string, unknown>)?.accounts as Record<string, unknown>[])?.[0] || (parsed as Record<string, unknown>)
+      const fields = target ? extractObjFields(target) : { rt: '', at: '', apiKey: '', sessionKey: '' }
+      if (fields.rt && !fields.at && !fields.sessionKey) {
+        return {
+          kind: 'auth_json',
+          label: 'Claude 纯 Refresh Token（需配合 access_token）',
+          warning: CLAUDE_BARE_RT_UNSUPPORTED_MSG,
+        }
+      }
       return { kind: 'auth_json', label: 'Claude OAuth / sub2api JSON' }
     } catch {
       return { kind: 'auth_json', label: 'JSON 格式有误', warning: '无法解析 JSON 内容，请检查括号与引号。' }
@@ -421,7 +442,13 @@ export function detectSingleCredentialKind(
   if (isGeminiRT(token)) {
     return { kind: 'refresh_token', label: 'Gemini RT（平台不匹配）', warning: '不能将 Gemini RT 导入 Claude 槽位。' }
   }
-  if (lt.startsWith('sk-ant-ort')) return { kind: 'refresh_token', label: 'Claude Refresh Token (sk-ant-ort...)' }
+  if (lt.startsWith('sk-ant-ort')) {
+    return {
+      kind: 'refresh_token',
+      label: 'Claude 纯 Refresh Token（需配合 access_token）',
+      warning: CLAUDE_BARE_RT_UNSUPPORTED_MSG,
+    }
+  }
   if (lt.startsWith('sk-ant-oat')) return { kind: 'setup_token', label: 'Setup Token (sk-ant-oat...)' }
   if (lt.startsWith('sk-ant-sid')) return { kind: 'session_key', label: 'Session Cookie (sk-ant-sid...)' }
   if (lt.startsWith('sk-ant-api')) return { kind: 'console_api_key', label: 'Console API Key (sk-ant-api...)' }

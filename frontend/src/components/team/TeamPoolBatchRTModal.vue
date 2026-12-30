@@ -291,13 +291,13 @@ const preview = computed(() => previewBatchRTInput(platform.value, text.value, f
 const formatHintTitle = computed(() => {
   if (platform.value === 'openai') return 'Codex 支持格式：rt_... / email----rt / auth.json / {"accounts":[...]}'
   if (platform.value === 'gemini') return 'Gemini 支持格式：1//... / email----1//... / 账号 JSON 或数组'
-  return 'Claude 支持格式：sk-ant-ort01-... / email----rt / OAuth JSON / sessionKey / Setup Token / Console Key'
+  return 'Claude 支持格式：OAuth / sub2api JSON（含 access_token + refresh_token）/ sessionKey / Setup Token / Console Key'
 })
 
 const formatHintDesc = computed(() => {
   if (platform.value === 'openai') return '暂不支持仅含普通 OpenAI API Key (sk-...) 的凭证；系统将自动匹配待上号空槽并拉起额度探测。'
   if (platform.value === 'gemini') return '系统会提取 refresh_token 并写入 Gemini 槽位，自动触发 Google 账号初始化。'
-  return '每行一条或上传多个 JSON/TXT 文件；系统自动识别凭证类型并按顺序写入空闲槽位。'
+  return 'vm2api 暂不支持 Claude 纯 RT 单独导入；请提供含 access_token + refresh_token 的 JSON，或使用 sessionKey / Setup Token / Console Key。'
 })
 
 const textareaPlaceholder = computed(() => {
@@ -307,7 +307,7 @@ const textareaPlaceholder = computed(() => {
   if (platform.value === 'gemini') {
     return 'user1@gmail.com----1//0gXXXX\n1//0gYYYY\n或粘贴 [{"email":"...","refresh_token":"1//..."}]'
   }
-  return 'user1@example.com----sk-ant-ort01-xxxx\nsk-ant-sid01-xxxx\n或粘贴 OAuth / sub2api 导出 JSON'
+  return '{"email":"...","access_token":"sk-ant-oat01-...","refresh_token":"sk-ant-ort01-..."}\nsk-ant-sid01-xxxx\n或上传 sub2api 导出 JSON 文件'
 })
 
 const canSubmit = computed(() => {

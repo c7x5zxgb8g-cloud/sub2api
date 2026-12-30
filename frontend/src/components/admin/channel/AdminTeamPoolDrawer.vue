@@ -1041,7 +1041,7 @@ const importRTPlaceholder = computed(() => {
   const p = importRTTarget.value ? normalizeSlotPlatform(importRTTarget.value) : 'openai'
   if (p === 'openai') return 'rt_xxxx 或 email----rt_xxxx 或 auth.json'
   if (p === 'gemini') return '1//... 或 email----1//... 或账号 JSON'
-  return 'sk-ant-ort01-... / email----rt / sk-ant-sid01-... / OAuth JSON'
+  return 'OAuth JSON（含 access_token + refresh_token）/ sk-ant-sid01-... / sk-ant-oat01-...'
 })
 
 const subModalOpen = computed(() =>
