@@ -788,11 +788,13 @@
     </template>
   </BaseDialog>
 
-  <!-- Sub-Modal: Single-Slot RT / Credential Import -->
+  <!-- Sub-Modal: Single-Slot Onboarding (Gemini OAuth / RT) or RT / Credential Import -->
   <BaseDialog
     :show="Boolean(importRTTarget)"
-    :title="importRTTarget ? `导入 RT / 凭证 · ${getSlotDisplayName(importRTTarget)}` : '导入 RT / 凭证'"
-    width="normal"
+    :title="importRTTarget
+      ? (isImportTargetGemini ? `账号授权上号 · ${getSlotDisplayName(importRTTarget)}` : `导入 RT / 凭证 · ${getSlotDisplayName(importRTTarget)}`)
+      : '导入 RT / 凭证'"
+    :width="isImportTargetGemini ? 'wide' : 'normal'"
     :z-index="60"
     @close="closeImportRTModal"
   >
@@ -800,43 +802,91 @@
       <p class="text-gray-500 dark:text-gray-400">
         平台：{{ formatPlatformDisplayName(normalizeSlotPlatform(importRTTarget)) }} · 槽位 ID：{{ getSlotId(importRTTarget) }}
       </p>
-      <div class="flex justify-end">
-        <input
-          ref="adminSingleRTFileRef"
-          type="file"
-          class="hidden"
-          accept=".json,.txt,application/json,text/plain"
-          @change="handleAdminSingleRTFile"
-        />
+
+      <div
+        v-if="isImportTargetGemini"
+        class="flex border-b border-gray-200 dark:border-dark-600"
+        role="tablist"
+      >
         <button
           type="button"
-          class="btn btn-secondary h-7 px-2.5 text-[11px]"
-          :disabled="importingSingleRT"
-          @click="adminSingleRTFileRef?.click()"
+          role="tab"
+          :aria-selected="adminOnboardTab === 'oauth'"
+          class="border-b-2 px-3 py-2 text-xs font-medium transition-colors"
+          :class="adminOnboardTab === 'oauth'
+            ? 'border-primary-500 text-primary-700 dark:text-primary-300'
+            : 'border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200'"
+          data-testid="admin-drawer-onboard-tab-oauth"
+          @click="adminOnboardTab = 'oauth'"
         >
-          上传 JSON / TXT
+          Google 授权
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="adminOnboardTab === 'rt'"
+          class="border-b-2 px-3 py-2 text-xs font-medium transition-colors"
+          :class="adminOnboardTab === 'rt'
+            ? 'border-primary-500 text-primary-700 dark:text-primary-300'
+            : 'border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200'"
+          data-testid="admin-drawer-onboard-tab-rt"
+          @click="adminOnboardTab = 'rt'"
+        >
+          RT / 凭证导入
         </button>
       </div>
-      <textarea
-        v-model.trim="importRTInput"
-        rows="5"
-        spellcheck="false"
-        class="input w-full font-mono text-xs"
-        :placeholder="importRTPlaceholder"
-        :disabled="importingSingleRT"
+
+      <TeamPoolOAuthTerminal
+        v-if="isImportTargetGemini && teamId && adminOnboardTab === 'oauth'"
+        :key="getSlotId(importRTTarget)"
+        :team-id="teamId"
+        :vm-id="getSlotId(importRTTarget)"
+        provider="gemini"
+        @login-success="handleAdminTerminalLoginSuccess"
       />
-      <p v-if="importRTDetection" class="text-[11px]" :class="importRTDetection.warning ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'">
-        识别类型：{{ importRTDetection.label }}
-        <template v-if="importRTDetection.warning"> — {{ importRTDetection.warning }}</template>
-      </p>
-      <p v-if="importRTError" role="alert" class="rounded-lg bg-red-50 px-3 py-2 text-red-700 dark:bg-red-900/20 dark:text-red-300">
-        {{ importRTError }}
-      </p>
+
+      <template v-else>
+        <div class="flex justify-end">
+          <input
+            ref="adminSingleRTFileRef"
+            type="file"
+            class="hidden"
+            accept=".json,.txt,application/json,text/plain"
+            @change="handleAdminSingleRTFile"
+          />
+          <button
+            type="button"
+            class="btn btn-secondary h-7 px-2.5 text-[11px]"
+            :disabled="importingSingleRT"
+            @click="adminSingleRTFileRef?.click()"
+          >
+            上传 JSON / TXT
+          </button>
+        </div>
+        <textarea
+          v-model.trim="importRTInput"
+          rows="5"
+          spellcheck="false"
+          class="input w-full font-mono text-xs"
+          :placeholder="importRTPlaceholder"
+          :disabled="importingSingleRT"
+        />
+        <p v-if="importRTDetection" class="text-[11px]" :class="importRTDetection.warning ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'">
+          识别类型：{{ importRTDetection.label }}
+          <template v-if="importRTDetection.warning"> — {{ importRTDetection.warning }}</template>
+        </p>
+        <p v-if="importRTError" role="alert" class="rounded-lg bg-red-50 px-3 py-2 text-red-700 dark:bg-red-900/20 dark:text-red-300">
+          {{ importRTError }}
+        </p>
+      </template>
     </div>
     <template #footer>
       <div class="flex justify-end gap-2">
-        <button type="button" class="btn btn-secondary" :disabled="importingSingleRT" @click="closeImportRTModal">取消</button>
+        <button type="button" class="btn btn-secondary" :disabled="importingSingleRT" @click="closeImportRTModal">
+          {{ isImportTargetGemini && adminOnboardTab === 'oauth' ? '关闭' : '取消' }}
+        </button>
         <button
+          v-if="!(isImportTargetGemini && adminOnboardTab === 'oauth')"
           type="button"
           class="btn btn-primary"
           :disabled="importingSingleRT || !importRTInput.trim() || Boolean(importRTDetection?.warning)"
@@ -883,6 +933,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import TeamPoolBatchRTModal from '@/components/team/TeamPoolBatchRTModal.vue'
+import TeamPoolOAuthTerminal from '@/components/team/TeamPoolOAuthTerminal.vue'
 import TeamPoolSlotCard from '@/components/team/TeamPoolSlotCard.vue'
 import { detectSingleCredentialKind } from '@/components/team/teamPoolRTUtils'
 import { useAppStore } from '@/stores/app'
@@ -1043,10 +1094,15 @@ const unassignedSlots = ref<TeamPoolSlot[]>([])
 const deleteSlotTarget = ref<TeamPoolSlot | null>(null)
 const batchRTModalOpen = ref(false)
 const importRTTarget = ref<TeamPoolSlot | null>(null)
+const adminOnboardTab = ref<'oauth' | 'rt'>('oauth')
 const importRTInput = ref('')
 const importRTError = ref('')
 const importingSingleRT = ref(false)
 const adminSingleRTFileRef = ref<HTMLInputElement | null>(null)
+
+const isImportTargetGemini = computed(() =>
+  Boolean(importRTTarget.value && normalizeSlotPlatform(importRTTarget.value) === 'gemini')
+)
 
 const importRTDetection = computed(() =>
   importRTTarget.value
@@ -1283,6 +1339,7 @@ async function handleSlotAction(action: string, slot: TeamPoolSlot) {
     importRTTarget.value = slot
     importRTInput.value = ''
     importRTError.value = ''
+    adminOnboardTab.value = normalizeSlotPlatform(slot) === 'gemini' ? 'oauth' : 'rt'
     return
   }
 
@@ -1650,6 +1707,17 @@ function closeImportRTModal() {
   importRTTarget.value = null
   importRTInput.value = ''
   importRTError.value = ''
+  adminOnboardTab.value = 'oauth'
+}
+
+async function handleAdminTerminalLoginSuccess() {
+  appStore.showSuccess('已完成 Google 授权换票，系统正在进行上线初始化')
+  importRTTarget.value = null
+  importRTInput.value = ''
+  importRTError.value = ''
+  adminOnboardTab.value = 'oauth'
+  await loadAll()
+  emit('updated')
 }
 
 async function handleAdminSingleRTFile(event: Event) {

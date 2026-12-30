@@ -732,71 +732,16 @@
                 </div>
               </div>
 
-              <!-- Mode 2: Claude Code Interactive Shell (Anthropic only) -->
-              <div v-else-if="authMode === 'shell'" class="space-y-3">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div class="flex items-center gap-2 text-xs">
-                    <UBadge :color="shellWsBadgeColor" variant="subtle" size="xs">
-                      {{ shellWsStatusText }}
-                    </UBadge>
-                    <span class="text-muted">{{ activeSlotPlatform === 'gemini' ? '连接交互式终端完成 Google OAuth 授权登录。' : '连接槽位内交互式终端执行 Claude Code 登录，并在下方粘贴授权码。' }}</span>
-                  </div>
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    <UButton
-                      v-if="shellWsState !== 'connected'"
-                      color="primary"
-                      size="xs"
-                      icon="i-lucide-square-terminal"
-                      label="连接终端"
-                      @click="connectShellWs"
-                    />
-                    <UButton
-                      v-else
-                      color="warning"
-                      variant="outline"
-                      size="xs"
-                      label="断开终端"
-                      @click="disconnectShellWs"
-                    />
-                    <UButton
-                      v-if="shellWsState === 'connected'"
-                      color="neutral"
-                      variant="outline"
-                      size="xs"
-                      label="发送 Ctrl+C"
-                      @click="sendShellRaw('\x03')"
-                    />
-                    <UButton
-                      color="neutral"
-                      variant="ghost"
-                      size="xs"
-                      label="清屏"
-                      @click="shellOutput = ''"
-                    />
-                  </div>
-                </div>
-
-                <pre
-                  ref="shellOutputRef"
-                  class="h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-default bg-slate-950 p-3 font-mono text-xs leading-5 text-emerald-100"
-                >{{ shellOutput || '点击“连接终端”建立 WebSocket 会话...' }}</pre>
-
-                <form class="flex flex-col gap-2 sm:flex-row" @submit.prevent="handleSendShellLine">
-                  <UInput
-                    v-model="shellInput"
-                    class="flex-1 font-mono text-xs"
-                    placeholder="输入命令或粘贴 code#state 后回车发送"
-                    :disabled="shellWsState !== 'connected'"
-                    data-testid="wizard-shell-input"
-                  />
-                  <UButton
-                    type="submit"
-                    color="primary"
-                    size="sm"
-                    label="发送"
-                    :disabled="shellWsState !== 'connected'"
-                  />
-                </form>
+              <!-- Mode 2: Interactive OAuth Terminal (Gemini / Claude) -->
+              <div v-else-if="authMode === 'shell'">
+                <TeamPoolOAuthTerminal
+                  v-if="wizardOpen && wizardStep === 2"
+                  :key="`${activeVmId}-${activeSlotPlatform}`"
+                  :team-id="teamId"
+                  :vm-id="activeVmId"
+                  :provider="activeSlotPlatform === 'gemini' ? 'gemini' : 'claude'"
+                  @login-success="handleTerminalLoginSuccess"
+                />
               </div>
 
               <!-- Mode 3: Credential / RT Import (Platform-aware) -->
@@ -1398,6 +1343,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
 import TeamPoolBatchRTModal from './TeamPoolBatchRTModal.vue'
 import TeamPoolMonitorPanel from './TeamPoolMonitorPanel.vue'
+import TeamPoolOAuthTerminal from './TeamPoolOAuthTerminal.vue'
 import TeamPoolPolicyModal from './TeamPoolPolicyModal.vue'
 import TeamPoolSlotCard from './TeamPoolSlotCard.vue'
 import { detectSingleCredentialKind } from './teamPoolRTUtils'
@@ -2346,8 +2292,8 @@ const authModeTabs = computed<Array<{ key: AuthMode; label: string }>>(() => {
   }
   if (activeSlotPlatform.value === 'gemini') {
     return [
+      { key: 'shell', label: 'Google 授权' },
       { key: 'credential', label: 'Refresh Token · 账号 JSON' },
-      { key: 'shell', label: 'Google OAuth 终端授权' },
     ]
   }
   return [
@@ -2366,8 +2312,6 @@ function resetWizardTransientState(): void {
   oauthCallbackInput.value = ''
   credentialInput.value = ''
   credentialNote.value = ''
-  shellOutput.value = ''
-  shellInput.value = ''
   bootstrapStatus.value = null
   desktopState.enabled = false
   desktopState.url = null
@@ -2395,10 +2339,10 @@ async function openResumeWizard(slot: TeamPoolSlot): Promise<void> {
   }
   stopBootstrapPolling()
   disconnectDesktopWs()
-  disconnectShellWs()
   resetWizardTransientState()
   activeSlot.value = slot
-  authMode.value = slotPlatform(slot) === 'anthropic' ? 'pkce' : 'credential'
+  const plat = slotPlatform(slot)
+  authMode.value = plat === 'gemini' ? 'shell' : plat === 'anthropic' ? 'pkce' : 'credential'
   wizardStep.value = 2
   wizardOpen.value = true
   if (slot.desktop_supported !== false) {
@@ -2409,7 +2353,6 @@ async function openResumeWizard(slot: TeamPoolSlot): Promise<void> {
 function closeWizard(): void {
   stopBootstrapPolling()
   disconnectDesktopWs()
-  disconnectShellWs()
   wizardOpen.value = false
   wizardError.value = ''
   wizardSuccess.value = ''
@@ -2420,7 +2363,6 @@ function goToWizardStep(step: 2 | 3): void {
   wizardSuccess.value = ''
   wizardStep.value = step
   if (step === 3 && activeVmId.value) {
-    disconnectShellWs()
     startBootstrapPolling()
   } else {
     stopBootstrapPolling()
@@ -2629,9 +2571,6 @@ function switchAuthMode(next: AuthMode): void {
   authMode.value = next
   wizardError.value = ''
   wizardSuccess.value = ''
-  if (next !== 'shell') {
-    disconnectShellWs()
-  }
 }
 
 // Mode 1: PKCE / OAuth
@@ -2689,121 +2628,12 @@ async function handleExchangeOAuthCode(): Promise<void> {
   }
 }
 
-// Mode 2: Interactive Shell
-const shellOutputRef = ref<HTMLElement | null>(null)
-const shellOutput = ref('')
-const shellInput = ref('')
-const shellWsState = ref<'idle' | 'connecting' | 'connected' | 'closed' | 'error'>('idle')
-let shellWs: WebSocket | null = null
-
-const shellWsBadgeColor = computed(() => {
-  if (shellWsState.value === 'connected') return 'success'
-  if (shellWsState.value === 'connecting') return 'warning'
-  if (shellWsState.value === 'error') return 'error'
-  return 'neutral'
-})
-
-const shellWsStatusText = computed(() => {
-  switch (shellWsState.value) {
-    case 'connected':
-      return '终端已连接'
-    case 'connecting':
-      return '连接中...'
-    case 'error':
-      return '连接异常'
-    case 'closed':
-      return '已断开'
-    default:
-      return '未连接'
-  }
-})
-
-function appendShellText(text: string): void {
-  const maxLen = 24000
-  const combined = shellOutput.value + text
-  shellOutput.value = combined.length > maxLen ? combined.slice(combined.length - maxLen) : combined
-  void nextTick(() => {
-    if (shellOutputRef.value) {
-      shellOutputRef.value.scrollTop = shellOutputRef.value.scrollHeight
-    }
-  })
-}
-
-function disconnectShellWs(): void {
-  if (shellWs) {
-    try {
-      shellWs.onopen = null
-      shellWs.onmessage = null
-      shellWs.onerror = null
-      shellWs.onclose = null
-      shellWs.close()
-    } catch {
-      // ignore close errors
-    }
-    shellWs = null
-  }
-  shellWsState.value = 'idle'
-}
-
-function connectShellWs(): void {
-  const vmId = activeVmId.value
-  if (!vmId || typeof WebSocket === 'undefined') return
-  disconnectShellWs()
-  shellWsState.value = 'connecting'
-  const url = teamPoolAPI.shellWsUrl(props.teamId, vmId)
-  let socket: WebSocket
-  try {
-    socket = new WebSocket(url)
-    socket.binaryType = 'arraybuffer'
-  } catch {
-    shellWsState.value = 'error'
-    appendShellText('\n[错误] 无法创建 WebSocket 连接\n')
-    return
-  }
-  shellWs = socket
-  const decoder = new TextDecoder()
-
-  socket.onopen = () => {
-    if (shellWs !== socket) return
-    shellWsState.value = 'connected'
-    appendShellText('[已连接交互终端]\n')
-  }
-
-  socket.onmessage = (event) => {
-    if (shellWs !== socket) return
-    if (typeof event.data === 'string') {
-      appendShellText(event.data)
-    } else if (event.data instanceof ArrayBuffer) {
-      appendShellText(decoder.decode(new Uint8Array(event.data), { stream: true }))
-    }
-  }
-
-  socket.onerror = () => {
-    if (shellWs !== socket) return
-    shellWsState.value = 'error'
-    appendShellText('\n[错误] 终端连接异常\n')
-  }
-
-  socket.onclose = () => {
-    if (shellWs !== socket) return
-    shellWs = null
-    if (shellWsState.value !== 'error') {
-      shellWsState.value = 'closed'
-      appendShellText('\n[终端连接已断开]\n')
-    }
-  }
-}
-
-function sendShellRaw(data: string): void {
-  if (!shellWs || shellWs.readyState !== WebSocket.OPEN) return
-  shellWs.send(data)
-}
-
-function handleSendShellLine(): void {
-  if (!shellWs || shellWs.readyState !== WebSocket.OPEN) return
-  const line = shellInput.value
-  shellInput.value = ''
-  shellWs.send(`${line}\n`)
+// Mode 2: Interactive OAuth Terminal callback
+async function handleTerminalLoginSuccess(): Promise<void> {
+  wizardSuccess.value = '已完成授权换票，正在进入上线初始化'
+  await refreshAll()
+  emit('pool-updated')
+  goToWizardStep(3)
 }
 
 // Mode 3: Credential / RT Import
@@ -3040,6 +2870,5 @@ onUnmounted(() => {
   isUnmounted = true
   stopBootstrapPolling()
   disconnectDesktopWs()
-  disconnectShellWs()
 })
 </script>

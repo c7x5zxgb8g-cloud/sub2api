@@ -19,13 +19,41 @@ function getAuthToken(): string {
   }
 }
 
-function buildWsURL(path: string): string {
-  const httpBase = getTeamPoolBaseURL().replace(/\/+$/, '')
-  const wsBase = httpBase.replace(/^http/i, (m) => (m.toLowerCase() === 'https' ? 'wss' : 'ws'))
+function buildWsURL(
+  path: string,
+  params?: Record<string, string | number | boolean | undefined>,
+): string {
+  const rawBase = getTeamPoolBaseURL().replace(/\/+$/, '')
+  let wsBase: string
+  if (/^https?:\/\//i.test(rawBase)) {
+    wsBase = rawBase.replace(/^http/i, (m) => (m.toLowerCase() === 'https' ? 'wss' : 'ws'))
+  } else if (/^wss?:\/\//i.test(rawBase)) {
+    wsBase = rawBase
+  } else {
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'http://localhost'
+    const absolute = new URL(rawBase.startsWith('/') ? rawBase : `/${rawBase}`, origin)
+      .toString()
+      .replace(/\/+$/, '')
+    wsBase = absolute.replace(/^http/i, (m) => (m.toLowerCase() === 'https' ? 'wss' : 'ws'))
+  }
   const normalizedPath = path.startsWith('/') ? path : `/${path}`
+  const qs = new URLSearchParams()
   const token = getAuthToken()
-  const query = token ? `?token=${encodeURIComponent(token)}` : ''
-  return `${wsBase}${normalizedPath}${query}`
+  if (token) {
+    qs.set('token', token)
+  }
+  if (params) {
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined) {
+        qs.set(key, String(value))
+      }
+    }
+  }
+  const query = qs.toString()
+  return `${wsBase}${normalizedPath}${query ? `?${query}` : ''}`
 }
 
 // ==================== Types ====================
@@ -1621,8 +1649,16 @@ export function desktopWsUrl(teamId: number, vmId: string): string {
   return buildWsURL(`/teams/${teamId}/slots/${encodeURIComponent(vmId)}/desktop/ws`)
 }
 
-export function shellWsUrl(teamId: number, vmId: string): string {
-  return buildWsURL(`/teams/${teamId}/slots/${encodeURIComponent(vmId)}/shell`)
+export function shellWsUrl(
+  teamId: number,
+  vmId: string,
+  options?: { login?: boolean; cols?: number; rows?: number },
+): string {
+  return buildWsURL(`/teams/${teamId}/slots/${encodeURIComponent(vmId)}/shell`, {
+    login: options?.login === false ? '0' : '1',
+    cols: options?.cols ?? 120,
+    rows: options?.rows ?? 32,
+  })
 }
 
 export const teamPoolAPI = {
