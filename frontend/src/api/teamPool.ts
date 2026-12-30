@@ -50,17 +50,67 @@ export interface TeamPoolKernelInfo {
 export interface TeamPoolCragCapability {
   supported: boolean
   ready: boolean
+  host_ready?: boolean
   version?: string | null
   release_tag?: string | null
   state?: string | null
   available_seats: number
   total_slots: number
   enabled_slots: number
+  host_total_slots?: number
+  host_used_slots?: number
+  host_available_seats?: number
+  team_available_seats?: number
+  expires_at?: number | null
+  bottleneck?: string | null
   allowed: boolean
   team_allowed?: boolean
   team_max_seats?: number
   team_used_seats?: number
   reason?: string | null
+}
+
+export interface TeamPoolGeminiCragCapability {
+  configured: boolean
+  active: boolean
+  ready?: boolean
+  slot_limit: number
+  used_slots: number
+  available_slots: number
+  team_used_slots?: number
+  expires_at?: number | null
+  reason?: string | null
+}
+
+export interface TeamPoolCreateOptionItem {
+  id: string
+  label: string
+  crag_only?: boolean
+}
+
+export interface TeamPoolCreateOptions {
+  vcpu_min: number
+  vcpu_max: number
+  disk_gb_min: number
+  disk_gb_max: number
+  crag_debian13_kvm_ready: boolean
+  os_images: TeamPoolCreateOptionItem[]
+  computer_os_options: TeamPoolCreateOptionItem[]
+  region_options: TeamPoolCreateOptionItem[]
+  locale_options: TeamPoolCreateOptionItem[]
+}
+
+export interface TeamPoolCreateDefaults {
+  anthropic_runtime: TeamPoolRuntimeType
+  openai_runtime: TeamPoolRuntimeType
+  kernel: string
+  computer_os: string
+  region: string
+  locale: string
+  memory: string
+  vcpus: number
+  disk_gb: number
+  auto_start: boolean
 }
 
 export interface TeamPoolPlatformCapability {
@@ -77,6 +127,9 @@ export interface TeamPoolCapabilities {
   allow_team_crag: boolean
   kvm_ready: boolean
   crag: TeamPoolCragCapability
+  gemini_crag?: TeamPoolGeminiCragCapability
+  create_options?: TeamPoolCreateOptions
+  create_defaults?: TeamPoolCreateDefaults
   kernels: TeamPoolKernelInfo[]
   memory_options: string[]
   platforms: TeamPoolPlatformCapability[]
@@ -249,6 +302,14 @@ export interface CreateTeamPoolSlotRequest {
   dataplane?: TeamPoolDataplane
   runtime_type?: TeamPoolRuntimeType
   memory?: string
+  kernel?: string
+  computer_os?: string
+  region?: string
+  locale?: string
+  vcpus?: number
+  disk_gb?: number
+  auto_start?: boolean
+  credential?: string
   proxy_mode: 'pool' | 'import'
   proxy_id?: string
   proxy_url?: string

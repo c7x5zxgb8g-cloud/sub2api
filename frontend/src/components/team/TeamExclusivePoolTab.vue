@@ -147,23 +147,55 @@
         </div>
       </div>
 
-      <!-- Platform Sub-pools Strip -->
+      <!-- Platform Sub-pools Strip + Enhanced Seat Capacity -->
       <div
-        v-if="pool?.pools?.length"
-        class="flex flex-wrap items-center gap-2 border-t border-default bg-muted/20 px-4 py-2.5 sm:px-5"
+        v-if="pool?.pools?.length || capabilities"
+        class="flex flex-wrap items-center justify-between gap-2 border-t border-default bg-muted/20 px-4 py-2.5 sm:px-5"
       >
-        <div
-          v-for="sub in pool.pools"
-          :key="sub.platform"
-          class="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-default bg-white/70 px-2.5 py-1 text-xs dark:bg-dark-800/70"
-        >
-          <span class="font-medium text-highlighted">{{ platformShortLabel(sub.platform) }}</span>
-          <UBadge :color="poolStatusColor(sub.status)" variant="subtle" size="xs">
-            {{ poolStatusLabel(sub.status) }}
-          </UBadge>
-          <span class="tabular-nums text-muted">
-            {{ sub.online_slot_count ?? countSlotsByPlatform(sub.platform, true) }}/{{ sub.slot_count ?? countSlotsByPlatform(sub.platform, false) }} 在线
-          </span>
+        <div v-if="pool?.pools?.length" class="flex flex-wrap items-center gap-2">
+          <div
+            v-for="sub in pool.pools"
+            :key="sub.platform"
+            class="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-default bg-white/70 px-2.5 py-1 text-xs dark:bg-dark-800/70"
+          >
+            <span class="font-medium text-highlighted">{{ platformShortLabel(sub.platform) }}</span>
+            <UBadge :color="poolStatusColor(sub.status)" variant="subtle" size="xs">
+              {{ poolStatusLabel(sub.status) }}
+            </UBadge>
+            <span class="tabular-nums text-muted">
+              {{ sub.online_slot_count ?? countSlotsByPlatform(sub.platform, true) }}/{{ sub.slot_count ?? countSlotsByPlatform(sub.platform, false) }} 在线
+            </span>
+          </div>
+        </div>
+
+        <div v-if="capabilities" class="flex flex-wrap items-center gap-2" data-testid="pool-seat-capacity-strip">
+          <div
+            class="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-default bg-white/70 px-2.5 py-1 text-xs dark:bg-dark-800/70"
+            :title="claudeSeatInfo.reason || claudeSeatInfo.detail || undefined"
+            data-testid="pool-seat-claude-crag"
+          >
+            <span class="font-medium text-highlighted">Claude 增强席位</span>
+            <UBadge :color="claudeSeatInfo.color" variant="subtle" size="xs">
+              {{ claudeSeatInfo.text }}
+            </UBadge>
+            <span v-if="claudeSeatInfo.detail" class="tabular-nums text-[11px] text-muted">
+              {{ claudeSeatInfo.detail }}
+            </span>
+          </div>
+          <div
+            v-if="showGeminiSeatChip"
+            class="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-default bg-white/70 px-2.5 py-1 text-xs dark:bg-dark-800/70"
+            :title="geminiSeatInfo.reason || geminiSeatInfo.detail || undefined"
+            data-testid="pool-seat-gemini-crag"
+          >
+            <span class="font-medium text-highlighted">Gemini 席位</span>
+            <UBadge :color="geminiSeatInfo.color" variant="subtle" size="xs">
+              {{ geminiSeatInfo.text }}
+            </UBadge>
+            <span v-if="geminiSeatInfo.detail" class="tabular-nums text-[11px] text-muted">
+              {{ geminiSeatInfo.detail }}
+            </span>
+          </div>
         </div>
       </div>
     </div>
@@ -577,7 +609,7 @@
 
           <!-- Platform Selector (ready platforms only) -->
           <UFormField label="目标平台" required>
-            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <button
                 v-for="plat in visibleCreatePlatforms"
                 :key="plat.id"
@@ -592,21 +624,48 @@
                 :data-testid="`wizard-platform-${plat.id}`"
                 @click="selectCreatePlatform(plat.id)"
               >
-                <div class="flex items-center justify-between gap-1.5">
+                <div class="flex flex-wrap items-center justify-between gap-1.5">
                   <p class="font-semibold text-highlighted">{{ platformShortLabel(plat.id) }}</p>
-                  <UBadge :color="plat.ready ? 'success' : 'neutral'" variant="subtle" size="xs">
+                  <UBadge
+                    v-if="plat.id === 'gemini' && plat.ready"
+                    :color="geminiSeatInfo.color"
+                    variant="subtle"
+                    size="xs"
+                  >
+                    {{ geminiSeatInfo.text }}
+                  </UBadge>
+                  <UBadge v-else :color="plat.ready ? 'success' : 'neutral'" variant="subtle" size="xs">
                     {{ plat.ready ? '已就绪' : '暂未开放' }}
                   </UBadge>
                 </div>
                 <p class="mt-1 leading-5 text-muted">
-                  {{ plat.ready ? '可立即添加并完成授权' : '当前暂不可用' }}
+                  <template v-if="plat.id === 'gemini'">
+                    {{ geminiSeatInfo.detail || (plat.ready ? '可立即添加并完成授权' : '当前暂不可用') }}
+                  </template>
+                  <template v-else-if="plat.id === 'anthropic'">
+                    标准可用 · 增强{{ claudeSeatInfo.text }}
+                  </template>
+                  <template v-else>
+                    {{ plat.ready ? '轻量直连 / 容器 / KVM' : '当前暂不可用' }}
+                  </template>
                 </p>
               </button>
             </div>
           </UFormField>
 
-          <!-- Mode Selector (shown only when enhanced mode is available) -->
-          <UFormField v-if="createForm.platform === 'anthropic' && capabilities?.crag?.ready" label="运行模式" required>
+          <!-- Gemini Seat Full Alert -->
+          <UAlert
+            v-if="createForm.platform === 'gemini' && !geminiSeatInfo.canAllocate"
+            color="warning"
+            variant="subtle"
+            icon="i-lucide-triangle-alert"
+            title="Gemini 席位已满或暂不可用"
+            :description="geminiSeatInfo.reason"
+            data-testid="wizard-gemini-seat-alert"
+          />
+
+          <!-- Claude Run Mode Selector (always visible with real-time seat bottleneck) -->
+          <UFormField v-if="createForm.platform === 'anthropic'" label="运行模式" required>
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <button
                 v-for="choice in anthropicKernelChoices"
@@ -631,6 +690,45 @@
                 <p class="mt-1 leading-5 text-muted">{{ choice.desc }}</p>
               </button>
             </div>
+            <p
+              v-if="claudeSeatInfo.reason"
+              class="mt-1.5 text-[11px] text-amber-700 dark:text-amber-300"
+              data-testid="wizard-claude-seat-hint"
+            >
+              {{ claudeSeatInfo.reason }}
+            </p>
+            <p
+              v-else-if="claudeSeatInfo.detail"
+              class="mt-1.5 text-[11px] text-muted"
+            >
+              增强席位详情：{{ claudeSeatInfo.detail }}
+            </p>
+          </UFormField>
+
+          <!-- Runtime Environment Selector (Claude & Codex) -->
+          <UFormField v-if="createForm.platform !== 'gemini' && createRuntimeChoices.length > 0" label="运行形态" required>
+            <div
+              class="grid grid-cols-1 gap-2"
+              :class="createRuntimeChoices.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'"
+            >
+              <button
+                v-for="rt in createRuntimeChoices"
+                :key="rt.value"
+                type="button"
+                class="rounded-xl border p-3 text-left text-xs transition-colors"
+                :class="createForm.runtimeType === rt.value
+                  ? 'border-primary-500 bg-primary-50/60 text-highlighted dark:bg-primary-900/25'
+                  : 'border-default bg-transparent text-muted hover:bg-muted/40'"
+                :data-testid="`wizard-runtime-${rt.value}`"
+                @click="selectCreateRuntime(rt.value)"
+              >
+                <div class="flex items-center justify-between gap-1.5">
+                  <p class="font-semibold text-highlighted">{{ rt.label }}</p>
+                  <UBadge v-if="rt.recommended" color="success" variant="subtle" size="xs">推荐</UBadge>
+                </div>
+                <p class="mt-1 leading-5 text-muted">{{ rt.desc }}</p>
+              </button>
+            </div>
           </UFormField>
 
           <UFormField label="账号备注名称（可选）" hint="留空时由系统自动生成">
@@ -641,6 +739,119 @@
               data-testid="wizard-slot-name-input"
             />
           </UFormField>
+
+          <!-- Gemini Optional One-Step Credential Input -->
+          <UFormField
+            v-if="createForm.platform === 'gemini' && geminiSeatInfo.canAllocate"
+            label="直接粘贴凭证一步上号（可选）"
+            hint="粘贴 Refresh Token (1//...) 或账号 JSON 可跳过授权步骤；留空则创建后进入授权流程"
+          >
+            <UTextarea
+              v-model.trim="createForm.credential"
+              :rows="3"
+              class="font-mono text-xs"
+              placeholder="1//... 或 [{&quot;email&quot;:&quot;user@gmail.com&quot;,&quot;refresh_token&quot;:&quot;1//...&quot;}]"
+              data-testid="wizard-gemini-inline-credential"
+            />
+          </UFormField>
+
+          <!-- Collapsible Advanced Runtime Options (Claude & Codex) -->
+          <div v-if="createForm.platform !== 'gemini'" class="overflow-hidden rounded-xl border border-default">
+            <button
+              type="button"
+              class="flex w-full items-center justify-between gap-2 bg-muted/20 px-3.5 py-2.5 text-left text-xs transition-colors hover:bg-muted/35"
+              :aria-expanded="advancedOptionsOpen"
+              data-testid="wizard-advanced-toggle"
+              @click="advancedOptionsOpen = !advancedOptionsOpen"
+            >
+              <div class="flex min-w-0 items-center gap-2">
+                <UIcon
+                  name="i-lucide-chevron-down"
+                  class="h-3.5 w-3.5 shrink-0 text-muted transition-transform"
+                  :class="advancedOptionsOpen ? '' : '-rotate-90'"
+                />
+                <span class="font-semibold text-highlighted">高级运行配置</span>
+                <span class="truncate text-[11px] text-muted">{{ createConfigSummary }}</span>
+              </div>
+              <span class="shrink-0 text-[11px] text-muted">{{ advancedOptionsOpen ? '收起' : '展开' }}</span>
+            </button>
+
+            <div v-show="advancedOptionsOpen" class="grid grid-cols-1 gap-3 border-t border-default p-3.5 sm:grid-cols-2">
+              <UFormField v-if="createForm.runtimeType !== 'host'" label="内存规格">
+                <Select
+                  v-model="createForm.memory"
+                  :options="memorySelectOptions"
+                  placeholder="选择内存规格"
+                />
+              </UFormField>
+
+              <UFormField v-if="createForm.runtimeType !== 'host'" label="系统镜像">
+                <Select
+                  v-model="createForm.kernel"
+                  :options="osImageSelectOptions"
+                  placeholder="选择系统镜像"
+                />
+              </UFormField>
+
+              <UFormField
+                v-if="createForm.runtimeType === 'kvm'"
+                :label="`vCPU 核心数 (${vcpuBounds.min}–${vcpuBounds.max})`"
+              >
+                <UInput
+                  v-model.number="createForm.vcpus"
+                  type="number"
+                  :min="vcpuBounds.min"
+                  :max="vcpuBounds.max"
+                  step="1"
+                />
+              </UFormField>
+
+              <UFormField
+                v-if="createForm.runtimeType === 'kvm'"
+                :label="`磁盘大小 GB (${diskBounds.min}–${diskBounds.max})`"
+              >
+                <UInput
+                  v-model.number="createForm.diskGb"
+                  type="number"
+                  :min="diskBounds.min"
+                  :max="diskBounds.max"
+                  step="1"
+                />
+              </UFormField>
+
+              <UFormField v-if="createForm.platform === 'anthropic'" label="模拟设备环境">
+                <Select
+                  v-model="createForm.computerOs"
+                  :options="computerOSSelectOptions"
+                  placeholder="选择模拟设备环境"
+                />
+              </UFormField>
+
+              <UFormField label="区域偏好">
+                <Select
+                  v-model="createForm.region"
+                  :options="regionSelectOptions"
+                  placeholder="选择区域偏好"
+                />
+              </UFormField>
+
+              <UFormField label="语言环境">
+                <Select
+                  v-model="createForm.locale"
+                  :options="localeSelectOptions"
+                  placeholder="选择语言环境"
+                />
+              </UFormField>
+
+              <div class="flex items-center justify-between rounded-lg border border-default bg-muted/15 px-3 py-2 sm:col-span-2">
+                <div class="min-w-0 pr-3">
+                  <p class="text-xs font-medium text-highlighted">创建后立即启动</p>
+                  <p class="text-[11px] text-muted">关闭则先创建为已停止状态，稍后手动启动。</p>
+                </div>
+                <USwitch v-model="createForm.autoStart" />
+              </div>
+            </div>
+          </div>
 
           <UFormField label="代理分配方式" required>
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -702,6 +913,11 @@
               data-testid="wizard-proxy-url-input"
             />
           </UFormField>
+
+          <div class="rounded-lg border border-default bg-muted/20 px-3 py-2 text-[11px] text-muted" data-testid="wizard-config-summary">
+            <span class="font-medium text-highlighted">即将创建：</span>
+            <span>{{ platformShortLabel(createForm.platform) }} · {{ createConfigSummary }}</span>
+          </div>
 
           <UAlert v-if="wizardError" color="error" variant="subtle" icon="i-lucide-circle-alert" :description="wizardError" />
         </form>
@@ -1036,6 +1252,11 @@
                 </div>
               </div>
             </div>
+          </div>
+
+          <div class="rounded-lg border border-default bg-muted/20 px-3 py-2 text-[11px] text-muted" data-testid="wizard-config-summary">
+            <span class="font-medium text-highlighted">即将创建：</span>
+            <span>{{ platformShortLabel(createForm.platform) }} · {{ createConfigSummary }}</span>
           </div>
 
           <UAlert v-if="wizardError" color="error" variant="subtle" icon="i-lucide-circle-alert" :description="wizardError" />
@@ -1533,6 +1754,18 @@ import {
   sortProxiesForPlatform,
   type ProxyBoundSlotEntry,
 } from './teamPoolProxyUtils'
+import {
+  DEFAULT_COMPUTER_OS_OPTIONS,
+  DEFAULT_LOCALE_OPTIONS,
+  DEFAULT_OS_IMAGES,
+  DEFAULT_REGION_OPTIONS,
+  formatAdvancedSummary,
+  formatClaudeSeatBadge,
+  formatGeminiSeatBadge,
+  formatRuntimeDescription,
+  formatRuntimeLabel,
+  resolveCreateFormDefaults,
+} from './teamPoolOnboardingUtils'
 import { useAppStore } from '@/stores/app'
 import { useClipboard } from '@/composables/useClipboard'
 import { extractTeamErrorMessage } from '@/utils/teamFormat'
@@ -1590,21 +1823,21 @@ function setSlotBusy(vmId: string, action: string, busy: boolean): void {
 // ==================== Capabilities & Derived Helpers ====================
 const cragCap = computed(() => capabilities.value?.crag ?? null)
 
-const cragCanAllocate = computed(() => {
-  const c = cragCap.value
-  if (!c) return false
-  return Boolean(c.allowed && c.supported && c.ready && c.available_seats > 0)
-})
+const claudeSeatInfo = computed(() => formatClaudeSeatBadge(cragCap.value))
 
-const cragUnavailableReason = computed(() => {
-  const c = cragCap.value
-  if (!c) return ''
-  if (!c.allowed) return '当前团队策略未开启增强模式权限。'
-  if (!c.supported) return '当前环境暂不支持增强模式。'
-  if (c.state === 'unredeemed' || !c.ready) return '增强模式暂未开放，请使用标准模式。'
-  if (c.available_seats <= 0) return `增强模式可用名额已满（${c.enabled_slots}/${c.total_slots}），请改用标准模式。`
-  return ''
-})
+const geminiCap = computed(() => capabilities.value?.gemini_crag ?? null)
+
+const geminiSeatInfo = computed(() =>
+  formatGeminiSeatBadge(Boolean(geminiCapability.value?.ready), geminiCap.value),
+)
+
+const showGeminiSeatChip = computed(() =>
+  Boolean(geminiCapability.value?.ready || geminiCap.value?.configured),
+)
+
+const cragCanAllocate = computed(() => claudeSeatInfo.value.canAllocate)
+
+const cragUnavailableReason = computed(() => claudeSeatInfo.value.reason)
 
 const platformChoices = computed<TeamPoolPlatformCapability[]>(() => {
   if (capabilities.value?.platforms?.length) {
@@ -2452,35 +2685,19 @@ interface KernelChoiceItem {
 }
 
 function buildKernelChoices(currentDataplane?: TeamPoolDataplane | null): KernelChoiceItem[] {
-  const crag = cragCap.value
+  const seat = claudeSeatInfo.value
   const cragIsCurrent = currentDataplane === 'crag'
-  const cragDisabled = !cragIsCurrent && !cragCanAllocate.value
+  const cragDisabled = !cragIsCurrent && !seat.canAllocate
 
-  let cragBadge = '暂未开放'
-  let cragColor = 'warning'
-  if (!crag) {
-    cragBadge = '检测中'
-    cragColor = 'neutral'
-  } else if (!crag.allowed || !crag.supported) {
-    cragBadge = '不可用'
-    cragColor = 'neutral'
-  } else if (crag.state === 'unredeemed' || !crag.ready) {
-    cragBadge = '暂未开放'
-    cragColor = 'warning'
-  } else if (crag.available_seats <= 0) {
-    cragBadge = cragIsCurrent ? '当前使用中' : '名额已满'
-    cragColor = cragIsCurrent ? 'primary' : 'error'
-  } else {
-    cragBadge = `余 ${crag.available_seats} 名额`
-    cragColor = 'success'
-  }
+  const cragBadge = cragIsCurrent && !seat.canAllocate ? '当前使用中' : seat.text
+  const cragColor = cragIsCurrent && !seat.canAllocate ? 'primary' : seat.color
 
   return [
     {
       id: 'wrap',
       dataplane: 'wrap',
       title: '标准模式',
-      desc: '默认推荐，满足日常账号调用需求。',
+      desc: '默认推荐，无额外席位限制，满足日常调用需求。',
       badgeText: '默认',
       badgeColor: 'success',
       disabled: false,
@@ -2489,7 +2706,7 @@ function buildKernelChoices(currentDataplane?: TeamPoolDataplane | null): Kernel
       id: 'crag',
       dataplane: 'crag',
       title: '增强模式',
-      desc: '可选高级运行模式。',
+      desc: seat.detail ? `高级运行模式（${seat.detail}）。` : '可选高级运行模式，占用 1 个增强席位。',
       badgeText: cragBadge,
       badgeColor: cragColor,
       disabled: cragDisabled,
@@ -2601,11 +2818,21 @@ const authModeTabs = computed<Array<{ key: AuthMode; label: string }>>(() => {
   ]
 })
 
+const advancedOptionsOpen = ref(false)
+
 const createForm = reactive<{
   platform: TeamPoolPlatformId
   dataplane: TeamPoolDataplane
   runtimeType: TeamPoolRuntimeType
   memory: string
+  vcpus: number
+  diskGb: number
+  kernel: string
+  computerOs: string
+  region: string
+  locale: string
+  autoStart: boolean
+  credential: string
   name: string
   mode: ProxyModeChoice
   proxyId: string | null
@@ -2615,12 +2842,33 @@ const createForm = reactive<{
   dataplane: 'wrap',
   runtimeType: 'docker',
   memory: '1g',
+  vcpus: 2,
+  diskGb: 1,
+  kernel: 'ubuntu-24.04',
+  computerOs: 'macos',
+  region: 'auto',
+  locale: 'en_US.UTF-8',
+  autoStart: true,
+  credential: '',
   name: '',
   mode: 'auto',
   proxyId: null,
   proxyUrl: '',
 })
 const creatingSlot = ref(false)
+
+function applyPlatformDefaults(id: TeamPoolPlatformId): void {
+  const defs = resolveCreateFormDefaults(id, capabilities.value)
+  createForm.runtimeType = defs.runtimeType
+  createForm.memory = defs.memory
+  createForm.vcpus = defs.vcpus
+  createForm.diskGb = defs.diskGb
+  createForm.kernel = defs.kernel
+  createForm.computerOs = defs.computerOs
+  createForm.region = defs.region
+  createForm.locale = defs.locale
+  createForm.autoStart = defs.autoStart
+}
 
 function selectProxyMode(mode: ProxyModeChoice): void {
   createForm.mode = mode
@@ -2636,14 +2884,11 @@ function selectProxyMode(mode: ProxyModeChoice): void {
 function selectCreatePlatform(id: TeamPoolPlatformId): void {
   createForm.platform = id
   wizardError.value = ''
-  const cap = platformChoices.value.find((p) => p.id === id)
-  const runtimes = cap?.runtimes?.length ? cap.runtimes : id === 'gemini' ? ['crag-gemini'] : ['docker']
-  if (!runtimes.includes(createForm.runtimeType)) {
-    createForm.runtimeType = runtimes[0] as TeamPoolRuntimeType
-  }
+  createForm.credential = ''
   if (id !== 'anthropic') {
     createForm.dataplane = 'wrap'
   }
+  applyPlatformDefaults(id)
   const eligible = availableCreateProxies.value
   if (createForm.mode === 'specific') {
     if (!createForm.proxyId || !eligible.some((p) => p.id === createForm.proxyId)) {
@@ -2654,19 +2899,111 @@ function selectCreatePlatform(id: TeamPoolPlatformId): void {
   }
 }
 
+function selectCreateRuntime(runtime: TeamPoolRuntimeType): void {
+  createForm.runtimeType = runtime
+  wizardError.value = ''
+  if (runtime !== 'kvm' && createForm.kernel === 'crag-debian13') {
+    createForm.kernel = 'ubuntu-24.04'
+  }
+}
+
 const selectedPlatformCap = computed(() =>
   platformChoices.value.find((p) => p.id === createForm.platform) ?? null,
 )
 
+const createRuntimeChoices = computed(() => {
+  if (createForm.platform === 'gemini') return []
+  const runtimes = selectedPlatformCap.value?.runtimes?.length
+    ? selectedPlatformCap.value.runtimes
+    : createForm.platform === 'openai'
+      ? ['host', 'docker']
+      : ['docker']
+  const recommended = createForm.platform === 'openai' ? 'host' : runtimes[0]
+  return runtimes.map((rt) => ({
+    value: rt as TeamPoolRuntimeType,
+    label: formatRuntimeLabel(rt),
+    desc: formatRuntimeDescription(rt, createForm.platform),
+    recommended: rt === recommended,
+  }))
+})
+
 const memoryOptionsList = computed(() =>
   capabilities.value?.memory_options?.length
     ? capabilities.value.memory_options
-    : ['512m', '1g', '2g', '3g'],
+    : ['512m', '1g', '2g', '3g', '4g'],
+)
+
+const memorySelectOptions = computed<SelectOption[]>(() =>
+  memoryOptionsList.value.map((m) => ({ value: m, label: m.toUpperCase() })),
+)
+
+const vcpuBounds = computed(() => ({
+  min: capabilities.value?.create_options?.vcpu_min ?? 1,
+  max: capabilities.value?.create_options?.vcpu_max ?? 4,
+}))
+
+const diskBounds = computed(() => ({
+  min: capabilities.value?.create_options?.disk_gb_min ?? 1,
+  max: capabilities.value?.create_options?.disk_gb_max ?? 20,
+}))
+
+const osImageSelectOptions = computed<SelectOption[]>(() => {
+  const source = capabilities.value?.create_options?.os_images?.length
+    ? capabilities.value.create_options.os_images
+    : DEFAULT_OS_IMAGES
+  const allowCragDebian13 =
+    createForm.platform === 'anthropic' &&
+    createForm.dataplane === 'crag' &&
+    createForm.runtimeType === 'kvm' &&
+    Boolean(capabilities.value?.create_options?.crag_debian13_kvm_ready)
+  return source
+    .filter((item) => !item.crag_only || allowCragDebian13)
+    .map((item) => ({ value: item.id, label: item.label }))
+})
+
+const computerOSSelectOptions = computed<SelectOption[]>(() => {
+  const source = capabilities.value?.create_options?.computer_os_options?.length
+    ? capabilities.value.create_options.computer_os_options
+    : DEFAULT_COMPUTER_OS_OPTIONS
+  return source.map((item) => ({ value: item.id, label: item.label }))
+})
+
+const regionSelectOptions = computed<SelectOption[]>(() => {
+  const source = capabilities.value?.create_options?.region_options?.length
+    ? capabilities.value.create_options.region_options
+    : DEFAULT_REGION_OPTIONS
+  return source.map((item) => ({ value: item.id, label: item.label }))
+})
+
+const localeSelectOptions = computed<SelectOption[]>(() => {
+  const source = capabilities.value?.create_options?.locale_options?.length
+    ? capabilities.value.create_options.locale_options
+    : DEFAULT_LOCALE_OPTIONS
+  return source.map((item) => ({ value: item.id, label: item.label }))
+})
+
+const createConfigSummary = computed(() =>
+  formatAdvancedSummary({
+    platform: createForm.platform,
+    dataplane: createForm.dataplane,
+    runtimeType: createForm.runtimeType,
+    memory: createForm.memory,
+    vcpus: createForm.vcpus,
+    diskGb: createForm.diskGb,
+    kernel: createForm.kernel,
+    computerOs: createForm.computerOs,
+    region: createForm.region,
+    locale: createForm.locale,
+    autoStart: createForm.autoStart,
+  }),
 )
 
 function selectCreateDataplane(dataplane: TeamPoolDataplane): void {
   if (dataplane === 'crag' && !cragCanAllocate.value) return
   createForm.dataplane = dataplane
+  if (dataplane !== 'crag' && createForm.kernel === 'crag-debian13') {
+    createForm.kernel = 'ubuntu-24.04'
+  }
   if (dataplane === 'crag' && createForm.memory === '1g' && memoryOptionsList.value.includes('2g')) {
     createForm.memory = '2g'
   }
@@ -2674,6 +3011,7 @@ function selectCreateDataplane(dataplane: TeamPoolDataplane): void {
 
 const canSubmitCreateSlot = computed(() => {
   if (selectedPlatformCap.value && !selectedPlatformCap.value.ready) return false
+  if (createForm.platform === 'gemini' && !geminiSeatInfo.value.canAllocate) return false
   if (createForm.platform === 'anthropic' && createForm.dataplane === 'crag' && !cragCanAllocate.value) {
     return false
   }
@@ -2714,9 +3052,9 @@ function openCreateWizard(): void {
         : 'anthropic'
   createForm.platform = defaultPlat
   createForm.dataplane = 'wrap'
-  const cap = platformChoices.value.find((p) => p.id === defaultPlat)
-  createForm.runtimeType = (cap?.runtimes?.[0] || (defaultPlat === 'gemini' ? 'crag-gemini' : 'docker')) as TeamPoolRuntimeType
-  createForm.memory = memoryOptionsList.value.includes('1g') ? '1g' : memoryOptionsList.value[0]
+  createForm.credential = ''
+  advancedOptionsOpen.value = false
+  applyPlatformDefaults(defaultPlat)
   createForm.name = ''
   createForm.mode = availableCreateProxies.value.length > 0 ? 'auto' : 'import'
   createForm.proxyId = availableCreateProxies.value[0]?.id ?? null
@@ -2764,14 +3102,32 @@ async function handleCreateSlot(): Promise<void> {
   wizardError.value = ''
   creatingSlot.value = true
 
+  const inlineGeminiCred = createForm.platform === 'gemini' ? createForm.credential.trim() : ''
   const req: CreateTeamPoolSlotRequest = {
     platform: createForm.platform,
-    runtime_type: createForm.runtimeType,
-    memory: createForm.memory,
     proxy_mode: createForm.mode === 'import' ? 'import' : 'pool',
   }
-  if (createForm.platform === 'anthropic') {
-    req.dataplane = createForm.dataplane
+  if (createForm.platform === 'gemini') {
+    if (inlineGeminiCred) {
+      req.credential = inlineGeminiCred
+    }
+  } else {
+    req.runtime_type = createForm.runtimeType
+    if (createForm.runtimeType !== 'host') {
+      req.memory = createForm.memory
+      if (createForm.kernel) req.kernel = createForm.kernel
+    }
+    if (createForm.runtimeType === 'kvm') {
+      req.vcpus = Math.max(vcpuBounds.value.min, Math.min(vcpuBounds.value.max, Math.round(Number(createForm.vcpus) || 2)))
+      req.disk_gb = Math.max(diskBounds.value.min, Math.min(diskBounds.value.max, Math.round(Number(createForm.diskGb) || 1)))
+    }
+    if (createForm.platform === 'anthropic') {
+      req.dataplane = createForm.dataplane
+      if (createForm.computerOs) req.computer_os = createForm.computerOs
+    }
+    if (createForm.region) req.region = createForm.region
+    if (createForm.locale) req.locale = createForm.locale
+    req.auto_start = createForm.autoStart
   }
   if (createForm.name.trim()) req.name = createForm.name.trim()
   if (createForm.mode === 'specific' && createForm.proxyId) {
@@ -2783,9 +3139,18 @@ async function handleCreateSlot(): Promise<void> {
   try {
     const created = await teamPoolAPI.createSlot(props.teamId, req)
     activeSlot.value = created
-    appStore.showSuccess(`已创建槽位 ${slotDisplayName(created)}`)
+    createForm.credential = ''
+    appStore.showSuccess(
+      inlineGeminiCred
+        ? `已创建并导入凭证：${slotDisplayName(created)}`
+        : `已创建槽位 ${slotDisplayName(created)}`,
+    )
     await refreshAll()
     emit('pool-updated')
+    if (inlineGeminiCred) {
+      goToWizardStep(3)
+      return
+    }
     wizardStep.value = 2
     authMode.value = slotPlatform(created) === 'gemini' ? 'credential' : 'pkce'
     if (slotId(created) && created.desktop_supported !== false) {
