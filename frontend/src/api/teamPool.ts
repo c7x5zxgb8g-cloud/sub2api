@@ -74,10 +74,13 @@ export interface TeamPoolGeminiCragCapability {
   configured: boolean
   active: boolean
   ready?: boolean
-  slot_limit: number
-  used_slots: number
-  available_slots: number
+  slot_limit?: number
+  used_slots?: number
+  available_slots?: number
+  reserved_empty_slots?: number
+  host_available_slots?: number
   team_used_slots?: number
+  team_pending_slots?: number
   expires_at?: number | null
   reason?: string | null
 }

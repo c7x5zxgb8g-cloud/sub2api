@@ -114,6 +114,63 @@ describe('teamPoolOnboardingUtils', () => {
     expect(avail.canAllocate).toBe(true)
     expect(avail.text).toBe('余 2/4 席')
     expect(avail.detail).toContain('平台已用 2/4')
+
+    const reservedAvail = formatGeminiSeatBadge(true, {
+      configured: true,
+      active: true,
+      ready: true,
+      slot_limit: 5,
+      used_slots: 2,
+      reserved_empty_slots: 1,
+      available_slots: 2,
+      team_used_slots: 1,
+    })
+    expect(reservedAvail.canAllocate).toBe(true)
+    expect(reservedAvail.color).toBe('success')
+    expect(reservedAvail.text).toBe('余 2/5 席')
+    expect(reservedAvail.detail).toBe('本团队已用 1 席 · 平台已占席 2 · 预留空槽 1 · 总 5')
+    expect(reservedAvail.detail).not.toMatch(FORBIDDEN_BRAND_RE)
+
+    const reservedFull = formatGeminiSeatBadge(true, {
+      configured: true,
+      active: true,
+      ready: false,
+      slot_limit: 3,
+      used_slots: 1,
+      reserved_empty_slots: 2,
+      available_slots: 0,
+      team_used_slots: 0,
+    })
+    expect(reservedFull.canAllocate).toBe(false)
+    expect(reservedFull.color).toBe('error')
+    expect(reservedFull.text).toBe('已满 3/3')
+    expect(reservedFull.detail).toBe('本团队暂未占用 · 平台已占席 1 · 预留空槽 2 · 总 3')
+    expect(reservedFull.reason).not.toMatch(FORBIDDEN_BRAND_RE)
+
+    const inactive = formatGeminiSeatBadge(true, {
+      configured: true,
+      active: false,
+      ready: false,
+      slot_limit: 2,
+      used_slots: 0,
+      available_slots: 0,
+      team_used_slots: 0,
+    })
+    expect(inactive.canAllocate).toBe(false)
+    expect(inactive.color).toBe('warning')
+    expect(inactive.text).toBe('未激活')
+    expect(inactive.reason).not.toMatch(FORBIDDEN_BRAND_RE)
+
+    const strippedTeamCap = formatGeminiSeatBadge(true, {
+      configured: true,
+      active: true,
+      ready: true,
+      team_used_slots: 2,
+    })
+    expect(strippedTeamCap.canAllocate).toBe(true)
+    expect(strippedTeamCap.color).toBe('success')
+    expect(strippedTeamCap.text).toBe('已就绪')
+    expect(strippedTeamCap.detail).toBe('本团队已用 2 席')
   })
 
   it('resolves platform-specific defaults and concise summary without leaking internals', () => {
@@ -183,7 +240,27 @@ describe('teamPoolOnboardingUtils', () => {
     expect(isSlotPendingOnboarding({ id: 'vm-2', status: 'stopped', auth_status: 'unbound' })).toBe(true)
     expect(isSlotPendingOnboarding({ id: 'vm-3', status: 'running', auth_status: 'unauthorized' })).toBe(true)
     expect(isSlotPendingOnboarding({ id: 'gemini-1', status: 'ready', auth_status: 'authorizing' })).toBe(true)
+    expect(isSlotPendingOnboarding({ id: 'gemini-u1', platform: 'gemini', status: 'stopped', auth_status: 'unverified' })).toBe(true)
+    expect(isSlotPendingOnboarding({ id: 'gemini-r1', platform: 'gemini', status: 'ready', auth_status: 'reauth_required' })).toBe(true)
 
+    expect(
+      isSlotPendingOnboarding({
+        id: 'gemini-u2',
+        platform: 'gemini',
+        status: 'ready',
+        auth_status: 'unverified',
+        account_email: 'verified@gmail.com',
+      }),
+    ).toBe(false)
+    expect(
+      isSlotPendingOnboarding({
+        id: 'gemini-r2',
+        platform: 'gemini',
+        status: 'ready',
+        auth_status: 'reauth_required',
+        account_email: 'existing@gmail.com',
+      }),
+    ).toBe(false)
     expect(
       isSlotPendingOnboarding({
         id: 'gemini-2',

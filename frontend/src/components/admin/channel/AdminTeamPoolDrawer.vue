@@ -532,7 +532,7 @@
     <template #footer>
       <div class="flex items-center justify-between gap-2 w-full">
         <button
-          v-if="rebindSlotTarget?.proxy_id"
+          v-if="rebindSlotTarget?.proxy_id && normalizeSlotPlatform(rebindSlotTarget) !== 'gemini'"
           type="button"
           class="btn btn-secondary text-xs"
           :disabled="rebindSaving"
@@ -707,6 +707,23 @@
           </label>
         </div>
       </details>
+
+      <div
+        v-if="createDraft.platform === 'gemini'"
+        class="rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-blue-800 dark:border-blue-800/60 dark:bg-blue-950/30 dark:text-blue-200"
+        data-testid="admin-drawer-gemini-empty-slot-note"
+      >
+        预建 Gemini 空槽不消耗内存，也不提前扣减 CRAG 付费席位；团队完成 Refresh Token 导入或 Google OAuth 授权后会自动激活占席。
+      </div>
+
+      <p
+        v-if="geminiCountExceedsAvailable"
+        role="alert"
+        class="rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200"
+        data-testid="admin-drawer-gemini-count-warning"
+      >
+        当前仅剩 {{ geminiSeatInfo.available }} 个可分配席位，请调小预建数量
+      </p>
 
       <p v-if="createError" role="alert" class="rounded-lg bg-red-50 px-3 py-2 text-red-700 dark:bg-red-900/20 dark:text-red-300">
         {{ createError }}
@@ -1091,8 +1108,15 @@ const adminCreateSummary = computed(() =>
   })
 )
 
+const geminiCountExceedsAvailable = computed(() =>
+  createDraft.platform === 'gemini' &&
+  (capabilities.value?.gemini_crag?.slot_limit ?? 0) > 0 &&
+  createDraft.count > geminiSeatInfo.value.available
+)
+
 const canSubmitAdminCreate = computed(() => {
   if (createDraft.platform === 'gemini' && !geminiSeatInfo.value.canAllocate) return false
+  if (geminiCountExceedsAvailable.value) return false
   if (createDraft.platform === 'anthropic' && createDraft.dataplane === 'crag' && !claudeSeatInfo.value.canAllocate) return false
   if (createDraft.proxyMode === 'specific' && !createDraft.proxyId) return false
   if (createDraft.proxyMode === 'import' && !createDraft.proxyUrl.trim()) return false
@@ -1130,7 +1154,7 @@ function slotNeedsRecover(slot: TeamPoolSlot): boolean {
 
 function canSwitchKernel(slot: TeamPoolSlot): boolean {
   const p = normalizeSlotPlatform(slot)
-  return p === 'anthropic' || p === 'gemini'
+  return p === 'anthropic'
 }
 
 const platformTabs = computed(() => [

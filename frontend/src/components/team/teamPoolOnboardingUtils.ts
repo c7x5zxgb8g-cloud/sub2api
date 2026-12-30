@@ -212,9 +212,16 @@ export function formatGeminiSeatBadge(
 
   const limit = Number(geminiCrag.slot_limit ?? 0)
   const used = Number(geminiCrag.used_slots ?? 0)
+  const reserved = Math.max(0, Number(geminiCrag.reserved_empty_slots ?? 0))
   const avail = Math.max(0, Number(geminiCrag.available_slots ?? 0))
   const teamUsed = Number(geminiCrag.team_used_slots ?? 0)
   const teamDetail = teamUsed > 0 ? `本团队已用 ${teamUsed} 席` : '本团队暂未占用'
+  const platformDetail =
+    limit > 0
+      ? reserved > 0
+        ? `平台已占席 ${used} · 预留空槽 ${reserved} · 总 ${limit}`
+        : `平台已用 ${used}/${limit}`
+      : ''
 
   if (!geminiCrag.active) {
     return {
@@ -228,15 +235,16 @@ export function formatGeminiSeatBadge(
   }
 
   if (limit > 0 && avail <= 0) {
+    const occupied = Math.min(limit, used + reserved)
     return {
-      text: `已满 ${used}/${limit}`,
+      text: `已满 ${occupied}/${limit}`,
       color: 'error',
-      detail: `${teamDetail} · 平台 ${used}/${limit}`,
+      detail: `${teamDetail} · ${platformDetail}`,
       available: 0,
       canAllocate: false,
       reason:
         String(geminiCrag.reason || '').trim() ||
-        `平台 Gemini 席位已满（已用 ${used}/${limit}），请释放闲置账号或联系平台管理员扩容。`,
+        `平台 Gemini 席位已满（已占席 ${used}${reserved > 0 ? `，预留空槽 ${reserved}` : ''}，总 ${limit}），请释放闲置账号或联系平台管理员扩容。`,
     }
   }
 
@@ -244,7 +252,7 @@ export function formatGeminiSeatBadge(
     return {
       text: `余 ${avail}/${limit} 席`,
       color: 'success',
-      detail: `${teamDetail} · 平台已用 ${used}/${limit}`,
+      detail: `${teamDetail} · ${platformDetail}`,
       available: avail,
       canAllocate: true,
       reason: '',
@@ -386,6 +394,8 @@ const PENDING_AUTH_STATUS_SET = new Set([
   'unbound',
   'unauthorized',
   'unauthenticated',
+  'unverified',
+  'reauth_required',
   'pending',
   'none',
   'init',
