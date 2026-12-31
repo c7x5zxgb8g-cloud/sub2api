@@ -244,3 +244,73 @@ func (h *TeamExclusivePoolHandler) ReleaseProxyOwner(c *gin.Context) {
 	}
 	response.Success(c, gin.H{"deleted": proxyID})
 }
+
+type CreateTeamPendingSlotRequest struct {
+	ID            string `json:"id"`
+	Platform      string `json:"platform"`
+	Name          string `json:"name"`
+	VM2APIOwnerID string `json:"vm2api_owner_id"`
+}
+
+// ListPendingSlots returns placeholder slots (optionally filtered by ?team_id=).
+// GET /api/v1/admin/teams/pending-slots
+func (h *TeamExclusivePoolHandler) ListPendingSlots(c *gin.Context) {
+	var teamID int64
+	if raw := strings.TrimSpace(c.Query("team_id")); raw != "" {
+		parsed, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || parsed <= 0 {
+			response.BadRequest(c, "Invalid team_id query parameter")
+			return
+		}
+		teamID = parsed
+	}
+	items, err := h.service.ListPendingSlots(c.Request.Context(), teamID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"items": items})
+}
+
+// CreatePendingSlot creates a local placeholder slot for a team awaiting proxy binding.
+// POST /api/v1/admin/teams/:id/pending-slots
+func (h *TeamExclusivePoolHandler) CreatePendingSlot(c *gin.Context) {
+	teamID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || teamID <= 0 {
+		response.BadRequest(c, "Invalid team ID")
+		return
+	}
+	var req CreateTeamPendingSlotRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	saved, err := h.service.CreatePendingSlot(c.Request.Context(), &service.TeamPendingSlot{
+		ID:            req.ID,
+		TeamID:        teamID,
+		Platform:      req.Platform,
+		Name:          req.Name,
+		VM2APIOwnerID: req.VM2APIOwnerID,
+	})
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, saved)
+}
+
+// DeletePendingSlot removes a team's placeholder slot.
+// DELETE /api/v1/admin/teams/:id/pending-slots/:slotId
+func (h *TeamExclusivePoolHandler) DeletePendingSlot(c *gin.Context) {
+	teamID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || teamID <= 0 {
+		response.BadRequest(c, "Invalid team ID")
+		return
+	}
+	slotID := strings.TrimSpace(c.Param("slotId"))
+	if err := h.service.DeletePendingSlot(c.Request.Context(), teamID, slotID); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"deleted": slotID})
+}

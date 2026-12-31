@@ -789,3 +789,103 @@ func (r *teamExclusivePoolRepository) ReleaseProxyOwner(ctx context.Context, tea
 	)
 	return err
 }
+
+func (r *teamExclusivePoolRepository) ListPendingSlots(ctx context.Context, teamID int64) ([]service.TeamPendingSlot, error) {
+	if r == nil || r.db == nil {
+		return []service.TeamPendingSlot{}, nil
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if teamID > 0 {
+		rows, err = r.db.QueryContext(ctx,
+			`SELECT id, team_id, platform, name, vm2api_owner_id, created_at, updated_at
+			   FROM team_pending_slots
+			  WHERE team_id = $1
+			  ORDER BY created_at ASC, id ASC`,
+			teamID,
+		)
+	} else {
+		rows, err = r.db.QueryContext(ctx,
+			`SELECT id, team_id, platform, name, vm2api_owner_id, created_at, updated_at
+			   FROM team_pending_slots
+			  ORDER BY created_at ASC, id ASC`,
+		)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	items := make([]service.TeamPendingSlot, 0)
+	for rows.Next() {
+		var item service.TeamPendingSlot
+		if err := rows.Scan(
+			&item.ID,
+			&item.TeamID,
+			&item.Platform,
+			&item.Name,
+			&item.VM2APIOwnerID,
+			&item.CreatedAt,
+			&item.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func (r *teamExclusivePoolRepository) CreatePendingSlot(ctx context.Context, slot *service.TeamPendingSlot) (*service.TeamPendingSlot, error) {
+	if r == nil || r.db == nil {
+		return nil, service.ErrServiceUnavailable
+	}
+	var exists bool
+	if err := r.db.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM teams WHERE id = $1 AND deleted_at IS NULL)`,
+		slot.TeamID,
+	).Scan(&exists); err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, infraerrors.NotFound("TEAM_NOT_FOUND", "team not found")
+	}
+
+	var rec service.TeamPendingSlot
+	err := r.db.QueryRowContext(ctx,
+		`INSERT INTO team_pending_slots (id, team_id, platform, name, vm2api_owner_id, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
+		 RETURNING id, team_id, platform, name, vm2api_owner_id, created_at, updated_at`,
+		slot.ID, slot.TeamID, slot.Platform, slot.Name, slot.VM2APIOwnerID,
+	).Scan(&rec.ID, &rec.TeamID, &rec.Platform, &rec.Name, &rec.VM2APIOwnerID, &rec.CreatedAt, &rec.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return &rec, nil
+}
+
+func (r *teamExclusivePoolRepository) DeletePendingSlot(ctx context.Context, teamID int64, slotID string) error {
+	if r == nil || r.db == nil {
+		return service.ErrServiceUnavailable
+	}
+	var existingTeamID int64
+	err := r.db.QueryRowContext(ctx,
+		`SELECT team_id FROM team_pending_slots WHERE id = $1`,
+		slotID,
+	).Scan(&existingTeamID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if existingTeamID != teamID {
+		return service.ErrTeamPendingSlotOwnership
+	}
+	_, err = r.db.ExecContext(ctx,
+		`DELETE FROM team_pending_slots WHERE id = $1 AND team_id = $2`,
+		slotID, teamID,
+	)
+	return err
+}

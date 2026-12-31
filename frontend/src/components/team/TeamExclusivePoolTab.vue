@@ -523,6 +523,7 @@
               <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
                 <span>代理：{{ slotProxyDisplayWithOrigin(activeSlot) }}</span>
                 <UButton
+                  v-if="!isSlotLocalPlaceholder(activeSlot)"
                   color="neutral"
                   variant="outline"
                   size="xs"
@@ -645,8 +646,100 @@
             </p>
           </div>
 
+          <div
+            v-if="activeSlot && isSlotLocalPlaceholder(activeSlot)"
+            class="space-y-4 rounded-xl border border-amber-300 bg-amber-50/50 p-4 dark:border-amber-700/70 dark:bg-amber-950/25"
+            data-testid="wizard-inline-bind-proxy-card"
+          >
+            <div>
+              <p class="text-sm font-semibold text-highlighted">第一步：绑定出口代理</p>
+              <p class="mt-0.5 text-xs text-muted">
+                该槽位为本地占位空槽。请先绑定代理（默认使用「我的自定义代理」），绑定完成后将自动启动并解锁下方授权步骤。
+              </p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                class="rounded-xl border p-3 text-left text-xs transition-colors"
+                :class="inlineProxyMode === 'custom'
+                  ? 'border-primary-500 bg-white text-highlighted shadow-sm dark:bg-dark-800'
+                  : 'border-default bg-white/40 text-muted hover:bg-white/70 dark:bg-dark-900/40'"
+                data-testid="inline-bind-proxy-mode-custom"
+                @click="inlineProxyMode = 'custom'; inlineProxyError = ''"
+              >
+                <p class="font-semibold text-highlighted">我的自定义代理</p>
+                <p class="mt-1 leading-5 text-muted">填入该账号专属代理（推荐）</p>
+              </button>
+              <button
+                type="button"
+                class="rounded-xl border p-3 text-left text-xs transition-colors"
+                :class="inlineProxyMode === 'pool'
+                  ? 'border-primary-500 bg-white text-highlighted shadow-sm dark:bg-dark-800'
+                  : 'border-default bg-white/40 text-muted hover:bg-white/70 dark:bg-dark-900/40'"
+                data-testid="inline-bind-proxy-mode-pool"
+                @click="inlineProxyMode = 'pool'; inlineProxyError = ''"
+              >
+                <p class="font-semibold text-highlighted">系统默认代理池</p>
+                <p class="mt-1 leading-5 text-muted">选用平台维护的空闲代理</p>
+              </button>
+            </div>
+
+            <div v-if="inlineProxyMode === 'custom'" class="space-y-2">
+              <UFormField label="自定义代理地址" required>
+                <UInput
+                  v-model.trim="inlineCustomProxyUrl"
+                  class="font-mono text-xs"
+                  placeholder="socks5://user:pass@host:port 或 host:port:user:pass"
+                  data-testid="inline-bind-proxy-url-input"
+                />
+              </UFormField>
+            </div>
+            <div v-else class="space-y-2">
+              <UAlert
+                v-if="inlinePoolProxyOptions.length === 0"
+                color="warning"
+                variant="subtle"
+                icon="i-lucide-triangle-alert"
+                description="系统代理池当前暂无可用于该平台的空闲名额，请切回「我的自定义代理」填入专属代理。"
+              />
+              <template v-else>
+                <UFormField label="指定代理（可选，留空自动分配）">
+                  <Select
+                    v-model="inlinePoolProxyId"
+                    :options="inlinePoolProxyOptions"
+                    searchable
+                    placeholder="留空自动挑选负载最低的空闲代理"
+                    empty-text="暂无可用代理"
+                  />
+                </UFormField>
+              </template>
+            </div>
+
+            <UAlert
+              v-if="inlineProxyError"
+              color="error"
+              variant="subtle"
+              icon="i-lucide-circle-alert"
+              :description="inlineProxyError"
+            />
+
+            <div class="flex justify-end">
+              <UButton
+                color="primary"
+                size="sm"
+                icon="i-lucide-link-2"
+                :label="inlineProxyMode === 'custom' ? '检测绑定并进入上号' : '绑定并进入上号'"
+                :loading="inlineBindingProxy"
+                :disabled="inlineBindingProxy || (inlineProxyMode === 'custom' && !inlineCustomProxyUrl.trim()) || (inlineProxyMode === 'pool' && inlinePoolProxyOptions.length === 0)"
+                data-testid="inline-bind-proxy-submit-btn"
+                @click="handleInlineBindProxy"
+              />
+            </div>
+          </div>
+
           <!-- Platform-aware Auth Mode Tabs -->
-          <div class="overflow-hidden rounded-xl border border-default">
+          <div v-else class="overflow-hidden rounded-xl border border-default">
             <div class="flex flex-wrap border-b border-default bg-muted/30" role="tablist">
               <button
                 v-for="tab in authModeTabs"
@@ -1357,6 +1450,7 @@ import {
 } from './teamPoolProxyUtils'
 import {
   formatClaudeSeatBadge,
+  isSlotLocalPlaceholder,
   isSlotPendingOnboarding,
 } from './teamPoolOnboardingUtils'
 import { useAppStore } from '@/stores/app'
@@ -1542,6 +1636,9 @@ const pendingAllSlotsCount = computed(() => slots.value.filter(isSlotPendingOnbo
 const teamCustomProxies = computed(() => proxies.value.filter((p) => !p.is_public))
 
 function slotProxyDisplayWithOrigin(slot: TeamPoolSlot): string {
+  if (isSlotLocalPlaceholder(slot)) {
+    return '本地占位（上号时绑定代理）'
+  }
   const pid = slot.proxy_id ? String(slot.proxy_id) : ''
   const found = pid ? proxies.value.find((p) => p.id === pid) : undefined
   if (!found && !slot.proxy_label && !slot.proxy_url && !slot.exit_ip) {
@@ -2019,7 +2116,7 @@ function slotBoundProxyId(slot: TeamPoolSlot): string {
 
 function openRebindProxyDialog(slot: TeamPoolSlot): void {
   rebindProxyTarget.value = slot
-  proxySwitchMode.value = 'custom'
+  proxySwitchMode.value = isSlotLocalPlaceholder(slot) ? 'custom' : 'custom'
   customProxyUrl.value = ''
   rebindProxyId.value = null
   rebindProxyError.value = ''
@@ -2029,6 +2126,18 @@ function closeRebindProxyDialog(): void {
   if (rebindingProxy.value) return
   rebindProxyTarget.value = null
   rebindProxyError.value = ''
+}
+
+function applySlotReplacement(previousId: string, nextSlot: TeamPoolSlot): void {
+  const idx = slots.value.findIndex((s) => slotId(s) === previousId)
+  if (idx >= 0) {
+    slots.value[idx] = nextSlot
+  } else {
+    slots.value.push(nextSlot)
+  }
+  if (activeSlot.value && slotId(activeSlot.value) === previousId) {
+    activeSlot.value = nextSlot
+  }
 }
 
 async function handleConfirmRebindProxy(): Promise<void> {
@@ -2050,11 +2159,7 @@ async function handleConfirmRebindProxy(): Promise<void> {
         : { mode: 'pool', proxy_id: rebindProxyId.value || undefined },
     )
     if (res?.slot) {
-      const idx = slots.value.findIndex((s) => slotId(s) === vmId)
-      if (idx >= 0) slots.value[idx] = res.slot
-      if (activeSlot.value && slotId(activeSlot.value) === vmId) {
-        activeSlot.value = res.slot
-      }
+      applySlotReplacement(res.previous_vm_id || vmId, res.slot)
     }
     appStore.showSuccess(
       proxySwitchMode.value === 'custom'
@@ -2273,6 +2378,66 @@ const activeSlotDesktopSupported = computed(() =>
   activeSlot.value ? activeSlot.value.desktop_supported !== false : true,
 )
 
+// Inline proxy binding state for local placeholder empty slots
+const inlineProxyMode = ref<'custom' | 'pool'>('custom')
+const inlineCustomProxyUrl = ref('')
+const inlinePoolProxyId = ref<string | null>(null)
+const inlineBindingProxy = ref(false)
+const inlineProxyError = ref('')
+
+const inlinePoolProxyOptions = computed<SelectOption[]>(() => {
+  const target = activeSlot.value
+  if (!target) return []
+  const plat: TeamPoolPlatformId = slotPlatform(target)
+  const eligible = sortProxiesForPlatform(
+    proxies.value.filter((p) => hasProxyCapacityForPlatform(p, plat, slots.value)),
+    plat,
+    slots.value,
+  )
+  return eligible.map((p) => ({
+    value: p.id,
+    label: formatProxyCapacityOptionLabel(p, maskProxyUrl(p), plat, slots.value),
+  }))
+})
+
+async function handleInlineBindProxy(): Promise<void> {
+  const target = activeSlot.value
+  if (!target || inlineBindingProxy.value) return
+  if (inlineProxyMode.value === 'custom' && !inlineCustomProxyUrl.value.trim()) {
+    inlineProxyError.value = '请输入自定义代理地址'
+    return
+  }
+  inlineBindingProxy.value = true
+  inlineProxyError.value = ''
+  const oldVmId = slotId(target)
+  try {
+    const res = await teamPoolAPI.switchSlotProxy(
+      props.teamId,
+      oldVmId,
+      inlineProxyMode.value === 'custom'
+        ? { mode: 'custom', proxy_url: inlineCustomProxyUrl.value.trim(), auto_start: true }
+        : { mode: 'pool', proxy_id: inlinePoolProxyId.value || undefined, auto_start: true },
+    )
+    if (res?.slot) {
+      applySlotReplacement(res.previous_vm_id || oldVmId, res.slot)
+      if (slotPlatform(res.slot) !== 'gemini' && res.slot.desktop_supported !== false) {
+        await syncDesktopState(slotId(res.slot))
+      }
+    }
+    inlineCustomProxyUrl.value = ''
+    inlinePoolProxyId.value = null
+    appStore.showSuccess(
+      inlineProxyMode.value === 'custom'
+        ? '已绑定自定义代理并就绪，请继续完成账号授权'
+        : '已绑定代理池并就绪，请继续完成账号授权',
+    )
+  } catch (err) {
+    inlineProxyError.value = extractTeamErrorMessage(err, '绑定代理失败，请检查代理地址与连通性')
+  } finally {
+    inlineBindingProxy.value = false
+  }
+}
+
 const onboardSteps = [
   { index: 2 as const, display: 1, label: '授权上号' },
   { index: 3 as const, display: 2, label: '上线初始化' },
@@ -2320,8 +2485,9 @@ function resetWizardTransientState(): void {
 
 async function openResumeWizard(slot: TeamPoolSlot): Promise<void> {
   const vmId = slotId(slot)
-  // Auto-wake idle pre-provisioned Claude/Codex empty slots before onboarding.
-  if (slotPlatform(slot) !== 'gemini' && !isSlotRunning(slot) && vmId) {
+  const isPlaceholder = isSlotLocalPlaceholder(slot)
+  // Auto-wake idle pre-provisioned Claude/Codex empty slots before onboarding (skip for local placeholders).
+  if (!isPlaceholder && slotPlatform(slot) !== 'gemini' && !isSlotRunning(slot) && vmId) {
     setSlotBusy(vmId, 'onboard', true)
     try {
       await teamPoolAPI.startSlot(props.teamId, vmId)
@@ -2340,12 +2506,16 @@ async function openResumeWizard(slot: TeamPoolSlot): Promise<void> {
   stopBootstrapPolling()
   disconnectDesktopWs()
   resetWizardTransientState()
+  inlineProxyMode.value = 'custom'
+  inlineCustomProxyUrl.value = ''
+  inlinePoolProxyId.value = null
+  inlineProxyError.value = ''
   activeSlot.value = slot
   const plat = slotPlatform(slot)
   authMode.value = plat === 'gemini' ? 'shell' : plat === 'anthropic' ? 'pkce' : 'credential'
   wizardStep.value = 2
   wizardOpen.value = true
-  if (slot.desktop_supported !== false) {
+  if (!isPlaceholder && slot.desktop_supported !== false) {
     await syncDesktopState(slotId(slot))
   }
 }

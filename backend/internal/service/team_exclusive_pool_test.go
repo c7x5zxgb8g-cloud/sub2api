@@ -251,6 +251,19 @@ func (r *memTeamExclusivePoolRepo) ReleaseProxyOwner(context.Context, int64, str
 	return nil
 }
 
+func (r *memTeamExclusivePoolRepo) ListPendingSlots(context.Context, int64) ([]TeamPendingSlot, error) {
+	return []TeamPendingSlot{}, nil
+}
+
+func (r *memTeamExclusivePoolRepo) CreatePendingSlot(_ context.Context, slot *TeamPendingSlot) (*TeamPendingSlot, error) {
+	cp := *slot
+	return &cp, nil
+}
+
+func (r *memTeamExclusivePoolRepo) DeletePendingSlot(context.Context, int64, string) error {
+	return nil
+}
+
 func TestTeamExclusivePoolServiceAdjustTeamBalanceValidation(t *testing.T) {
 	svc := NewTeamExclusivePoolService(&memTeamExclusivePoolRepo{})
 	ctx := context.Background()

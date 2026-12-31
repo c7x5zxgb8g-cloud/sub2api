@@ -21,9 +21,10 @@ type stubPoolKey struct {
 }
 
 type stubAdminTeamExclusivePoolRepo struct {
-	pools       map[stubPoolKey]service.TeamExclusivePool
-	quotas      map[int64]service.TeamCRAGQuota
-	proxyOwners map[string]service.TeamExclusiveProxyOwner
+	pools        map[stubPoolKey]service.TeamExclusivePool
+	quotas       map[int64]service.TeamCRAGQuota
+	proxyOwners  map[string]service.TeamExclusiveProxyOwner
+	pendingSlots map[string]service.TeamPendingSlot
 }
 
 func (r *stubAdminTeamExclusivePoolRepo) ListByTeamID(_ context.Context, teamID int64) ([]service.TeamExclusivePool, error) {
@@ -183,6 +184,42 @@ func (r *stubAdminTeamExclusivePoolRepo) ReleaseProxyOwner(_ context.Context, te
 		return service.ErrTeamProxyAlreadyOwned
 	}
 	delete(r.proxyOwners, proxyID)
+	return nil
+}
+
+func (r *stubAdminTeamExclusivePoolRepo) ListPendingSlots(_ context.Context, teamID int64) ([]service.TeamPendingSlot, error) {
+	out := make([]service.TeamPendingSlot, 0)
+	for _, v := range r.pendingSlots {
+		if teamID > 0 && v.TeamID != teamID {
+			continue
+		}
+		out = append(out, v)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+func (r *stubAdminTeamExclusivePoolRepo) CreatePendingSlot(_ context.Context, slot *service.TeamPendingSlot) (*service.TeamPendingSlot, error) {
+	if r.pendingSlots == nil {
+		r.pendingSlots = make(map[string]service.TeamPendingSlot)
+	}
+	now := time.Now()
+	cp := *slot
+	cp.CreatedAt = now
+	cp.UpdatedAt = now
+	r.pendingSlots[cp.ID] = cp
+	return &cp, nil
+}
+
+func (r *stubAdminTeamExclusivePoolRepo) DeletePendingSlot(_ context.Context, teamID int64, slotID string) error {
+	existing, ok := r.pendingSlots[slotID]
+	if !ok {
+		return nil
+	}
+	if existing.TeamID != teamID {
+		return service.ErrTeamPendingSlotOwnership
+	}
+	delete(r.pendingSlots, slotID)
 	return nil
 }
 
@@ -434,4 +471,61 @@ func TestTeamExclusivePoolHandlerProxyOwners(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &listResp))
 	require.Empty(t, listResp.Data.Items)
+}
+
+func TestTeamExclusivePoolHandlerPendingSlots(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := &stubAdminTeamExclusivePoolRepo{pendingSlots: make(map[string]service.TeamPendingSlot)}
+	svc := service.NewTeamExclusivePoolService(repo)
+	h := NewTeamExclusivePoolHandler(svc)
+
+	r := gin.New()
+	r.GET("/api/v1/admin/teams/pending-slots", h.ListPendingSlots)
+	r.POST("/api/v1/admin/teams/:id/pending-slots", h.CreatePendingSlot)
+	r.DELETE("/api/v1/admin/teams/:id/pending-slots/:slotId", h.DeletePendingSlot)
+
+	// Create for team 5
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/teams/5/pending-slots", bytes.NewBufferString(`{"id":"pending-gemini-a1b2c3d4","platform":"gemini","name":"gem-1","vm2api_owner_id":"uuid-5"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	// List all and filtered by team_id
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/admin/teams/pending-slots?team_id=5", nil)
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	var listResp struct {
+		Data struct {
+			Items []service.TeamPendingSlot `json:"items"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &listResp))
+	require.Len(t, listResp.Data.Items, 1)
+	require.Equal(t, "pending-gemini-a1b2c3d4", listResp.Data.Items[0].ID)
+
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/admin/teams/pending-slots?team_id=6", nil)
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &listResp))
+	require.Empty(t, listResp.Data.Items)
+
+	// Delete by wrong team returns 409
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodDelete, "/api/v1/admin/teams/6/pending-slots/pending-gemini-a1b2c3d4", nil)
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusConflict, w.Code)
+
+	// Delete by owner succeeds and re-delete is idempotent
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodDelete, "/api/v1/admin/teams/5/pending-slots/pending-gemini-a1b2c3d4", nil)
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodDelete, "/api/v1/admin/teams/5/pending-slots/pending-gemini-a1b2c3d4", nil)
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
 }

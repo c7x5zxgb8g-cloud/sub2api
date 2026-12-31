@@ -3,6 +3,7 @@ import {
   formatAdvancedSummary,
   formatClaudeSeatBadge,
   formatGeminiSeatBadge,
+  isSlotLocalPlaceholder,
   isSlotPendingOnboarding,
   resolveCreateFormDefaults,
 } from '../teamPoolOnboardingUtils'
@@ -171,6 +172,15 @@ describe('teamPoolOnboardingUtils', () => {
     expect(strippedTeamCap.color).toBe('success')
     expect(strippedTeamCap.text).toBe('已就绪')
     expect(strippedTeamCap.detail).toBe('本团队已用 2 席')
+  })
+
+  it('detects local placeholder slots reliably across all three platforms', () => {
+    expect(isSlotLocalPlaceholder(null)).toBe(false)
+    expect(isSlotLocalPlaceholder({ id: 'vm-1', proxy_id: 'px-1' })).toBe(false)
+    expect(isSlotLocalPlaceholder({ id: 'vm-2', proxy_id: '' })).toBe(true)
+    expect(isSlotLocalPlaceholder({ id: 'vm-3', proxy_id: 'px-1', proxy_placeholder: true })).toBe(true)
+    expect(isSlotLocalPlaceholder({ id: 'pending-gemini-a1b2c3d4', proxy_id: 'px-1' })).toBe(true)
+    expect(isSlotLocalPlaceholder({ id: 'g-1', proxy_id: 'px-1', pending_materialization: true })).toBe(true)
   })
 
   it('resolves platform-specific defaults and concise summary without leaking internals', () => {

@@ -113,7 +113,7 @@ func newTestChannelHealthRouter(t *testing.T) (*gin.Engine, *httptest.Server) {
 	grpRepo := &stubCHHandlerGroupRepo{}
 	accRepo := &stubCHHandlerAccountRepo{}
 	v3Svc := service.NewChannelMonitorV3Service(&stubCHHandlerV3Repo{}, grpRepo)
-	svc := service.ProvideChannelHealthMonitorService(chRepo, grpRepo, accRepo, nil, nil, nil, v3Svc, nil, &config.Config{})
+	svc := service.ProvideChannelHealthMonitorService(chRepo, grpRepo, accRepo, nil, nil, nil, v3Svc, nil, nil, &config.Config{})
 	t.Cleanup(svc.Stop)
 	h := NewChannelHealthHandler(svc)
 

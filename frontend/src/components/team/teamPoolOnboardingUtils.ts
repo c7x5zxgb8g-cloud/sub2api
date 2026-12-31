@@ -414,3 +414,11 @@ export function isSlotPendingOnboarding(slot: TeamPoolSlot): boolean {
   if (boot === 'pending' || boot === 'unauthorized' || boot === 'unbound') return true
   return false
 }
+
+export function isSlotLocalPlaceholder(slot?: TeamPoolSlot | null): boolean {
+  if (!slot) return false
+  if (slot.proxy_placeholder === true || slot.pending_materialization === true) return true
+  const id = String(slot.vm_id || slot.id || '').trim().toLowerCase()
+  if (id.startsWith('pending-gemini-')) return true
+  return !String(slot.proxy_id || '').trim()
+}

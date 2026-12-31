@@ -29,6 +29,7 @@ const (
 var (
 	ErrTeamExclusivePoolNotFound = infraerrors.NotFound("TEAM_EXCLUSIVE_POOL_NOT_FOUND", "team exclusive pool not found")
 	ErrTeamProxyAlreadyOwned     = infraerrors.Conflict("PROXY_ALREADY_OWNED", "proxy is already owned by another team")
+	ErrTeamPendingSlotOwnership  = infraerrors.Conflict("PENDING_SLOT_ALREADY_OWNED", "pending slot is already owned by another team")
 )
 
 // NormalizeTeamExclusivePoolPlatform validates and normalizes a pool platform name.
@@ -144,6 +145,17 @@ type TeamExclusiveProxyOwner struct {
 	UpdatedAt     time.Time `json:"updated_at"`
 }
 
+// TeamPendingSlot persists a local placeholder slot awaiting proxy binding and vm2api materialization.
+type TeamPendingSlot struct {
+	ID            string    `json:"id"`
+	TeamID        int64     `json:"team_id"`
+	Platform      string    `json:"platform"`
+	Name          string    `json:"name"`
+	VM2APIOwnerID string    `json:"vm2api_owner_id"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
 // TeamExclusivePoolRepository manages persistence for team_exclusive_pools.
 type TeamExclusivePoolRepository interface {
 	ListByTeamID(ctx context.Context, teamID int64) ([]TeamExclusivePool, error)
@@ -162,6 +174,9 @@ type TeamExclusivePoolRepository interface {
 	ListProxyOwners(ctx context.Context) ([]TeamExclusiveProxyOwner, error)
 	ClaimProxyOwner(ctx context.Context, teamID int64, proxyID, vm2apiOwnerID string, force bool) (*TeamExclusiveProxyOwner, error)
 	ReleaseProxyOwner(ctx context.Context, teamID int64, proxyID string) error
+	ListPendingSlots(ctx context.Context, teamID int64) ([]TeamPendingSlot, error)
+	CreatePendingSlot(ctx context.Context, slot *TeamPendingSlot) (*TeamPendingSlot, error)
+	DeletePendingSlot(ctx context.Context, teamID int64, slotID string) error
 }
 
 // TeamExclusivePoolService coordinates team exclusive pool metadata, access checks, and BFF notifications.
@@ -411,6 +426,81 @@ func (s *TeamExclusivePoolService) ReleaseProxyOwner(ctx context.Context, teamID
 		return err
 	}
 	return s.repo.ReleaseProxyOwner(ctx, teamID, cleanProxyID)
+}
+
+func normalizePendingSlotID(slotID string) (string, error) {
+	id := strings.TrimSpace(slotID)
+	if id == "" || len([]rune(id)) > 128 {
+		return "", infraerrors.BadRequest("INVALID_PENDING_SLOT_ID", "slot id must be non-empty and at most 128 characters")
+	}
+	return id, nil
+}
+
+// ListPendingSlots returns placeholder slots for teamID, or for all teams when teamID <= 0.
+func (s *TeamExclusivePoolService) ListPendingSlots(ctx context.Context, teamID int64) ([]TeamPendingSlot, error) {
+	if s == nil || s.repo == nil {
+		return nil, ErrServiceUnavailable
+	}
+	items, err := s.repo.ListPendingSlots(ctx, teamID)
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []TeamPendingSlot{}
+	}
+	return items, nil
+}
+
+// CreatePendingSlot validates and persists a placeholder slot for a team.
+func (s *TeamExclusivePoolService) CreatePendingSlot(ctx context.Context, slot *TeamPendingSlot) (*TeamPendingSlot, error) {
+	if s == nil || s.repo == nil {
+		return nil, ErrServiceUnavailable
+	}
+	if slot == nil || slot.TeamID <= 0 {
+		return nil, infraerrors.BadRequest("INVALID_TEAM_ID", "invalid team_id")
+	}
+	cleanID, err := normalizePendingSlotID(slot.ID)
+	if err != nil {
+		return nil, err
+	}
+	rawPlat := strings.TrimSpace(slot.Platform)
+	if rawPlat == "" {
+		rawPlat = TeamExclusivePoolPlatformGemini
+	}
+	normPlatform, err := NormalizeTeamExclusivePoolPlatform(rawPlat)
+	if err != nil {
+		return nil, err
+	}
+	cleanName := strings.TrimSpace(slot.Name)
+	if runes := []rune(cleanName); len(runes) > 128 {
+		cleanName = string(runes[:128])
+	}
+	cleanOwner := strings.TrimSpace(slot.VM2APIOwnerID)
+	if len([]rune(cleanOwner)) > 128 {
+		return nil, infraerrors.BadRequest("INVALID_OWNER_ID", "vm2api_owner_id must be at most 128 characters")
+	}
+	return s.repo.CreatePendingSlot(ctx, &TeamPendingSlot{
+		ID:            cleanID,
+		TeamID:        slot.TeamID,
+		Platform:      normPlatform,
+		Name:          cleanName,
+		VM2APIOwnerID: cleanOwner,
+	})
+}
+
+// DeletePendingSlot idempotently removes slotID if owned by teamID, or returns 409 if owned by another team.
+func (s *TeamExclusivePoolService) DeletePendingSlot(ctx context.Context, teamID int64, slotID string) error {
+	if s == nil || s.repo == nil {
+		return ErrServiceUnavailable
+	}
+	if teamID <= 0 {
+		return infraerrors.BadRequest("INVALID_TEAM_ID", "invalid team_id")
+	}
+	cleanID, err := normalizePendingSlotID(slotID)
+	if err != nil {
+		return err
+	}
+	return s.repo.DeletePendingSlot(ctx, teamID, cleanID)
 }
 
 // NotifyEnsurePool notifies the external team-pool-bff to provision the team's exclusive pool.

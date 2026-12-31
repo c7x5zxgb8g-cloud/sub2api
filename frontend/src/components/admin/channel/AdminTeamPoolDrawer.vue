@@ -596,8 +596,17 @@
         </div>
 
         <div class="space-y-1">
-          <label class="block font-medium text-gray-700 dark:text-gray-200">预建数量 (1–5)</label>
-          <input v-model.number="createDraft.count" type="number" min="1" max="5" step="1" class="input text-xs" />
+          <label class="block font-medium text-gray-700 dark:text-gray-200">
+            预建数量 (1–{{ createDraft.proxyMode === 'local' ? 20 : 5 }})
+          </label>
+          <input
+            v-model.number="createDraft.count"
+            type="number"
+            min="1"
+            :max="createDraft.proxyMode === 'local' ? 20 : 5"
+            step="1"
+            class="input text-xs"
+          />
         </div>
 
         <div v-if="createDraft.platform === 'anthropic'" class="space-y-1">
@@ -627,14 +636,21 @@
         <div class="space-y-1">
           <label class="block font-medium text-gray-700 dark:text-gray-200">出口代理</label>
           <select v-model="createDraft.proxyMode" class="input text-xs">
-            <option value="public">自动使用本机代理池（推荐）</option>
+            <option value="local">本地代理占位（无限建槽，上号时选代理 · 推荐）</option>
+            <option value="public">自动使用本机代理池</option>
             <option value="specific">指定已有代理</option>
             <option value="import">导入新代理</option>
           </select>
         </div>
       </div>
 
-      <div v-if="createDraft.proxyMode === 'specific'" class="space-y-1">
+      <p
+        v-if="createDraft.proxyMode === 'local'"
+        class="rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-[11px] text-blue-800 dark:border-blue-800/60 dark:bg-blue-950/30 dark:text-blue-200"
+      >
+        本地代理占位不占用任何代理名额，可批量预建空槽；团队成员点「立即上号」时自行绑定自定义代理或选择系统代理池后再启动/实例化。
+      </p>
+      <div v-else-if="createDraft.proxyMode === 'specific'" class="space-y-1">
         <label class="block font-medium text-gray-700 dark:text-gray-200">选择代理</label>
         <select v-model="createDraft.proxyId" class="input text-xs">
           <option value="">请选择代理...</option>
@@ -702,8 +718,16 @@
             </select>
           </div>
           <label class="flex items-center gap-2 sm:col-span-2">
-            <input v-model="createDraft.autoStart" type="checkbox" />
-            <span>创建后立即启动（空槽默认关闭以节省内存，用户点「立即上号」时会自动拉起）</span>
+            <input
+              v-model="createDraft.autoStart"
+              type="checkbox"
+              :disabled="createDraft.proxyMode === 'local'"
+            />
+            <span>
+              {{ createDraft.proxyMode === 'local'
+                ? '本地占位模式不立即启动（上号绑定代理后自动启动）'
+                : '创建后立即启动（空槽默认关闭以节省内存，用户点「立即上号」时会自动拉起）' }}
+            </span>
           </label>
         </div>
       </details>
@@ -804,6 +828,26 @@
       </p>
 
       <div
+        v-if="isSlotLocalPlaceholder(importRTTarget)"
+        class="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-4 text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200"
+        data-testid="admin-drawer-import-rt-placeholder-guard"
+      >
+        <p class="font-semibold">该槽位当前为本地占位，尚未绑定出口代理</p>
+        <p class="text-[11px] leading-5 opacity-90">
+          请先绑定自定义代理或选择系统默认代理池，再继续授权上号或导入凭证。
+        </p>
+        <button
+          type="button"
+          class="btn btn-primary h-8 px-3 text-xs"
+          data-testid="admin-drawer-import-rt-bind-proxy-btn"
+          @click="openRebindFromImportModal"
+        >
+          先绑定出口代理
+        </button>
+      </div>
+
+      <template v-else>
+      <div
         v-if="isImportTargetGemini"
         class="flex border-b border-gray-200 dark:border-dark-600"
         role="tablist"
@@ -879,14 +923,15 @@
           {{ importRTError }}
         </p>
       </template>
+      </template>
     </div>
     <template #footer>
       <div class="flex justify-end gap-2">
         <button type="button" class="btn btn-secondary" :disabled="importingSingleRT" @click="closeImportRTModal">
-          {{ isImportTargetGemini && adminOnboardTab === 'oauth' ? '关闭' : '取消' }}
+          {{ isSlotLocalPlaceholder(importRTTarget) || (isImportTargetGemini && adminOnboardTab === 'oauth') ? '关闭' : '取消' }}
         </button>
         <button
-          v-if="!(isImportTargetGemini && adminOnboardTab === 'oauth')"
+          v-if="!isSlotLocalPlaceholder(importRTTarget) && !(isImportTargetGemini && adminOnboardTab === 'oauth')"
           type="button"
           class="btn btn-primary"
           :disabled="importingSingleRT || !importRTInput.trim() || Boolean(importRTDetection?.warning)"
@@ -958,6 +1003,7 @@ import {
   formatClaudeSeatBadge,
   formatGeminiSeatBadge,
   formatRuntimeLabel,
+  isSlotLocalPlaceholder,
   isSlotPendingOnboarding,
   resolveCreateFormDefaults
 } from '@/components/team/teamPoolOnboardingUtils'
@@ -1056,7 +1102,7 @@ const createDraft = reactive<{
   runtimeType: TeamPoolRuntimeType
   count: number
   namePrefix: string
-  proxyMode: 'public' | 'specific' | 'import'
+  proxyMode: 'local' | 'public' | 'specific' | 'import'
   proxyId: string
   proxyUrl: string
   memory: string
@@ -1073,7 +1119,7 @@ const createDraft = reactive<{
   runtimeType: 'kvm',
   count: 1,
   namePrefix: '',
-  proxyMode: 'public',
+  proxyMode: 'local',
   proxyId: '',
   proxyUrl: '',
   memory: '512m',
@@ -1256,6 +1302,7 @@ const proxyById = computed(() => {
 })
 
 function resolveProxyLabel(slot: TeamPoolSlot): string {
+  if (isSlotLocalPlaceholder(slot)) return '本地占位（待绑代理）'
   if (slot.proxy_label) return String(slot.proxy_label)
   if (slot.proxy_id) {
     const found = proxyById.value.get(String(slot.proxy_id))
@@ -1353,7 +1400,7 @@ async function handleSlotAction(action: string, slot: TeamPoolSlot) {
 
   if (action === 'rebind') {
     rebindSlotTarget.value = slot
-    rebindMode.value = 'pool'
+    rebindMode.value = isSlotLocalPlaceholder(slot) ? 'custom' : 'pool'
     selectedRebindProxyId.value = String(slot.proxy_id || '')
     rebindCustomProxyUrl.value = ''
     return
@@ -1460,16 +1507,27 @@ function openCreateSlotModal() {
   createDraft.platform = platformFilter.value === 'all' ? 'anthropic' : platformFilter.value
   createDraft.count = 1
   createDraft.namePrefix = ''
-  createDraft.proxyMode = 'public'
+  createDraft.proxyMode = 'local'
   createDraft.proxyId = ''
   createDraft.proxyUrl = ''
   onAdminCreatePlatformChange()
   createModalOpen.value = true
 }
 
+function openRebindFromImportModal() {
+  if (!importRTTarget.value) return
+  const target = importRTTarget.value
+  importRTTarget.value = null
+  rebindSlotTarget.value = target
+  rebindMode.value = 'custom'
+  selectedRebindProxyId.value = ''
+  rebindCustomProxyUrl.value = ''
+}
+
 async function submitAdminCreateSlots() {
   if (!props.teamId || createSaving.value || !canSubmitAdminCreate.value) return
-  const count = Math.max(1, Math.min(5, Math.round(Number(createDraft.count) || 1)))
+  const maxCount = createDraft.proxyMode === 'local' ? 20 : 5
+  const count = Math.max(1, Math.min(maxCount, Math.round(Number(createDraft.count) || 1)))
   createSaving.value = true
   createError.value = ''
   let okCount = 0
@@ -1477,7 +1535,12 @@ async function submitAdminCreateSlots() {
     for (let i = 1; i <= count; i++) {
       const payload: CreateTeamPoolSlotRequest = {
         platform: createDraft.platform,
-        proxy_mode: createDraft.proxyMode === 'import' ? 'import' : 'pool'
+        proxy_mode:
+          createDraft.proxyMode === 'local'
+            ? 'local'
+            : createDraft.proxyMode === 'import'
+              ? 'import'
+              : 'pool'
       }
       if (createDraft.namePrefix) {
         payload.name = count > 1 ? `${createDraft.namePrefix}-${i}` : createDraft.namePrefix
@@ -1486,7 +1549,7 @@ async function submitAdminCreateSlots() {
         payload.prefer_public_proxy = true
       } else if (createDraft.proxyMode === 'specific') {
         payload.proxy_id = createDraft.proxyId
-      } else {
+      } else if (createDraft.proxyMode === 'import') {
         payload.proxy_url = createDraft.proxyUrl.trim()
       }
       if (createDraft.platform !== 'gemini') {
@@ -1505,7 +1568,7 @@ async function submitAdminCreateSlots() {
         }
         if (createDraft.region) payload.region = createDraft.region
         if (createDraft.locale) payload.locale = createDraft.locale
-        payload.auto_start = createDraft.autoStart
+        payload.auto_start = createDraft.proxyMode === 'local' ? false : createDraft.autoStart
       }
       await adminCreateTeamPoolSlot(props.teamId, payload)
       okCount++

@@ -47,9 +47,12 @@ func RegisterAdminRoutes(
 	}
 	if h.Admin != nil && h.Admin.TeamExclusivePool != nil {
 		admin.GET("/teams/exclusive-pools", middleware.AdminOnly(), h.Admin.TeamExclusivePool.List)
+		admin.GET("/teams/pending-slots", middleware.AdminOnly(), h.Admin.TeamExclusivePool.ListPendingSlots)
 		admin.GET("/teams/proxy-owners", middleware.AdminOnly(), h.Admin.TeamExclusivePool.ListProxyOwners)
 		admin.GET("/teams/:id/exclusive-pool", middleware.AdminOnly(), h.Admin.TeamExclusivePool.Get)
 		admin.PUT("/teams/:id/exclusive-pool", middleware.AdminOnly(), h.Admin.TeamExclusivePool.Upsert)
+		admin.POST("/teams/:id/pending-slots", middleware.AdminOnly(), h.Admin.TeamExclusivePool.CreatePendingSlot)
+		admin.DELETE("/teams/:id/pending-slots/:slotId", middleware.AdminOnly(), h.Admin.TeamExclusivePool.DeletePendingSlot)
 		admin.PUT("/teams/:id/proxy-owners/:proxyId", middleware.AdminOnly(), h.Admin.TeamExclusivePool.ClaimProxyOwner)
 		admin.DELETE("/teams/:id/proxy-owners/:proxyId", middleware.AdminOnly(), h.Admin.TeamExclusivePool.ReleaseProxyOwner)
 		admin.PUT("/teams/:id/crag-quota", middleware.AdminOnly(), h.Admin.TeamExclusivePool.UpdateCRAGQuota)

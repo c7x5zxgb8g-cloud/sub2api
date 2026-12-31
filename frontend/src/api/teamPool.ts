@@ -291,6 +291,8 @@ export interface TeamPoolSlot {
   proxy_id?: string | null
   proxy_url?: string | null
   proxy_label?: string | null
+  proxy_placeholder?: boolean
+  pending_materialization?: boolean
   exit_ip?: string | null
   auth_status?: string | null
   bootstrap_status?: string | null
@@ -342,7 +344,7 @@ export interface CreateTeamPoolSlotRequest {
   auto_start?: boolean
   prefer_public_proxy?: boolean
   credential?: string
-  proxy_mode: 'pool' | 'import'
+  proxy_mode: 'local' | 'pool' | 'import'
   proxy_id?: string
   proxy_url?: string
 }
@@ -351,12 +353,16 @@ export interface SwitchSlotProxyRequest {
   mode: 'pool' | 'custom'
   proxy_id?: string
   proxy_url?: string
+  auto_start?: boolean
 }
 
 export interface SwitchSlotProxyResult {
   ok?: boolean
   proxy_id?: string
   previous_proxy_id?: string
+  materialized?: boolean
+  previous_vm_id?: string
+  vm_id?: string
   slot?: TeamPoolSlot
   message?: string
 }
