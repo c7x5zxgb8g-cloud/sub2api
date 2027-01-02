@@ -168,69 +168,152 @@
           </div>
         </div>
 
-        <!-- Row 2: Batch Discount Bar -->
+        <!-- Row 2: Quick Pricing Bar (By Cost + Profit / By Discount Ratio) -->
         <div class="flex flex-wrap items-center gap-2 rounded-lg bg-gray-50 px-3 py-2 text-xs dark:bg-dark-800">
-          <span class="font-medium text-gray-700 dark:text-gray-200">
-            {{ t('admin.channels.workbench.batchTitle') }}:
-          </span>
-          <select
-            v-model="batchBasis"
-            class="input h-7 w-auto py-0 pl-2 pr-7 text-xs"
-            :aria-label="t('admin.channels.workbench.batchBasis')"
-          >
-            <option value="ref">{{ t('admin.channels.workbench.basisRef') }}</option>
-            <option value="sell">{{ t('admin.channels.workbench.basisSell') }}</option>
-          </select>
-
-          <label class="inline-flex items-center gap-1.5 text-gray-600 dark:text-gray-300">
-            <span>{{ t('admin.channels.workbench.costDiscount') }}</span>
-            <input
-              v-model="batchCostRate"
-              type="number"
-              step="0.05"
-              min="0"
-              class="input h-7 w-20 px-2 text-xs"
-              placeholder="0.2"
-              @focus="batchChipTarget = 'cost'"
-            />
-          </label>
-
-          <label class="inline-flex items-center gap-1.5 text-gray-600 dark:text-gray-300">
-            <span>{{ t('admin.channels.workbench.sellDiscount') }}</span>
-            <input
-              v-model="batchSellRate"
-              type="number"
-              step="0.05"
-              min="0"
-              class="input h-7 w-20 px-2 text-xs"
-              placeholder="0.3"
-              @focus="batchChipTarget = 'sell'"
-            />
-          </label>
-
-          <div class="flex flex-wrap items-center gap-1">
-            <span class="text-[11px] text-gray-400 dark:text-gray-500">
-              {{ batchChipTarget === 'cost' ? t('admin.channels.workbench.quickFillCost') : t('admin.channels.workbench.quickFillSell') }}:
-            </span>
+          <!-- Mode Switcher -->
+          <div class="inline-flex rounded-md border border-gray-200 bg-white p-0.5 dark:border-dark-600 dark:bg-dark-900">
             <button
-              v-for="chip in QUICK_DISCOUNT_CHIPS"
-              :key="chip"
               type="button"
-              class="rounded border border-gray-200 bg-white px-1.5 py-0.5 text-[11px] font-medium text-gray-600 transition-colors hover:border-primary-400 hover:text-primary-600 dark:border-dark-600 dark:bg-dark-900 dark:text-gray-300 dark:hover:border-primary-500 dark:hover:text-primary-400"
-              @click="applyQuickChip(chip)"
+              data-testid="workbench-mode-profit"
+              class="rounded px-2 py-1 text-xs font-medium transition-colors"
+              :class="batchMode === 'profit'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700'"
+              @click="batchMode = 'profit'"
             >
-              {{ chip }}
+              {{ t('admin.channels.workbench.modeProfit') }}
+            </button>
+            <button
+              type="button"
+              data-testid="workbench-mode-discount"
+              class="rounded px-2 py-1 text-xs font-medium transition-colors"
+              :class="batchMode === 'discount'
+                ? 'bg-primary-600 text-white shadow-sm'
+                : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700'"
+              @click="batchMode = 'discount'"
+            >
+              {{ t('admin.channels.workbench.modeDiscount') }}
             </button>
           </div>
 
-          <button
-            type="button"
-            class="btn btn-primary ml-auto h-7 px-3 text-xs"
-            :disabled="filteredRows.length === 0 || (!batchCostRate && !batchSellRate)"
-            @click="applyBatchDiscount"
-          >
-            {{ t('admin.channels.workbench.applyBatch', { count: filteredRows.length }) }}
-          </button>
+          <!-- Profit Mode Controls -->
+          <template v-if="batchMode === 'profit'">
+            <select
+              v-model="profitMode"
+              data-testid="workbench-profit-mode"
+              class="input h-7 w-auto py-0 pl-2 pr-7 text-xs"
+              :aria-label="t('admin.channels.workbench.profitModeLabel')"
+            >
+              <option value="target_margin">{{ t('admin.channels.workbench.profitModeTargetMargin') }}</option>
+              <option value="cost_markup">{{ t('admin.channels.workbench.profitModeCostMarkup') }}</option>
+            </select>
+
+            <label class="inline-flex items-center gap-1 text-gray-600 dark:text-gray-300">
+              <span>{{ profitMode === 'target_margin' ? t('admin.channels.workbench.targetMarginLabel') : t('admin.channels.workbench.costMarkupLabel') }}</span>
+              <input
+                v-model="profitPercent"
+                data-testid="workbench-profit-percent"
+                type="number"
+                step="1"
+                min="0"
+                :max="profitMode === 'target_margin' ? 99.9 : undefined"
+                class="input h-7 w-16 px-2 text-xs font-mono"
+                placeholder="10"
+              />
+              <span>%</span>
+            </label>
+
+            <div class="flex flex-wrap items-center gap-1">
+              <button
+                v-for="pct in QUICK_PROFIT_PERCENTS"
+                :key="pct"
+                type="button"
+                class="rounded border px-1.5 py-0.5 text-[11px] font-medium transition-colors"
+                :class="Number(profitPercent) === pct
+                  ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:border-emerald-500 dark:bg-emerald-900/30 dark:text-emerald-300'
+                  : 'border-gray-200 bg-white text-gray-600 hover:border-emerald-400 hover:text-emerald-600 dark:border-dark-600 dark:bg-dark-900 dark:text-gray-300'"
+                @click="profitPercent = String(pct)"
+              >
+                {{ pct }}%
+              </button>
+            </div>
+
+            <span v-if="profitExampleText" class="text-[11px] text-gray-500 dark:text-gray-400">
+              {{ profitExampleText }}
+            </span>
+
+            <button
+              type="button"
+              data-testid="apply-profit-pricing"
+              class="btn btn-primary ml-auto h-7 px-3 text-xs"
+              :disabled="filteredRows.length === 0"
+              @click="applyProfitPricing"
+            >
+              {{ t('admin.channels.workbench.applyProfitBatch', { count: filteredRows.length }) }}
+            </button>
+          </template>
+
+          <!-- Discount Mode Controls -->
+          <template v-else>
+            <select
+              v-model="batchBasis"
+              class="input h-7 w-auto py-0 pl-2 pr-7 text-xs"
+              :aria-label="t('admin.channels.workbench.batchBasis')"
+            >
+              <option value="ref">{{ t('admin.channels.workbench.basisRef') }}</option>
+              <option value="sell">{{ t('admin.channels.workbench.basisSell') }}</option>
+            </select>
+
+            <label class="inline-flex items-center gap-1.5 text-gray-600 dark:text-gray-300">
+              <span>{{ t('admin.channels.workbench.costDiscount') }}</span>
+              <input
+                v-model="batchCostRate"
+                type="number"
+                step="0.05"
+                min="0"
+                class="input h-7 w-20 px-2 text-xs"
+                placeholder="0.2"
+                @focus="batchChipTarget = 'cost'"
+              />
+            </label>
+
+            <label class="inline-flex items-center gap-1.5 text-gray-600 dark:text-gray-300">
+              <span>{{ t('admin.channels.workbench.sellDiscount') }}</span>
+              <input
+                v-model="batchSellRate"
+                type="number"
+                step="0.05"
+                min="0"
+                class="input h-7 w-20 px-2 text-xs"
+                placeholder="0.3"
+                @focus="batchChipTarget = 'sell'"
+              />
+            </label>
+
+            <div class="flex flex-wrap items-center gap-1">
+              <span class="text-[11px] text-gray-400 dark:text-gray-500">
+                {{ batchChipTarget === 'cost' ? t('admin.channels.workbench.quickFillCost') : t('admin.channels.workbench.quickFillSell') }}:
+              </span>
+              <button
+                v-for="chip in QUICK_DISCOUNT_CHIPS"
+                :key="chip"
+                type="button"
+                class="rounded border border-gray-200 bg-white px-1.5 py-0.5 text-[11px] font-medium text-gray-600 transition-colors hover:border-primary-400 hover:text-primary-600 dark:border-dark-600 dark:bg-dark-900 dark:text-gray-300 dark:hover:border-primary-500 dark:hover:text-primary-400"
+                @click="applyQuickChip(chip)"
+              >
+                {{ chip }}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              class="btn btn-primary ml-auto h-7 px-3 text-xs"
+              :disabled="filteredRows.length === 0 || (!batchCostRate && !batchSellRate)"
+              @click="applyBatchDiscount"
+            >
+              {{ t('admin.channels.workbench.applyBatch', { count: filteredRows.length }) }}
+            </button>
+          </template>
         </div>
 
         <p
@@ -779,6 +862,8 @@ import PricingEntryCard from './PricingEntryCard.vue'
 import { perTokenToMTok, type PricingFormEntry } from './types'
 import {
   applyDiscount,
+  applyProfitMargin,
+  applyProfitPricingToRows,
   buildWorkbenchUpdateRequest,
   clonePricingFormEntry,
   computeDiscountRatio,
@@ -791,7 +876,9 @@ import {
   hasAdvancedPricingFields,
   nextWorkbenchId,
   parseOptionalPrice,
+  QUICK_PROFIT_PERCENTS,
   type ModelFamily,
+  type ProfitPricingMode,
   type RefPriceMTok,
   type WorkbenchAccountOverrideRule,
   type WorkbenchPricingRow
@@ -834,11 +921,25 @@ const searchText = ref('')
 const selectedFamily = ref<'ALL' | ModelFamily>('ALL')
 const newModelName = ref('')
 
-// Batch discount controls
+// Batch mode & controls
+const batchMode = ref<'profit' | 'discount'>('profit')
+const profitMode = ref<ProfitPricingMode>('target_margin')
+const profitPercent = ref<string>('10')
 const batchBasis = ref<'ref' | 'sell'>('ref')
 const batchCostRate = ref<string>('')
 const batchSellRate = ref<string>('')
 const batchChipTarget = ref<'cost' | 'sell'>('cost')
+
+const profitExampleText = computed(() => {
+  const pct = parseOptionalPrice(profitPercent.value)
+  if (pct === null) return ''
+  const result = applyProfitMargin(1, pct, profitMode.value)
+  if (result === null) return ''
+  const key = profitMode.value === 'target_margin'
+    ? 'admin.channels.workbench.profitExampleMargin'
+    : 'admin.channels.workbench.profitExampleMarkup'
+  return t(key, { price: result.toFixed(4).replace(/\.?0+$/, ''), percent: pct })
+})
 
 // Reference price fetch state
 const fetchingRefPrices = ref(false)
@@ -964,6 +1065,7 @@ function initFromChannel(ch: Channel) {
 
   activePlatform.value = preferred
   loadPlatformState(preferred)
+  batchMode.value = configuredCostCount.value > 0 ? 'profit' : 'discount'
 }
 
 function loadPlatformState(platform: GroupPlatform) {
@@ -1141,6 +1243,28 @@ async function fetchOfficialRefPrices() {
   appStore.showSuccess(
     t('admin.channels.workbench.fetchRefDone', { found: foundCount, total: toFetch.length })
   )
+}
+
+function applyProfitPricing() {
+  const pct = parseOptionalPrice(profitPercent.value)
+  if (pct === null) {
+    appStore.showError(t('admin.channels.workbench.profitPercentInvalid'))
+    return
+  }
+  if (profitMode.value === 'target_margin' && pct >= 100) {
+    appStore.showError(t('admin.channels.workbench.profitMarginLimitError'))
+    return
+  }
+  const { updated, skipped } = applyProfitPricingToRows(filteredRows.value, pct, profitMode.value)
+  if (updated > 0) {
+    appStore.showSuccess(
+      skipped > 0
+        ? t('admin.channels.workbench.profitAppliedWithSkip', { updated, skipped })
+        : t('admin.channels.workbench.profitApplied', { updated })
+    )
+  } else {
+    appStore.showError(t('admin.channels.workbench.profitNoCostPrice'))
+  }
 }
 
 function applyQuickChip(rate: number) {

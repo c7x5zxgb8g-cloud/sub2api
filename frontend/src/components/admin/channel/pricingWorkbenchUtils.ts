@@ -19,6 +19,23 @@ import {
 
 export const DEFAULT_COST_RULE_NAME = '渠道默认进价'
 
+export type ProfitPricingMode = 'target_margin' | 'cost_markup'
+
+export const QUICK_PROFIT_PERCENTS = [5, 10, 15, 20, 30, 50] as const
+
+export interface ChannelProfitRepriceSample {
+  model: string
+  platform: GroupPlatform
+  family: ModelFamily
+  costIn: number | null
+  costOut: number | null
+  oldSellIn: number | null
+  oldSellOut: number | null
+  newSellIn: number | null
+  newSellOut: number | null
+  marginPercent: number | null
+}
+
 export type ModelFamily =
   | 'DeepSeek'
   | 'GLM'
@@ -635,5 +652,226 @@ export function buildWorkbenchUpdateRequest(
     features_config: channel.features_config ? { ...channel.features_config } : {},
     apply_pricing_to_account_stats: channel.apply_pricing_to_account_stats,
     account_stats_pricing_rules: finalAccountStatsRules
+  }
+}
+
+export function applyProfitMargin(
+  costPrice: number | null | undefined,
+  percent: number | null | undefined,
+  mode: ProfitPricingMode
+): number | null {
+  if (costPrice === null || costPrice === undefined || !Number.isFinite(costPrice) || costPrice < 0) {
+    return null
+  }
+  if (percent === null || percent === undefined || !Number.isFinite(percent) || percent < 0) {
+    return null
+  }
+  if (mode === 'target_margin') {
+    if (percent >= 100) return null
+    return roundPriceMTok(costPrice / (1 - percent / 100))
+  }
+  return roundPriceMTok(costPrice * (1 + percent / 100))
+}
+
+const EXTRA_PROFIT_PRICE_FIELDS = [
+  'cache_write_price',
+  'cache_write_1h_price',
+  'cache_write_12h_price',
+  'image_input_price',
+  'image_output_price',
+  'per_request_price'
+] as const
+
+export function rowHasAnyCostPrice(row: WorkbenchPricingRow): boolean {
+  if (
+    parseOptionalPrice(row.cost_input) !== null ||
+    parseOptionalPrice(row.cost_output) !== null ||
+    parseOptionalPrice(row.cost_cache_read) !== null
+  ) {
+    return true
+  }
+  if (!row.cost_entry) return false
+  return EXTRA_PROFIT_PRICE_FIELDS.some(field => parseOptionalPrice(row.cost_entry?.[field]) !== null)
+}
+
+export function applyProfitPricingToRows(
+  rows: WorkbenchPricingRow[],
+  percent: number,
+  mode: ProfitPricingMode
+): { updated: number; skipped: number } {
+  let updated = 0
+  let skipped = 0
+
+  if (!Number.isFinite(percent) || percent < 0 || (mode === 'target_margin' && percent >= 100)) {
+    return { updated: 0, skipped: rows.length }
+  }
+
+  for (const row of rows) {
+    if (!rowHasAnyCostPrice(row)) {
+      skipped += 1
+      continue
+    }
+
+    let changed = false
+
+    const costIn = parseOptionalPrice(row.cost_input)
+    if (costIn !== null) {
+      const next = applyProfitMargin(costIn, percent, mode)
+      if (next !== null) {
+        row.sell_input = next
+        row.sell_entry.input_price = next
+        changed = true
+      }
+    }
+
+    const costOut = parseOptionalPrice(row.cost_output)
+    if (costOut !== null) {
+      const next = applyProfitMargin(costOut, percent, mode)
+      if (next !== null) {
+        row.sell_output = next
+        row.sell_entry.output_price = next
+        changed = true
+      }
+    }
+
+    const costCacheRead = parseOptionalPrice(row.cost_cache_read)
+    if (costCacheRead !== null) {
+      const next = applyProfitMargin(costCacheRead, percent, mode)
+      if (next !== null) {
+        row.sell_cache_read = next
+        row.sell_entry.cache_read_price = next
+        changed = true
+      }
+    }
+
+    if (row.cost_entry) {
+      for (const field of EXTRA_PROFIT_PRICE_FIELDS) {
+        const val = parseOptionalPrice(row.cost_entry[field])
+        if (val !== null) {
+          const next = applyProfitMargin(val, percent, mode)
+          if (next !== null) {
+            row.sell_entry[field] = next
+            changed = true
+          }
+        }
+      }
+      if (
+        row.cost_entry.billing_mode &&
+        row.cost_entry.billing_mode !== 'token' &&
+        !hasAdvancedPricingFields(row.sell_entry)
+      ) {
+        row.sell_entry.billing_mode = row.cost_entry.billing_mode
+      }
+    }
+
+    if (changed) {
+      updated += 1
+    } else {
+      skipped += 1
+    }
+  }
+
+  return { updated, skipped }
+}
+
+export function buildChannelProfitRepricePlan(
+  channel: Channel,
+  options: {
+    percent: number
+    mode: ProfitPricingMode
+    family?: 'ALL' | ModelFamily
+    platformOrder: GroupPlatform[]
+    defaultCostRuleName?: string
+  }
+): {
+  request: UpdateChannelRequest
+  updatedModels: number
+  skippedModels: number
+  samples: ChannelProfitRepriceSample[]
+} {
+  let workingChannel: Channel = JSON.parse(JSON.stringify(channel)) as Channel
+  const activePlatforms = getChannelActivePlatforms(workingChannel, options.platformOrder)
+  const targetFamily = options.family || 'ALL'
+
+  let updatedModels = 0
+  let skippedModels = 0
+  const samples: ChannelProfitRepriceSample[] = []
+  let latestRequest: UpdateChannelRequest = {
+    name: workingChannel.name,
+    description: workingChannel.description ?? '',
+    status: workingChannel.status,
+    group_ids: [...(workingChannel.group_ids || [])],
+    model_pricing: [...(workingChannel.model_pricing || [])],
+    model_mapping: workingChannel.model_mapping ? { ...workingChannel.model_mapping } : {},
+    billing_model_source: workingChannel.billing_model_source,
+    restrict_models: workingChannel.restrict_models,
+    features_config: workingChannel.features_config ? { ...workingChannel.features_config } : {},
+    apply_pricing_to_account_stats: workingChannel.apply_pricing_to_account_stats,
+    account_stats_pricing_rules: [...(workingChannel.account_stats_pricing_rules || [])]
+  }
+
+  for (const platform of activePlatforms) {
+    const state = extractWorkbenchState(workingChannel, platform)
+    if (state.rows.length === 0) continue
+
+    const targetRows = state.rows.filter(
+      row => targetFamily === 'ALL' || extractModelFamily(row.model) === targetFamily
+    )
+    if (targetRows.length === 0) continue
+
+    const beforeMap = new Map(
+      targetRows.map(r => [
+        r.id,
+        {
+          oldSellIn: r.sell_input,
+          oldSellOut: r.sell_output
+        }
+      ])
+    )
+
+    const { updated, skipped } = applyProfitPricingToRows(targetRows, options.percent, options.mode)
+    updatedModels += updated
+    skippedModels += skipped
+
+    if (updated === 0) continue
+
+    for (const row of targetRows) {
+      if (!rowHasAnyCostPrice(row)) continue
+      const before = beforeMap.get(row.id)
+      const margin = computeMargin(row.sell_input, row.sell_output, row.cost_input, row.cost_output)
+      samples.push({
+        model: row.model,
+        platform,
+        family: extractModelFamily(row.model),
+        costIn: row.cost_input,
+        costOut: row.cost_output,
+        oldSellIn: before?.oldSellIn ?? null,
+        oldSellOut: before?.oldSellOut ?? null,
+        newSellIn: row.sell_input,
+        newSellOut: row.sell_output,
+        marginPercent: margin.percent
+      })
+    }
+
+    latestRequest = buildWorkbenchUpdateRequest(
+      workingChannel,
+      platform,
+      state.rows,
+      state.accountOverrideRules,
+      options.defaultCostRuleName ? { defaultCostRuleName: options.defaultCostRuleName } : undefined
+    )
+
+    workingChannel = {
+      ...workingChannel,
+      model_pricing: latestRequest.model_pricing || [],
+      account_stats_pricing_rules: latestRequest.account_stats_pricing_rules || []
+    }
+  }
+
+  return {
+    request: latestRequest,
+    updatedModels,
+    skippedModels,
+    samples
   }
 }

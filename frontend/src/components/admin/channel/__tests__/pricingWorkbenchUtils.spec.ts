@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { AccountStatsPricingRule, Channel } from '@/api/admin/channels'
 import {
   applyDiscount,
+  applyProfitMargin,
+  applyProfitPricingToRows,
+  buildChannelProfitRepricePlan,
   buildWorkbenchUpdateRequest,
   computeDiscountRatio,
   computeMargin,
@@ -370,5 +373,173 @@ describe('pricingWorkbenchUtils', () => {
     expect(
       getChannelActivePlatforms(emptyChannel, ['anthropic', 'openai', 'gemini'])
     ).toEqual(['openai'])
+  })
+
+  it('computes profit-based selling prices accurately for target_margin and cost_markup', () => {
+    expect(applyProfitMargin(1, 10, 'target_margin')).toBeCloseTo(1.111111, 6)
+    expect(applyProfitMargin(1, 10, 'cost_markup')).toBeCloseTo(1.1, 6)
+    expect(applyProfitMargin(2, 0, 'target_margin')).toBe(2)
+    expect(applyProfitMargin(2, 0, 'cost_markup')).toBe(2)
+    expect(applyProfitMargin(2, 100, 'target_margin')).toBeNull()
+    expect(applyProfitMargin(2, 120, 'target_margin')).toBeNull()
+    expect(applyProfitMargin(2, -5, 'cost_markup')).toBeNull()
+    expect(applyProfitMargin(null, 10, 'target_margin')).toBeNull()
+    expect(applyProfitMargin(2, 100, 'cost_markup')).toBe(4)
+
+    // target_margin guarantees margin matches the requested percent
+    const sellIn = applyProfitMargin(1, 10, 'target_margin')
+    const sellOut = applyProfitMargin(4, 10, 'target_margin')
+    expect(computeMargin(sellIn, sellOut, 1, 4).percent).toBe(10)
+  })
+
+  it('applies profit pricing to rows including cost-only rows and skips rows without cost', () => {
+    const channel = makeBaseChannel({
+      model_pricing: [
+        {
+          platform: 'openai',
+          models: ['deepseek-v3.2'],
+          billing_mode: 'token',
+          input_price: 2e-6,
+          output_price: 8e-6,
+          cache_write_price: null,
+          cache_read_price: null,
+          image_input_price: null,
+          image_output_price: null,
+          per_request_price: null,
+          intervals: []
+        }
+      ],
+      account_stats_pricing_rules: [
+        {
+          name: DEFAULT_COST_RULE_NAME,
+          group_ids: [10, 20],
+          account_ids: [],
+          pricing: [
+            {
+              platform: 'openai',
+              models: ['glm-5.3'],
+              billing_mode: 'token',
+              input_price: 1e-6,
+              output_price: 4e-6,
+              cache_write_price: 1.5e-6,
+              cache_read_price: 0.2e-6,
+              image_input_price: null,
+              image_output_price: null,
+              per_request_price: null,
+              intervals: [],
+              time_pricing: null
+            }
+          ]
+        }
+      ]
+    })
+
+    const { rows } = extractWorkbenchState(channel, 'openai')
+    const result = applyProfitPricingToRows(rows, 10, 'target_margin')
+    expect(result).toEqual({ updated: 1, skipped: 1 })
+
+    const noCostRow = rows.find(r => r.model === 'deepseek-v3.2')!
+    expect(noCostRow.sell_input).toBe(2)
+
+    const costOnlyRow = rows.find(r => r.model === 'glm-5.3')!
+    expect(costOnlyRow.sell_input).toBeCloseTo(1.111111, 6)
+    expect(costOnlyRow.sell_output).toBeCloseTo(4.444444, 6)
+    expect(costOnlyRow.sell_cache_read).toBeCloseTo(0.222222, 6)
+    expect(costOnlyRow.sell_entry.cache_write_price).toBeCloseTo(1.666667, 6)
+  })
+
+  it('builds a lossless multi-platform profit reprice plan filtered by family', () => {
+    const channel = makeBaseChannel({
+      account_stats_pricing_rules: [
+        {
+          name: 'VIP Account Override',
+          group_ids: [],
+          account_ids: [101],
+          pricing: [
+            {
+              platform: 'openai',
+              models: ['deepseek-v3.2'],
+              billing_mode: 'token',
+              input_price: 0.3e-6,
+              output_price: 1.2e-6,
+              cache_write_price: null,
+              cache_read_price: 0.08e-6,
+              image_input_price: null,
+              image_output_price: null,
+              per_request_price: null,
+              intervals: [],
+              time_pricing: null
+            }
+          ]
+        },
+        {
+          name: DEFAULT_COST_RULE_NAME,
+          group_ids: [10, 20],
+          account_ids: [],
+          pricing: [
+            {
+              platform: 'openai',
+              models: ['deepseek-v3.2'],
+              billing_mode: 'token',
+              input_price: 1e-6,
+              output_price: 4e-6,
+              cache_write_price: null,
+              cache_read_price: 0.1e-6,
+              image_input_price: null,
+              image_output_price: null,
+              per_request_price: null,
+              intervals: [],
+              time_pricing: null
+            },
+            {
+              platform: 'anthropic',
+              models: ['claude-sonnet-4'],
+              billing_mode: 'token',
+              input_price: 2e-6,
+              output_price: 10e-6,
+              cache_write_price: null,
+              cache_read_price: null,
+              image_input_price: null,
+              image_output_price: null,
+              per_request_price: null,
+              intervals: [],
+              time_pricing: null
+            }
+          ]
+        }
+      ]
+    })
+
+    const plan = buildChannelProfitRepricePlan(channel, {
+      percent: 10,
+      mode: 'cost_markup',
+      family: 'DeepSeek',
+      platformOrder: ['anthropic', 'openai']
+    })
+
+    expect(plan.updatedModels).toBe(1)
+    expect(plan.samples).toHaveLength(1)
+    expect(plan.samples[0].model).toBe('deepseek-v3.2')
+    expect(plan.samples[0].newSellIn).toBeCloseTo(1.1, 6)
+    expect(plan.samples[0].newSellOut).toBeCloseTo(4.4, 6)
+
+    // Untouched anthropic model stays intact
+    const anthropicSell = (plan.request.model_pricing || []).find(p => p.platform === 'anthropic')!
+    expect(anthropicSell.input_price).toBe(3e-6)
+
+    // Advanced fields on deepseek-v3.2 stay intact
+    const deepseekSell = (plan.request.model_pricing || []).find(
+      p => p.platform === 'openai' && p.models.includes('deepseek-v3.2')
+    )!
+    expect(deepseekSell.input_price).toBeCloseTo(1.1e-6, 12)
+    expect(deepseekSell.fast_multiplier).toBe(1.5)
+    expect(deepseekSell.intervals).toHaveLength(1)
+    expect(deepseekSell.time_pricing).toEqual(channel.model_pricing[0].time_pricing)
+
+    // Override rule stays FIRST with group_ids: []
+    const rules = plan.request.account_stats_pricing_rules || []
+    expect(rules[0].account_ids).toEqual([101])
+    expect(rules[0].group_ids).toEqual([])
+    expect(rules.every(r => r.pricing.every(p => p.time_pricing === null))).toBe(true)
   })
 })

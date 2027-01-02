@@ -68,6 +68,15 @@
               {{ t('admin.channels.pricingTransfer.import') }}
               <input data-testid="list-pricing-import" type="file" accept=".json,application/json" class="sr-only" :aria-label="t('admin.channels.pricingTransfer.import')" :disabled="readingPricing || listActionBusy" @change="importListPricing($event)" />
             </label>
+            <button
+              data-testid="open-bulk-profit-pricing"
+              class="btn btn-secondary"
+              :disabled="listActionBusy || (!selectedChannelIds.length && !channels.length)"
+              @click="openBulkProfitPricing"
+            >
+              <Icon name="dollar" size="md" class="mr-2" />
+              {{ t('admin.channels.bulkProfit.button') }}
+            </button>
             <button data-testid="export-channel-selection" class="btn btn-secondary" :disabled="listActionBusy || (!selectedChannelIds.length && !channels.length)" @click="exportSelectedPricing">
               <Icon name="download" size="md" class="mr-2" />
               {{ t(selectedChannelIds.length ? 'admin.channels.pricingTransfer.exportSelected' : 'admin.channels.pricingTransfer.exportPage') }}
@@ -143,6 +152,7 @@
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <button data-testid="bulk-edit-channel-pricing" class="btn btn-secondary btn-sm" :disabled="listActionBusy" @click="openBulkEdit">{{ t('admin.channels.pricingTransfer.bulkEdit') }}</button>
+            <button class="btn btn-primary btn-sm" :disabled="listActionBusy" @click="openBulkProfitPricing">{{ t('admin.channels.bulkProfit.button') }}</button>
             <label class="btn btn-secondary btn-sm cursor-pointer">
               {{ t('admin.channels.pricingTransfer.importSelected') }}
               <input data-testid="selected-pricing-import" type="file" accept=".json,application/json" class="sr-only" :aria-label="t('admin.channels.pricingTransfer.importSelected')" :disabled="readingPricing || listActionBusy" @change="importListPricing($event, true)" />
@@ -902,6 +912,14 @@
       @updated="handleBulkUpdated"
     />
 
+    <ChannelBulkProfitPricingDialog
+      :show="showBulkProfitPricing"
+      :channels="bulkProfitChannels"
+      :loading="loadingBulkProfitChannels"
+      @close="showBulkProfitPricing = false"
+      @updated="handleBulkProfitUpdated"
+    />
+
     <ConfirmDialog
       :show="!!pendingPricingImport"
       :title="t('admin.channels.pricingTransfer.import')"
@@ -986,6 +1004,7 @@ import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import PricingEntryCard from '@/components/admin/channel/PricingEntryCard.vue'
 import BulkEditChannelDialog from '@/components/admin/channel/BulkEditChannelDialog.vue'
+import ChannelBulkProfitPricingDialog from '@/components/admin/channel/ChannelBulkProfitPricingDialog.vue'
 import ChannelPricingWorkbench from '@/components/admin/channel/ChannelPricingWorkbench.vue'
 import ChannelHealthBadge from '@/components/admin/channel/ChannelHealthBadge.vue'
 import ChannelProbeResultModal from '@/components/admin/channel/ChannelProbeResultModal.vue'
@@ -1089,6 +1108,9 @@ const selectedChannelIds = computed(() => selectedChannelKeys.value.map(Number).
 const listActionBusy = ref(false)
 const showBulkEdit = ref(false)
 const bulkEditChannels = ref<Channel[]>([])
+const showBulkProfitPricing = ref(false)
+const bulkProfitChannels = ref<Channel[]>([])
+const loadingBulkProfitChannels = ref(false)
 const bulkInitialPricing = ref<PricingBundle>()
 const bulkInitialPricingById = ref<Record<number, PricingBundle>>()
 const showWorkbench = ref(false)
@@ -1469,6 +1491,32 @@ async function openBulkEdit() {
 }
 
 function handleBulkUpdated(ids: number[]) {
+  const updated = new Set(ids)
+  selectedChannelKeys.value = selectedChannelKeys.value.filter(id => !updated.has(Number(id)))
+  loadChannels()
+}
+
+async function openBulkProfitPricing() {
+  if (listActionBusy.value) return
+  const ids = selectedChannelIds.value.length > 0
+    ? [...selectedChannelIds.value]
+    : channels.value.map(ch => ch.id)
+  if (ids.length === 0) return
+
+  loadingBulkProfitChannels.value = true
+  bulkProfitChannels.value = []
+  showBulkProfitPricing.value = true
+  try {
+    bulkProfitChannels.value = await fetchSelectedChannels(ids)
+  } catch (error) {
+    showBulkProfitPricing.value = false
+    pricingTransferError(error)
+  } finally {
+    loadingBulkProfitChannels.value = false
+  }
+}
+
+function handleBulkProfitUpdated(ids: number[]) {
   const updated = new Set(ids)
   selectedChannelKeys.value = selectedChannelKeys.value.filter(id => !updated.has(Number(id)))
   loadChannels()
