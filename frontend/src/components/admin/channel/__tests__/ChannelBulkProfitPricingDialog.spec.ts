@@ -4,8 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Channel } from '@/api/admin/channels'
 import ChannelBulkProfitPricingDialog from '../ChannelBulkProfitPricingDialog.vue'
 
-const { updateChannel, showSuccess, showError } = vi.hoisted(() => ({
+const { updateChannel, getModelDefaultPricing, showSuccess, showError } = vi.hoisted(() => ({
   updateChannel: vi.fn(),
+  getModelDefaultPricing: vi.fn(),
   showSuccess: vi.fn(),
   showError: vi.fn()
 }))
@@ -13,7 +14,8 @@ const { updateChannel, showSuccess, showError } = vi.hoisted(() => ({
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     channels: {
-      update: updateChannel
+      update: updateChannel,
+      getModelDefaultPricing
     }
   }
 }))
@@ -142,11 +144,12 @@ describe('ChannelBulkProfitPricingDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     updateChannel.mockResolvedValue({})
+    getModelDefaultPricing.mockResolvedValue({ found: false })
   })
 
   it('auto-selects only channels with cost pricing and disables empty ones', () => {
     const wrapper = mountDialog()
-    const checkboxes = wrapper.findAll('input[type="checkbox"]')
+    const checkboxes = wrapper.findAll('input[type="checkbox"]:not([data-testid="bulk-cap-enabled"])')
     expect(checkboxes).toHaveLength(2)
     expect((checkboxes[0].element as HTMLInputElement).checked).toBe(true)
     expect((checkboxes[0].element as HTMLInputElement).disabled).toBe(false)
@@ -195,5 +198,45 @@ describe('ChannelBulkProfitPricingDialog', () => {
     )
     expect(glm.input_price).toBeCloseTo(4.8e-6, 12)
     expect(wrapper.emitted('updated')).toEqual([[[1]]])
+  })
+
+  it('supports per-model profit % overrides and caps prices to official reference price', async () => {
+    getModelDefaultPricing.mockImplementation(async (model: string) => {
+      if (model === 'glm-5.3') {
+        // Cost is $4/$16, official ref is $4.5/$18 (8.9折) -> +30% markup would exceed ref!
+        return { found: true, input_price: 4.5e-6, output_price: 18e-6, cache_read_price: null }
+      }
+      return { found: true, input_price: 2e-6, output_price: 8e-6, cache_read_price: null }
+    })
+
+    const wrapper = mountDialog()
+    await flushPromises()
+    await wrapper.get('[data-testid="bulk-profit-mode"]').setValue('cost_markup')
+    await wrapper.get('[data-testid="bulk-profit-percent"]').setValue('10')
+
+    // Override glm-5.3 (second row) to 30%
+    const rowInputs = wrapper.findAll('[data-testid="bulk-row-profit-input"]')
+    expect(rowInputs).toHaveLength(2)
+    await rowInputs[1].setValue('30')
+    await flushPromises()
+
+    // With cap enabled by default (100%), glm-5.3 is capped at $4.5 / $18
+    expect((wrapper.get('[data-testid="bulk-cap-enabled"]').element as HTMLInputElement).checked).toBe(true)
+    await wrapper.get('[data-testid="confirm-bulk-profit-pricing"]').trigger('click')
+    await flushPromises()
+
+    expect(updateChannel).toHaveBeenCalledTimes(1)
+    const [, payload] = updateChannel.mock.calls[0]
+    const ds = payload.model_pricing.find((p: { models: string[] }) =>
+      p.models.includes('deepseek-v4.1-flash-1017')
+    )
+    const glm = payload.model_pricing.find((p: { models: string[] }) =>
+      p.models.includes('glm-5.3')
+    )
+    // deepseek uses global 10%: $1 -> $1.1
+    expect(ds.input_price).toBeCloseTo(1.1e-6, 12)
+    // glm uses custom 30% but capped at ref $4.5 / $18
+    expect(glm.input_price).toBeCloseTo(4.5e-6, 12)
+    expect(glm.output_price).toBeCloseTo(18e-6, 12)
   })
 })

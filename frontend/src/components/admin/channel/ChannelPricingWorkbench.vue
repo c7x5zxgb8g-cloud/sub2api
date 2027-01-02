@@ -127,6 +127,18 @@
               >
                 {{ fam.name }} ({{ fam.count }})
               </button>
+              <button
+                v-if="abnormalRowCount > 0 || onlyAbnormalRows"
+                type="button"
+                data-testid="workbench-filter-abnormal"
+                class="rounded-full px-2.5 py-1 text-xs font-medium transition-colors"
+                :class="onlyAbnormalRows
+                  ? 'bg-red-600 text-white'
+                  : 'bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-900/30 dark:text-red-300 dark:hover:bg-red-900/50'"
+                @click="onlyAbnormalRows = !onlyAbnormalRows"
+              >
+                {{ t('admin.channels.workbench.onlyAbnormalChip', { count: abnormalRowCount }) }}
+              </button>
             </div>
           </div>
 
@@ -152,7 +164,7 @@
               type="button"
               class="btn btn-secondary h-8 px-3 text-xs"
               :disabled="fetchingRefPrices || rows.length === 0"
-              @click="fetchOfficialRefPrices"
+              @click="fetchOfficialRefPrices(false)"
             >
               <Icon
                 name="refresh"
@@ -237,6 +249,26 @@
                 {{ pct }}%
               </button>
             </div>
+
+            <label class="inline-flex cursor-pointer items-center gap-1 rounded border border-blue-200 bg-blue-50/70 px-2 py-1 text-xs text-blue-800 dark:border-blue-800/60 dark:bg-blue-950/30 dark:text-blue-200">
+              <input
+                v-model="capEnabled"
+                data-testid="workbench-cap-enabled"
+                type="checkbox"
+                class="h-3.5 w-3.5 rounded border-blue-300 text-blue-600 focus:ring-blue-500"
+              />
+              <span>{{ t('admin.channels.workbench.capToRefLabel') }}</span>
+              <input
+                v-model="capPercent"
+                data-testid="workbench-cap-percent"
+                type="number"
+                step="1"
+                min="1"
+                class="input h-5 w-14 bg-white px-1 py-0 font-mono text-[11px] dark:bg-dark-900"
+                :disabled="!capEnabled"
+              />
+              <span>%</span>
+            </label>
 
             <span v-if="profitExampleText" class="text-[11px] text-gray-500 dark:text-gray-400">
               {{ profitExampleText }}
@@ -343,8 +375,8 @@
                 <th class="px-3 py-2.5 text-left font-semibold text-primary-700 dark:text-primary-300 min-w-[240px]">
                   {{ t('admin.channels.workbench.colSellPrice') }}
                 </th>
-                <th class="px-3 py-2.5 text-left font-semibold text-gray-600 dark:text-gray-300 w-[110px]">
-                  {{ t('admin.channels.workbench.colMargin') }}
+                <th class="px-3 py-2.5 text-left font-semibold text-gray-600 dark:text-gray-300 w-[148px]">
+                  {{ t('admin.channels.workbench.colProfitStatus') }}
                 </th>
                 <th class="px-3 py-2.5 text-right font-semibold text-gray-600 dark:text-gray-300 w-[115px]">
                   {{ t('admin.channels.workbench.colActions') }}
@@ -470,7 +502,7 @@
                         class="input h-7 px-1.5 font-mono text-xs"
                         :value="row.sell_input ?? ''"
                         placeholder="-"
-                        @input="row.sell_input = parseOptionalPrice(($event.target as HTMLInputElement).value)"
+                        @input="onSellPriceManualInput(row, 'sell_input', ($event.target as HTMLInputElement).value)"
                       />
                     </div>
                     <div>
@@ -482,7 +514,7 @@
                         class="input h-7 px-1.5 font-mono text-xs"
                         :value="row.sell_output ?? ''"
                         placeholder="-"
-                        @input="row.sell_output = parseOptionalPrice(($event.target as HTMLInputElement).value)"
+                        @input="onSellPriceManualInput(row, 'sell_output', ($event.target as HTMLInputElement).value)"
                       />
                     </div>
                     <div>
@@ -494,7 +526,7 @@
                         class="input h-7 px-1.5 font-mono text-xs"
                         :value="row.sell_cache_read ?? ''"
                         placeholder="-"
-                        @input="row.sell_cache_read = parseOptionalPrice(($event.target as HTMLInputElement).value)"
+                        @input="onSellPriceManualInput(row, 'sell_cache_read', ($event.target as HTMLInputElement).value)"
                       />
                     </div>
                   </div>
@@ -503,28 +535,58 @@
                   </div>
                 </td>
 
-                <!-- Estimated Margin -->
-                <td class="px-3 py-2 align-middle">
-                  <span
-                    v-if="!rowMargin(row).hasCost"
-                    class="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-300"
-                  >
-                    {{ t('admin.channels.workbench.marginMissingCost') }}
-                  </span>
-                  <span
-                    v-else-if="rowMargin(row).isInverted"
-                    class="inline-flex items-center rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700 dark:bg-red-900/30 dark:text-red-300"
-                  >
-                    {{ t('admin.channels.workbench.marginInverted') }}
-                    <template v-if="rowMargin(row).percent !== null"> {{ rowMargin(row).percent }}%</template>
-                  </span>
-                  <span
-                    v-else-if="rowMargin(row).percent !== null"
-                    class="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
-                  >
-                    {{ (rowMargin(row).percent ?? 0) > 0 ? `+${rowMargin(row).percent}%` : `${rowMargin(row).percent}%` }}
-                  </span>
-                  <span v-else class="text-gray-400">-</span>
+                <!-- Per-Model Profit % & Status -->
+                <td class="px-3 py-2 align-top">
+                  <div v-if="!rowHasAnyCostPrice(row)" class="pt-1">
+                    <span class="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+                      {{ t('admin.channels.workbench.marginMissingCost') }}
+                    </span>
+                  </div>
+                  <div v-else class="space-y-1">
+                    <div class="flex items-center gap-1">
+                      <input
+                        data-testid="row-profit-input"
+                        type="number"
+                        step="1"
+                        min="0"
+                        :max="profitMode === 'target_margin' ? 99.9 : undefined"
+                        class="input h-7 w-20 px-1.5 font-mono text-xs"
+                        :value="rowProfitInputValue(row)"
+                        :placeholder="profitPercent || '10'"
+                        @focus="onRowProfitFocus(row)"
+                        @input="onRowProfitInput(row, ($event.target as HTMLInputElement).value)"
+                        @blur="onRowProfitBlur(row.id)"
+                      />
+                      <span class="text-[11px] text-gray-400">%</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1">
+                      <span
+                        v-if="rowMargin(row).isInverted"
+                        class="inline-flex items-center rounded-full bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-700 dark:bg-red-900/30 dark:text-red-300"
+                      >
+                        {{ t('admin.channels.workbench.marginInverted') }}
+                        <template v-if="rowMargin(row).percent !== null"> {{ rowMargin(row).percent }}%</template>
+                      </span>
+                      <span
+                        v-else-if="rowExceedsRef(row).exceeds"
+                        class="inline-flex items-center rounded-full bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-700 dark:bg-red-900/30 dark:text-red-300"
+                      >
+                        {{ t('admin.channels.workbench.exceedsRefBadge', { ratio: rowExceedsRef(row).ratio }) }}
+                      </span>
+                      <span
+                        v-if="cappedRowIds.has(row.id)"
+                        class="inline-flex items-center rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 dark:bg-blue-900/30 dark:text-blue-300"
+                      >
+                        {{ t('admin.channels.workbench.cappedBadge') }}
+                      </span>
+                      <span
+                        v-if="!rowMargin(row).isInverted && rowMargin(row).percent !== null"
+                        class="font-mono text-[10px] text-emerald-600 dark:text-emerald-400"
+                      >
+                        {{ t('admin.channels.workbench.shortMarginLabel', { percent: rowMargin(row).percent }) }}
+                      </span>
+                    </div>
+                  </div>
                 </td>
 
                 <!-- Actions -->
@@ -784,6 +846,12 @@
           >
             {{ t('admin.channels.workbench.footerInvertedWarning', { count: invertedCount }) }}
           </span>
+          <span
+            v-if="exceedsRefCount > 0"
+            class="inline-flex items-center rounded-full bg-red-50 px-2 py-0.5 font-medium text-red-700 dark:bg-red-900/30 dark:text-red-300"
+          >
+            {{ t('admin.channels.workbench.footerExceedsRefWarning', { count: exceedsRefCount }) }}
+          </span>
         </div>
 
         <div class="flex items-center gap-2">
@@ -863,13 +931,16 @@ import { perTokenToMTok, type PricingFormEntry } from './types'
 import {
   applyDiscount,
   applyProfitMargin,
-  applyProfitPricingToRows,
+  applyProfitPricingToRow,
   buildWorkbenchUpdateRequest,
+  checkExceedsRefPrice,
   clonePricingFormEntry,
   computeDiscountRatio,
   computeMargin,
+  computeProfitPercent,
   createEmptyPricingFormEntry,
   extractModelFamily,
+  extractSavedRefPrices,
   extractWorkbenchState,
   formatDiscountLabel,
   getChannelActivePlatforms,
@@ -877,6 +948,7 @@ import {
   nextWorkbenchId,
   parseOptionalPrice,
   QUICK_PROFIT_PERCENTS,
+  rowHasAnyCostPrice,
   type ModelFamily,
   type ProfitPricingMode,
   type RefPriceMTok,
@@ -925,6 +997,13 @@ const newModelName = ref('')
 const batchMode = ref<'profit' | 'discount'>('profit')
 const profitMode = ref<ProfitPricingMode>('target_margin')
 const profitPercent = ref<string>('10')
+const capEnabled = ref(true)
+const capPercent = ref<string>('100')
+const onlyAbnormalRows = ref(false)
+const cappedRowIds = reactive(new Set<string>())
+const manualRefPrices = reactive<Record<string, RefPriceMTok>>({})
+const focusedRowProfitId = ref<string | null>(null)
+const rowProfitDrafts = reactive<Record<string, string>>({})
 const batchBasis = ref<'ref' | 'sell'>('ref')
 const batchCostRate = ref<string>('')
 const batchSellRate = ref<string>('')
@@ -1016,6 +1095,10 @@ const availableFamilies = computed(() => {
 const filteredRows = computed(() => {
   const q = searchText.value.trim().toLowerCase()
   return rows.value.filter(row => {
+    if (onlyAbnormalRows.value) {
+      const abnormal = rowMargin(row).isInverted || rowExceedsRef(row).exceeds
+      if (!abnormal) return false
+    }
     if (selectedFamily.value !== 'ALL' && extractModelFamily(row.model) !== selectedFamily.value) {
       return false
     }
@@ -1027,7 +1110,7 @@ const filteredRows = computed(() => {
 })
 
 const configuredCostCount = computed(() =>
-  rows.value.filter(r => r.cost_input !== null || r.cost_output !== null || r.cost_cache_read !== null).length
+  rows.value.filter(r => rowHasAnyCostPrice(r)).length
 )
 
 const activeOverrideCount = computed(() =>
@@ -1038,8 +1121,78 @@ const invertedCount = computed(() =>
   rows.value.filter(r => computeMargin(r.sell_input, r.sell_output, r.cost_input, r.cost_output).isInverted).length
 )
 
+const exceedsRefCount = computed(() =>
+  rows.value.filter(r => rowExceedsRef(r).exceeds).length
+)
+
+const abnormalRowCount = computed(() =>
+  rows.value.filter(r => rowMargin(r).isInverted || rowExceedsRef(r).exceeds).length
+)
+
 function rowMargin(row: WorkbenchPricingRow) {
   return computeMargin(row.sell_input, row.sell_output, row.cost_input, row.cost_output)
+}
+
+function rowExceedsRef(row: WorkbenchPricingRow) {
+  return checkExceedsRefPrice(row.sell_input, row.sell_output, officialRefPriceCache[row.model] ?? null)
+}
+
+function currentCapOptions() {
+  const maxRef = parseOptionalPrice(capPercent.value)
+  return {
+    enabled: capEnabled.value && maxRef !== null && maxRef > 0,
+    maxRefPercent: maxRef ?? 100,
+    refPrices: officialRefPriceCache
+  }
+}
+
+function rowProfitInputValue(row: WorkbenchPricingRow): string {
+  if (focusedRowProfitId.value === row.id && row.id in rowProfitDrafts) {
+    return rowProfitDrafts[row.id]
+  }
+  const pct = computeProfitPercent(row.sell_input, row.sell_output, row.cost_input, row.cost_output, profitMode.value)
+  return pct !== null ? String(pct) : ''
+}
+
+function onRowProfitFocus(row: WorkbenchPricingRow) {
+  focusedRowProfitId.value = row.id
+  const pct = computeProfitPercent(row.sell_input, row.sell_output, row.cost_input, row.cost_output, profitMode.value)
+  rowProfitDrafts[row.id] = pct !== null ? String(pct) : ''
+}
+
+function onRowProfitInput(row: WorkbenchPricingRow, raw: string) {
+  rowProfitDrafts[row.id] = raw
+  const pct = parseOptionalPrice(raw)
+  if (pct === null) return
+  if (profitMode.value === 'target_margin' && pct >= 100) return
+  const res = applyProfitPricingToRow(
+    row,
+    pct,
+    profitMode.value,
+    officialRefPriceCache[row.model] ?? null,
+    currentCapOptions()
+  )
+  if (res.capped) {
+    cappedRowIds.add(row.id)
+  } else {
+    cappedRowIds.delete(row.id)
+  }
+}
+
+function onRowProfitBlur(rowId: string) {
+  if (focusedRowProfitId.value === rowId) {
+    focusedRowProfitId.value = null
+  }
+  delete rowProfitDrafts[rowId]
+}
+
+function onSellPriceManualInput(
+  row: WorkbenchPricingRow,
+  field: 'sell_input' | 'sell_output' | 'sell_cache_read',
+  raw: string
+) {
+  row[field] = parseOptionalPrice(raw)
+  cappedRowIds.delete(row.id)
 }
 
 const advancedEditingModel = computed(() => {
@@ -1052,6 +1205,14 @@ function initFromChannel(ch: Channel) {
   addedEmptyPlatforms.value = []
   searchText.value = ''
   selectedFamily.value = 'ALL'
+  onlyAbnormalRows.value = false
+  cappedRowIds.clear()
+  Object.keys(manualRefPrices).forEach(k => delete manualRefPrices[k])
+  const savedRefs = extractSavedRefPrices(workingChannel.value)
+  for (const [m, rp] of Object.entries(savedRefs)) {
+    officialRefPriceCache[m] = rp
+    manualRefPrices[m] = rp
+  }
   newModelName.value = ''
   batchCostRate.value = ''
   batchSellRate.value = ''
@@ -1066,6 +1227,7 @@ function initFromChannel(ch: Channel) {
   activePlatform.value = preferred
   loadPlatformState(preferred)
   batchMode.value = configuredCostCount.value > 0 ? 'profit' : 'discount'
+  void fetchOfficialRefPrices(true)
 }
 
 function loadPlatformState(platform: GroupPlatform) {
@@ -1131,10 +1293,12 @@ function setRefPriceField(model: string, field: 'input_price' | 'output_price', 
     output_price: null,
     cache_read_price: null
   }
-  officialRefPriceCache[model] = {
+  const updated: RefPriceMTok = {
     ...existing,
     [field]: parseOptionalPrice(raw)
   }
+  officialRefPriceCache[model] = updated
+  manualRefPrices[model] = updated
 }
 
 function rowDiscountText(
@@ -1212,11 +1376,13 @@ async function fetchSingleRefPrice(model: string): Promise<boolean> {
   }
 }
 
-async function fetchOfficialRefPrices() {
+async function fetchOfficialRefPrices(silent = false) {
   const models = [...new Set(rows.value.map(r => r.model.trim()).filter(Boolean))]
   const toFetch = models.filter(m => !officialRefPriceCache[m]?.found)
   if (toFetch.length === 0) {
-    appStore.showSuccess(t('admin.channels.workbench.refPricesUpToDate'))
+    if (!silent) {
+      appStore.showSuccess(t('admin.channels.workbench.refPricesUpToDate'))
+    }
     return
   }
 
@@ -1240,9 +1406,11 @@ async function fetchOfficialRefPrices() {
 
   await Promise.all(Array.from({ length: concurrency }, () => worker()))
   fetchingRefPrices.value = false
-  appStore.showSuccess(
-    t('admin.channels.workbench.fetchRefDone', { found: foundCount, total: toFetch.length })
-  )
+  if (!silent) {
+    appStore.showSuccess(
+      t('admin.channels.workbench.fetchRefDone', { found: foundCount, total: toFetch.length })
+    )
+  }
 }
 
 function applyProfitPricing() {
@@ -1255,13 +1423,42 @@ function applyProfitPricing() {
     appStore.showError(t('admin.channels.workbench.profitMarginLimitError'))
     return
   }
-  const { updated, skipped } = applyProfitPricingToRows(filteredRows.value, pct, profitMode.value)
-  if (updated > 0) {
-    appStore.showSuccess(
-      skipped > 0
-        ? t('admin.channels.workbench.profitAppliedWithSkip', { updated, skipped })
-        : t('admin.channels.workbench.profitApplied', { updated })
+  const capOpts = currentCapOptions()
+  let updated = 0
+  let skipped = 0
+  let capped = 0
+  for (const row of filteredRows.value) {
+    const res = applyProfitPricingToRow(
+      row,
+      pct,
+      profitMode.value,
+      officialRefPriceCache[row.model] ?? null,
+      capOpts
     )
+    if (res.updated) {
+      updated += 1
+      if (res.capped) {
+        capped += 1
+        cappedRowIds.add(row.id)
+      } else {
+        cappedRowIds.delete(row.id)
+      }
+    } else {
+      skipped += 1
+    }
+  }
+  if (updated > 0) {
+    if (capped > 0) {
+      appStore.showSuccess(
+        t('admin.channels.workbench.profitAppliedWithCap', { updated, capped, skipped })
+      )
+    } else {
+      appStore.showSuccess(
+        skipped > 0
+          ? t('admin.channels.workbench.profitAppliedWithSkip', { updated, skipped })
+          : t('admin.channels.workbench.profitApplied', { updated })
+      )
+    }
   } else {
     appStore.showError(t('admin.channels.workbench.profitNoCostPrice'))
   }
@@ -1468,7 +1665,8 @@ async function handleSave() {
       workingChannel.value,
       activePlatform.value,
       rows.value,
-      accountOverrideRules.value
+      accountOverrideRules.value,
+      { savedRefPrices: { ...manualRefPrices } }
     )
     const updated = await adminAPI.channels.update(workingChannel.value.id, req)
     appStore.showSuccess(t('admin.channels.workbench.saveSuccess'))

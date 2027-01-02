@@ -6,7 +6,7 @@
     :close-on-escape="!submitting"
     :close-on-click-outside="false"
     :show-close-button="!submitting"
-    content-class="max-w-5xl w-[95vw] max-h-[88vh] flex flex-col"
+    content-class="max-w-6xl w-[95vw] max-h-[88vh] flex flex-col"
     body-class="flex-1 overflow-y-auto px-5 py-4 space-y-4"
     @close="handleClose"
   >
@@ -17,9 +17,14 @@
     <template v-else>
       <!-- Parameter Controls -->
       <div class="space-y-3 rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-4 dark:border-emerald-800/50 dark:bg-emerald-950/20">
-        <p class="text-xs leading-5 text-emerald-900 dark:text-emerald-200">
-          {{ t('admin.channels.bulkProfit.description') }}
-        </p>
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <p class="text-xs leading-5 text-emerald-900 dark:text-emerald-200">
+            {{ t('admin.channels.bulkProfit.description') }}
+          </p>
+          <span v-if="fetchingRefs" class="shrink-0 text-[11px] text-blue-600 dark:text-blue-300">
+            {{ t('admin.channels.workbench.fetchingRefProgress', { done: refFetchDone, total: refFetchTotal }) }}
+          </span>
+        </div>
 
         <div class="flex flex-wrap items-center gap-3 text-xs">
           <label class="inline-flex items-center gap-1.5 font-medium text-gray-700 dark:text-gray-200">
@@ -63,6 +68,26 @@
               {{ pct }}%
             </button>
           </div>
+
+          <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-blue-200 bg-blue-50/80 px-2.5 py-1 text-xs font-medium text-blue-800 dark:border-blue-800/60 dark:bg-blue-950/30 dark:text-blue-200">
+            <input
+              v-model="capEnabled"
+              data-testid="bulk-cap-enabled"
+              type="checkbox"
+              class="h-3.5 w-3.5 rounded border-blue-300 text-blue-600 focus:ring-blue-500"
+            />
+            <span>{{ t('admin.channels.workbench.capToRefLabel') }}</span>
+            <input
+              v-model="capPercent"
+              data-testid="bulk-cap-percent"
+              type="number"
+              step="1"
+              min="1"
+              class="input h-6 w-14 bg-white px-1.5 py-0 font-mono text-[11px] dark:bg-dark-900"
+              :disabled="!capEnabled"
+            />
+            <span>%</span>
+          </label>
         </div>
 
         <p v-if="validationError" class="text-xs font-medium text-red-600 dark:text-red-400">
@@ -70,35 +95,48 @@
         </p>
         <p v-else-if="exampleText" class="text-xs text-gray-600 dark:text-gray-300">
           {{ exampleText }}
+          <span class="ml-2 text-blue-700 dark:text-blue-300">
+            {{ t('admin.channels.bulkProfit.overrideHint') }}
+          </span>
         </p>
 
-        <!-- Family Filter Chips -->
-        <div v-if="availableFamilies.length > 0" class="flex flex-wrap items-center gap-1.5 pt-1">
-          <span class="text-xs font-medium text-gray-600 dark:text-gray-300">
-            {{ t('admin.channels.bulkProfit.familyScope') }}:
-          </span>
-          <button
-            type="button"
-            class="rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors"
-            :class="selectedFamily === 'ALL'
-              ? 'bg-primary-600 text-white'
-              : 'bg-white text-gray-600 hover:bg-gray-100 dark:bg-dark-800 dark:text-gray-300 dark:hover:bg-dark-700'"
-            @click="selectedFamily = 'ALL'"
-          >
-            {{ t('admin.channels.workbench.allFamilies') }}
-          </button>
-          <button
-            v-for="fam in availableFamilies"
-            :key="fam"
-            type="button"
-            class="rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors"
-            :class="selectedFamily === fam
-              ? 'bg-primary-600 text-white'
-              : 'bg-white text-gray-600 hover:bg-gray-100 dark:bg-dark-800 dark:text-gray-300 dark:hover:bg-dark-700'"
-            @click="selectedFamily = fam"
-          >
-            {{ fam }}
-          </button>
+        <!-- Family Filter Chips + Expand All / Collapse All -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div v-if="availableFamilies.length > 0" class="flex flex-wrap items-center gap-1.5">
+            <span class="text-xs font-medium text-gray-600 dark:text-gray-300">
+              {{ t('admin.channels.bulkProfit.familyScope') }}:
+            </span>
+            <button
+              type="button"
+              class="rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors"
+              :class="selectedFamily === 'ALL'
+                ? 'bg-primary-600 text-white'
+                : 'bg-white text-gray-600 hover:bg-gray-100 dark:bg-dark-800 dark:text-gray-300 dark:hover:bg-dark-700'"
+              @click="selectedFamily = 'ALL'"
+            >
+              {{ t('admin.channels.workbench.allFamilies') }}
+            </button>
+            <button
+              v-for="fam in availableFamilies"
+              :key="fam"
+              type="button"
+              class="rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors"
+              :class="selectedFamily === fam
+                ? 'bg-primary-600 text-white'
+                : 'bg-white text-gray-600 hover:bg-gray-100 dark:bg-dark-800 dark:text-gray-300 dark:hover:bg-dark-700'"
+              @click="selectedFamily = fam"
+            >
+              {{ fam }}
+            </button>
+          </div>
+          <div v-if="channelPlans.some(i => i.plan.samples.length > 0)" class="flex items-center gap-2 text-xs">
+            <button type="button" class="text-primary-600 hover:underline dark:text-primary-400" @click="expandAll">
+              {{ t('admin.channels.bulkProfit.expandAll') }}
+            </button>
+            <button type="button" class="text-gray-500 hover:underline dark:text-gray-400" @click="expandedIds = []">
+              {{ t('admin.channels.bulkProfit.collapseAll') }}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -159,6 +197,18 @@
                 {{ t('admin.channels.bulkProfit.noCostBadge') }}
               </span>
               <span
+                v-if="item.overrideCount > 0"
+                class="inline-flex shrink-0 items-center rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300"
+              >
+                {{ t('admin.channels.bulkProfit.customOverrideCount', { count: item.overrideCount }) }}
+              </span>
+              <span
+                v-if="item.plan.cappedModels > 0"
+                class="inline-flex shrink-0 items-center rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-900/30 dark:text-blue-300"
+              >
+                {{ t('admin.channels.bulkProfit.cappedCountBadge', { count: item.plan.cappedModels }) }}
+              </span>
+              <span
                 v-if="succeededChannelIds.includes(item.channel.id)"
                 class="inline-flex shrink-0 items-center rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-900/30 dark:text-blue-300"
               >
@@ -193,7 +243,13 @@
                     {{ t('admin.channels.workbench.colModel') }}
                   </th>
                   <th class="px-3 py-2 text-left font-medium text-gray-500 dark:text-gray-400">
+                    {{ t('admin.channels.bulkProfit.colRef') }}
+                  </th>
+                  <th class="px-3 py-2 text-left font-medium text-gray-500 dark:text-gray-400">
                     {{ t('admin.channels.bulkProfit.colCost') }}
+                  </th>
+                  <th class="px-3 py-2 text-left font-medium text-gray-500 dark:text-gray-400 w-[125px]">
+                    {{ t('admin.channels.bulkProfit.colModelProfit') }}
                   </th>
                   <th class="px-3 py-2 text-left font-medium text-gray-500 dark:text-gray-400">
                     {{ t('admin.channels.bulkProfit.colSellChange') }}
@@ -208,8 +264,37 @@
                   <td class="px-3 py-1.5 font-mono text-gray-900 dark:text-gray-100">
                     {{ sample.model }}
                   </td>
+                  <td class="px-3 py-1.5 font-mono text-gray-500 dark:text-gray-400">
+                    {{ formatPair(sample.refIn, sample.refOut) }}
+                  </td>
                   <td class="px-3 py-1.5 font-mono text-emerald-700 dark:text-emerald-300">
                     {{ formatPair(sample.costIn, sample.costOut) }}
+                  </td>
+                  <td class="px-3 py-1.5">
+                    <div class="flex items-center gap-1">
+                      <input
+                        data-testid="bulk-row-profit-input"
+                        type="number"
+                        step="1"
+                        min="0"
+                        :max="profitMode === 'target_margin' ? 99.9 : undefined"
+                        class="input h-6 w-16 px-1.5 font-mono text-[11px]"
+                        :class="getOverrideRaw(item.channel.id, sample.platform, sample.model) !== '' ? 'border-indigo-400 bg-indigo-50/40 dark:border-indigo-500 dark:bg-indigo-950/30' : ''"
+                        :value="getOverrideRaw(item.channel.id, sample.platform, sample.model)"
+                        :placeholder="profitPercent || '10'"
+                        @input="setOverrideRaw(item.channel.id, sample.platform, sample.model, ($event.target as HTMLInputElement).value)"
+                      />
+                      <span class="text-[11px] text-gray-400">%</span>
+                      <button
+                        v-if="getOverrideRaw(item.channel.id, sample.platform, sample.model) !== ''"
+                        type="button"
+                        class="text-gray-400 hover:text-red-500"
+                        :title="t('common.reset')"
+                        @click="clearOverrideRaw(item.channel.id, sample.platform, sample.model)"
+                      >
+                        ×
+                      </button>
+                    </div>
                   </td>
                   <td class="px-3 py-1.5 font-mono text-gray-600 dark:text-gray-300">
                     <span class="text-gray-400">{{ formatPair(sample.oldSellIn, sample.oldSellOut) }}</span>
@@ -218,8 +303,24 @@
                       {{ formatPair(sample.newSellIn, sample.newSellOut) }}
                     </span>
                   </td>
-                  <td class="px-3 py-1.5 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400">
-                    {{ sample.marginPercent !== null ? `+${sample.marginPercent}%` : '-' }}
+                  <td class="px-3 py-1.5 text-right">
+                    <div class="inline-flex flex-wrap items-center justify-end gap-1">
+                      <span
+                        v-if="sample.capped"
+                        class="rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 dark:bg-blue-900/30 dark:text-blue-300"
+                      >
+                        {{ t('admin.channels.workbench.cappedBadge') }}
+                      </span>
+                      <span
+                        v-else-if="sample.exceedsRef"
+                        class="rounded-full bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-700 dark:bg-red-900/30 dark:text-red-300"
+                      >
+                        {{ t('admin.channels.workbench.exceedsRefBadge', { ratio: sample.exceedsRefRatio }) }}
+                      </span>
+                      <span class="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                        {{ sample.marginPercent !== null ? `${sample.marginPercent > 0 ? '+' : ''}${sample.marginPercent}%` : '-' }}
+                      </span>
+                    </div>
                   </td>
                 </tr>
               </tbody>
@@ -231,9 +332,17 @@
 
     <template #footer>
       <div class="flex w-full flex-wrap items-center justify-between gap-3">
-        <span class="text-xs text-gray-500 dark:text-gray-400">
-          {{ t('admin.channels.bulkProfit.summary', { channels: activeTargets.length, models: totalSelectedModels }) }}
-        </span>
+        <div class="flex flex-wrap items-center gap-2.5 text-xs text-gray-500 dark:text-gray-400">
+          <span>
+            {{ t('admin.channels.bulkProfit.summary', { channels: activeTargets.length, models: totalSelectedModels }) }}
+          </span>
+          <span
+            v-if="totalCappedModels > 0"
+            class="inline-flex items-center rounded-full bg-blue-50 px-2 py-0.5 font-medium text-blue-700 dark:bg-blue-900/30 dark:text-blue-300"
+          >
+            {{ t('admin.channels.bulkProfit.cappedCountBadge', { count: totalCappedModels }) }}
+          </span>
+        </div>
         <div class="flex items-center gap-2">
           <button type="button" class="btn btn-secondary" :disabled="submitting" @click="handleClose">
             {{ t('common.cancel') }}
@@ -270,17 +379,20 @@ import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
+import { perTokenToMTok } from './types'
 import {
   applyProfitMargin,
   buildChannelProfitRepricePlan,
   extractModelFamily,
-  getChannelActivePlatforms,
+  extractSavedRefPrices,
   extractWorkbenchState,
+  getChannelActivePlatforms,
   parseOptionalPrice,
   QUICK_PROFIT_PERCENTS,
   rowHasAnyCostPrice,
   type ModelFamily,
-  type ProfitPricingMode
+  type ProfitPricingMode,
+  type RefPriceMTok
 } from './pricingWorkbenchUtils'
 
 const props = withDefaults(
@@ -306,6 +418,8 @@ const platformOrder = computed<GroupPlatform[]>(() => listPlatformIds())
 
 const profitMode = ref<ProfitPricingMode>('target_margin')
 const profitPercent = ref<string>('10')
+const capEnabled = ref(true)
+const capPercent = ref<string>('100')
 const selectedFamily = ref<'ALL' | ModelFamily>('ALL')
 const selectedIds = ref<number[]>([])
 const expandedIds = ref<number[]>([])
@@ -313,6 +427,15 @@ const submitting = ref(false)
 const succeededChannelIds = ref<number[]>([])
 const failedChannelIds = ref<number[]>([])
 const failureMessages = reactive<Record<number, string>>({})
+
+// Per-channel, per-model profit % overrides: channelId -> `${platform}:${model}` -> raw string
+const perModelOverrides = reactive<Record<number, Record<string, string>>>({})
+
+// Official reference price cache ($/1M tokens)
+const refPriceCache = reactive<Record<string, RefPriceMTok>>({})
+const fetchingRefs = ref(false)
+const refFetchDone = ref(0)
+const refFetchTotal = ref(0)
 
 const numericPercent = computed(() => parseOptionalPrice(profitPercent.value))
 
@@ -349,17 +472,42 @@ const availableFamilies = computed<ModelFamily[]>(() => {
   return [...families]
 })
 
+function buildPerModelPercentMap(channelId: number): Record<string, number> {
+  const rawMap = perModelOverrides[channelId]
+  const out: Record<string, number> = {}
+  if (!rawMap) return out
+  for (const [k, raw] of Object.entries(rawMap)) {
+    const val = parseOptionalPrice(raw)
+    if (val === null) continue
+    if (profitMode.value === 'target_margin' && val >= 100) continue
+    out[k] = val
+  }
+  return out
+}
+
 const channelPlans = computed(() => {
   const pct = numericPercent.value !== null && !validationError.value ? numericPercent.value : 0
-  return props.channels.map(channel => ({
-    channel,
-    plan: buildChannelProfitRepricePlan(channel, {
-      percent: pct,
-      mode: profitMode.value,
-      family: selectedFamily.value,
-      platformOrder: platformOrder.value
-    })
-  }))
+  const maxRef = parseOptionalPrice(capPercent.value)
+  const capOptions = {
+    enabled: capEnabled.value && maxRef !== null && maxRef > 0,
+    maxRefPercent: maxRef ?? 100,
+    refPrices: refPriceCache
+  }
+  return props.channels.map(channel => {
+    const perModelPercents = buildPerModelPercentMap(channel.id)
+    return {
+      channel,
+      overrideCount: Object.keys(perModelPercents).length,
+      plan: buildChannelProfitRepricePlan(channel, {
+        percent: pct,
+        mode: profitMode.value,
+        family: selectedFamily.value,
+        platformOrder: platformOrder.value,
+        perModelPercents,
+        capOptions
+      })
+    }
+  })
 })
 
 const activeTargets = computed(() => {
@@ -375,6 +523,36 @@ const activeTargets = computed(() => {
 const totalSelectedModels = computed(() =>
   activeTargets.value.reduce((sum, item) => sum + item.plan.updatedModels, 0)
 )
+
+const totalCappedModels = computed(() =>
+  activeTargets.value.reduce((sum, item) => sum + item.plan.cappedModels, 0)
+)
+
+function overrideKey(platform: string, model: string): string {
+  return `${platform}:${model}`
+}
+
+function getOverrideRaw(channelId: number, platform: string, model: string): string {
+  return perModelOverrides[channelId]?.[overrideKey(platform, model)] ?? ''
+}
+
+function setOverrideRaw(channelId: number, platform: string, model: string, raw: string) {
+  if (!perModelOverrides[channelId]) {
+    perModelOverrides[channelId] = {}
+  }
+  const key = overrideKey(platform, model)
+  if (raw.trim() === '') {
+    delete perModelOverrides[channelId][key]
+  } else {
+    perModelOverrides[channelId][key] = raw
+  }
+}
+
+function clearOverrideRaw(channelId: number, platform: string, model: string) {
+  if (perModelOverrides[channelId]) {
+    delete perModelOverrides[channelId][overrideKey(platform, model)]
+  }
+}
 
 function channelNameById(id: number): string {
   return props.channels.find(c => c.id === id)?.name || `#${id}`
@@ -405,14 +583,82 @@ function toggleExpand(id: number) {
   }
 }
 
+function expandAll() {
+  expandedIds.value = channelPlans.value.filter(i => i.plan.samples.length > 0).map(i => i.channel.id)
+}
+
+async function fetchMissingRefPrices() {
+  if (!adminAPI.channels?.getModelDefaultPricing) return
+  const modelSet = new Set<string>()
+  for (const ch of props.channels) {
+    const saved = extractSavedRefPrices(ch)
+    for (const [m, rp] of Object.entries(saved)) {
+      if (!refPriceCache[m]?.found) refPriceCache[m] = rp
+    }
+    for (const plat of getChannelActivePlatforms(ch, platformOrder.value)) {
+      const state = extractWorkbenchState(ch, plat)
+      for (const row of state.rows) {
+        if (rowHasAnyCostPrice(row) && row.model.trim()) {
+          modelSet.add(row.model.trim())
+        }
+      }
+    }
+  }
+
+  const toFetch = [...modelSet].filter(m => !(m in refPriceCache))
+  if (toFetch.length === 0) return
+
+  fetchingRefs.value = true
+  refFetchDone.value = 0
+  refFetchTotal.value = toFetch.length
+
+  let cursor = 0
+  const concurrency = Math.min(5, toFetch.length)
+
+  async function worker() {
+    while (cursor < toFetch.length) {
+      const idx = cursor
+      cursor += 1
+      const model = toFetch[idx]
+      try {
+        const res = await adminAPI.channels.getModelDefaultPricing(model)
+        if (res?.found) {
+          refPriceCache[model] = {
+            input_price: perTokenToMTok(res.input_price ?? null),
+            output_price: perTokenToMTok(res.output_price ?? null),
+            cache_read_price: perTokenToMTok(res.cache_read_price ?? null),
+            found: true
+          }
+        } else {
+          refPriceCache[model] = {
+            input_price: null,
+            output_price: null,
+            cache_read_price: null,
+            found: false
+          }
+        }
+      } catch {
+        // leave uncached on transient failure
+      } finally {
+        refFetchDone.value += 1
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: concurrency }, () => worker()))
+  fetchingRefs.value = false
+}
+
 function resetState() {
   selectedFamily.value = 'ALL'
   succeededChannelIds.value = []
   failedChannelIds.value = []
   Object.keys(failureMessages).forEach(k => delete failureMessages[Number(k)])
+  Object.keys(perModelOverrides).forEach(k => delete perModelOverrides[Number(k)])
   const withCost = channelPlans.value.filter(item => item.plan.updatedModels > 0).map(i => i.channel.id)
   selectedIds.value = withCost
   expandedIds.value = withCost.slice(0, 1)
+  void fetchMissingRefPrices()
 }
 
 watch(

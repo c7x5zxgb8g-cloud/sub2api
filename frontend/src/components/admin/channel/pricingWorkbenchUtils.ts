@@ -23,16 +23,28 @@ export type ProfitPricingMode = 'target_margin' | 'cost_markup'
 
 export const QUICK_PROFIT_PERCENTS = [5, 10, 15, 20, 30, 50] as const
 
+export interface ProfitCapOptions {
+  enabled: boolean
+  maxRefPercent: number
+  refPrices?: Record<string, RefPriceMTok>
+}
+
 export interface ChannelProfitRepriceSample {
   model: string
   platform: GroupPlatform
   family: ModelFamily
   costIn: number | null
   costOut: number | null
+  refIn: number | null
+  refOut: number | null
   oldSellIn: number | null
   oldSellOut: number | null
   newSellIn: number | null
   newSellOut: number | null
+  effectivePercent: number
+  capped: boolean
+  exceedsRef: boolean
+  exceedsRefRatio: number | null
   marginPercent: number | null
 }
 
@@ -531,12 +543,52 @@ function hasAnyOverrideItemValue(item: WorkbenchAccountOverrideItem): boolean {
   return hasAdvancedPricingFields(item.source_entry)
 }
 
+export function extractSavedRefPrices(channel: Pick<Channel, 'features_config'>): Record<string, RefPriceMTok> {
+  const result: Record<string, RefPriceMTok> = {}
+  const raw = channel.features_config?.workbench_ref_prices
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return result
+  for (const [model, value] of Object.entries(raw as Record<string, unknown>)) {
+    const key = model.trim()
+    if (!key || !value || typeof value !== 'object' || Array.isArray(value)) continue
+    const obj = value as Record<string, unknown>
+    const input_price = parseOptionalPrice(obj.input_price as number | string | null | undefined)
+    const output_price = parseOptionalPrice(obj.output_price as number | string | null | undefined)
+    const cache_read_price = parseOptionalPrice(obj.cache_read_price as number | string | null | undefined)
+    if (input_price !== null || output_price !== null || cache_read_price !== null) {
+      result[key] = { input_price, output_price, cache_read_price, found: true }
+    }
+  }
+  return result
+}
+
+export function mergeSavedRefPricesIntoFeaturesConfig(
+  featuresConfig: Record<string, unknown> | undefined,
+  savedMap: Record<string, RefPriceMTok>
+): Record<string, unknown> {
+  const next: Record<string, unknown> = featuresConfig ? { ...featuresConfig } : {}
+  const cleaned: Record<string, { input_price: number | null; output_price: number | null; cache_read_price: number | null }> = {}
+  for (const [model, refPrice] of Object.entries(savedMap || {})) {
+    const key = model.trim()
+    if (!key || !refPrice) continue
+    const input_price = parseOptionalPrice(refPrice.input_price)
+    const output_price = parseOptionalPrice(refPrice.output_price)
+    const cache_read_price = parseOptionalPrice(refPrice.cache_read_price)
+    if (input_price !== null || output_price !== null || cache_read_price !== null) {
+      cleaned[key] = { input_price, output_price, cache_read_price }
+    }
+  }
+  if (Object.keys(cleaned).length > 0) {
+    next.workbench_ref_prices = cleaned
+  }
+  return next
+}
+
 export function buildWorkbenchUpdateRequest(
   channel: Channel,
   platform: GroupPlatform,
   rows: WorkbenchPricingRow[],
   accountOverrideRules: WorkbenchAccountOverrideRule[],
-  options?: { defaultCostRuleName?: string }
+  options?: { defaultCostRuleName?: string; savedRefPrices?: Record<string, RefPriceMTok> }
 ): UpdateChannelRequest {
   // 1. Preserve sell pricing for all OTHER platforms untouched
   const otherPlatformSellPricing = (channel.model_pricing || []).filter(
@@ -649,7 +701,9 @@ export function buildWorkbenchUpdateRequest(
     model_mapping: channel.model_mapping ? { ...channel.model_mapping } : {},
     billing_model_source: channel.billing_model_source,
     restrict_models: channel.restrict_models,
-    features_config: channel.features_config ? { ...channel.features_config } : {},
+    features_config: options?.savedRefPrices
+      ? mergeSavedRefPricesIntoFeaturesConfig(channel.features_config, options.savedRefPrices)
+      : (channel.features_config ? { ...channel.features_config } : {}),
     apply_pricing_to_account_stats: channel.apply_pricing_to_account_stats,
     account_stats_pricing_rules: finalAccountStatsRules
   }
@@ -673,6 +727,85 @@ export function applyProfitMargin(
   return roundPriceMTok(costPrice * (1 + percent / 100))
 }
 
+export function applyProfitMarginWithCap(
+  costPrice: number | null | undefined,
+  percent: number | null | undefined,
+  mode: ProfitPricingMode,
+  refPrice?: number | null,
+  capOptions?: { enabled: boolean; maxRefPercent: number }
+): { price: number | null; capped: boolean; costExceedsCap: boolean } {
+  const raw = applyProfitMargin(costPrice, percent, mode)
+  if (raw === null) {
+    return { price: null, capped: false, costExceedsCap: false }
+  }
+  if (
+    capOptions?.enabled &&
+    refPrice !== null &&
+    refPrice !== undefined &&
+    Number.isFinite(refPrice) &&
+    refPrice > 0 &&
+    Number.isFinite(capOptions.maxRefPercent) &&
+    capOptions.maxRefPercent > 0
+  ) {
+    const cap = roundPriceMTok(refPrice * (capOptions.maxRefPercent / 100))
+    if (raw > cap) {
+      if (costPrice !== null && costPrice !== undefined && costPrice > cap) {
+        return { price: roundPriceMTok(costPrice), capped: true, costExceedsCap: true }
+      }
+      return { price: cap, capped: true, costExceedsCap: false }
+    }
+  }
+  return { price: raw, capped: false, costExceedsCap: false }
+}
+
+export function computeProfitPercent(
+  sellIn: number | null,
+  sellOut: number | null,
+  costIn: number | null,
+  costOut: number | null,
+  mode: ProfitPricingMode
+): number | null {
+  if (mode === 'target_margin') {
+    return computeMargin(sellIn, sellOut, costIn, costOut).percent
+  }
+  const hasInPair = sellIn !== null && costIn !== null
+  const hasOutPair = sellOut !== null && costOut !== null
+  if (!hasInPair && !hasOutPair) return null
+  let totalSell = 0
+  let totalCost = 0
+  if (hasInPair) {
+    totalSell += sellIn
+    totalCost += costIn
+  }
+  if (hasOutPair) {
+    totalSell += sellOut
+    totalCost += costOut
+  }
+  if (totalCost <= 0) return null
+  return Math.round(((totalSell - totalCost) / totalCost) * 1000) / 10
+}
+
+export function checkExceedsRefPrice(
+  sellIn: number | null,
+  sellOut: number | null,
+  refPrice?: RefPriceMTok | null
+): { exceeds: boolean; ratio: number | null } {
+  if (!refPrice) return { exceeds: false, ratio: null }
+  let maxRatio: number | null = null
+  if (sellIn !== null && refPrice.input_price !== null && refPrice.input_price > 0) {
+    maxRatio = sellIn / refPrice.input_price
+  }
+  if (sellOut !== null && refPrice.output_price !== null && refPrice.output_price > 0) {
+    const outRatio = sellOut / refPrice.output_price
+    maxRatio = maxRatio === null ? outRatio : Math.max(maxRatio, outRatio)
+  }
+  if (maxRatio === null) return { exceeds: false, ratio: null }
+  return {
+    exceeds: maxRatio > 1.0005,
+    ratio: Math.round(maxRatio * 100) / 100
+  }
+}
+
 const EXTRA_PROFIT_PRICE_FIELDS = [
   'cache_write_price',
   'cache_write_1h_price',
@@ -694,84 +827,109 @@ export function rowHasAnyCostPrice(row: WorkbenchPricingRow): boolean {
   return EXTRA_PROFIT_PRICE_FIELDS.some(field => parseOptionalPrice(row.cost_entry?.[field]) !== null)
 }
 
+export function applyProfitPricingToRow(
+  row: WorkbenchPricingRow,
+  percent: number,
+  mode: ProfitPricingMode,
+  refPrice?: RefPriceMTok | null,
+  capOptions?: { enabled: boolean; maxRefPercent: number }
+): { updated: boolean; capped: boolean; costExceedsCap: boolean } {
+  if (!Number.isFinite(percent) || percent < 0 || (mode === 'target_margin' && percent >= 100)) {
+    return { updated: false, capped: false, costExceedsCap: false }
+  }
+  if (!rowHasAnyCostPrice(row)) {
+    return { updated: false, capped: false, costExceedsCap: false }
+  }
+
+  let changed = false
+  let capped = false
+  let costExceedsCap = false
+
+  const costIn = parseOptionalPrice(row.cost_input)
+  if (costIn !== null) {
+    const res = applyProfitMarginWithCap(costIn, percent, mode, refPrice?.input_price ?? null, capOptions)
+    if (res.price !== null) {
+      row.sell_input = res.price
+      row.sell_entry.input_price = res.price
+      changed = true
+      if (res.capped) capped = true
+      if (res.costExceedsCap) costExceedsCap = true
+    }
+  }
+
+  const costOut = parseOptionalPrice(row.cost_output)
+  if (costOut !== null) {
+    const res = applyProfitMarginWithCap(costOut, percent, mode, refPrice?.output_price ?? null, capOptions)
+    if (res.price !== null) {
+      row.sell_output = res.price
+      row.sell_entry.output_price = res.price
+      changed = true
+      if (res.capped) capped = true
+      if (res.costExceedsCap) costExceedsCap = true
+    }
+  }
+
+  const costCacheRead = parseOptionalPrice(row.cost_cache_read)
+  if (costCacheRead !== null) {
+    const res = applyProfitMarginWithCap(costCacheRead, percent, mode, refPrice?.cache_read_price ?? null, capOptions)
+    if (res.price !== null) {
+      row.sell_cache_read = res.price
+      row.sell_entry.cache_read_price = res.price
+      changed = true
+      if (res.capped) capped = true
+      if (res.costExceedsCap) costExceedsCap = true
+    }
+  }
+
+  if (row.cost_entry) {
+    for (const field of EXTRA_PROFIT_PRICE_FIELDS) {
+      const val = parseOptionalPrice(row.cost_entry[field])
+      if (val !== null) {
+        const next = applyProfitMargin(val, percent, mode)
+        if (next !== null) {
+          row.sell_entry[field] = next
+          changed = true
+        }
+      }
+    }
+    if (
+      row.cost_entry.billing_mode &&
+      row.cost_entry.billing_mode !== 'token' &&
+      !hasAdvancedPricingFields(row.sell_entry)
+    ) {
+      row.sell_entry.billing_mode = row.cost_entry.billing_mode
+    }
+  }
+
+  return { updated: changed, capped, costExceedsCap }
+}
+
 export function applyProfitPricingToRows(
   rows: WorkbenchPricingRow[],
   percent: number,
-  mode: ProfitPricingMode
-): { updated: number; skipped: number } {
+  mode: ProfitPricingMode,
+  capOptions?: ProfitCapOptions
+): { updated: number; skipped: number; capped: number } {
   let updated = 0
   let skipped = 0
+  let capped = 0
 
   if (!Number.isFinite(percent) || percent < 0 || (mode === 'target_margin' && percent >= 100)) {
-    return { updated: 0, skipped: rows.length }
+    return { updated: 0, skipped: rows.length, capped: 0 }
   }
 
   for (const row of rows) {
-    if (!rowHasAnyCostPrice(row)) {
-      skipped += 1
-      continue
-    }
-
-    let changed = false
-
-    const costIn = parseOptionalPrice(row.cost_input)
-    if (costIn !== null) {
-      const next = applyProfitMargin(costIn, percent, mode)
-      if (next !== null) {
-        row.sell_input = next
-        row.sell_entry.input_price = next
-        changed = true
-      }
-    }
-
-    const costOut = parseOptionalPrice(row.cost_output)
-    if (costOut !== null) {
-      const next = applyProfitMargin(costOut, percent, mode)
-      if (next !== null) {
-        row.sell_output = next
-        row.sell_entry.output_price = next
-        changed = true
-      }
-    }
-
-    const costCacheRead = parseOptionalPrice(row.cost_cache_read)
-    if (costCacheRead !== null) {
-      const next = applyProfitMargin(costCacheRead, percent, mode)
-      if (next !== null) {
-        row.sell_cache_read = next
-        row.sell_entry.cache_read_price = next
-        changed = true
-      }
-    }
-
-    if (row.cost_entry) {
-      for (const field of EXTRA_PROFIT_PRICE_FIELDS) {
-        const val = parseOptionalPrice(row.cost_entry[field])
-        if (val !== null) {
-          const next = applyProfitMargin(val, percent, mode)
-          if (next !== null) {
-            row.sell_entry[field] = next
-            changed = true
-          }
-        }
-      }
-      if (
-        row.cost_entry.billing_mode &&
-        row.cost_entry.billing_mode !== 'token' &&
-        !hasAdvancedPricingFields(row.sell_entry)
-      ) {
-        row.sell_entry.billing_mode = row.cost_entry.billing_mode
-      }
-    }
-
-    if (changed) {
+    const refPrice = capOptions?.refPrices?.[row.model] ?? null
+    const res = applyProfitPricingToRow(row, percent, mode, refPrice, capOptions)
+    if (res.updated) {
       updated += 1
+      if (res.capped) capped += 1
     } else {
       skipped += 1
     }
   }
 
-  return { updated, skipped }
+  return { updated, skipped, capped }
 }
 
 export function buildChannelProfitRepricePlan(
@@ -782,11 +940,14 @@ export function buildChannelProfitRepricePlan(
     family?: 'ALL' | ModelFamily
     platformOrder: GroupPlatform[]
     defaultCostRuleName?: string
+    perModelPercents?: Record<string, number>
+    capOptions?: ProfitCapOptions
   }
 ): {
   request: UpdateChannelRequest
   updatedModels: number
   skippedModels: number
+  cappedModels: number
   samples: ChannelProfitRepriceSample[]
 } {
   let workingChannel: Channel = JSON.parse(JSON.stringify(channel)) as Channel
@@ -795,6 +956,7 @@ export function buildChannelProfitRepricePlan(
 
   let updatedModels = 0
   let skippedModels = 0
+  let cappedModels = 0
   const samples: ChannelProfitRepriceSample[] = []
   let latestRequest: UpdateChannelRequest = {
     name: workingChannel.name,
@@ -819,39 +981,58 @@ export function buildChannelProfitRepricePlan(
     )
     if (targetRows.length === 0) continue
 
-    const beforeMap = new Map(
-      targetRows.map(r => [
-        r.id,
-        {
-          oldSellIn: r.sell_input,
-          oldSellOut: r.sell_output
-        }
-      ])
-    )
-
-    const { updated, skipped } = applyProfitPricingToRows(targetRows, options.percent, options.mode)
-    updatedModels += updated
-    skippedModels += skipped
-
-    if (updated === 0) continue
+    let platformUpdated = 0
 
     for (const row of targetRows) {
-      if (!rowHasAnyCostPrice(row)) continue
-      const before = beforeMap.get(row.id)
+      if (!rowHasAnyCostPrice(row)) {
+        skippedModels += 1
+        continue
+      }
+
+      const oldSellIn = row.sell_input
+      const oldSellOut = row.sell_output
+      const scopedKey = `${platform}:${row.model}`
+      const overridePercent = options.perModelPercents?.[scopedKey] ?? options.perModelPercents?.[row.model]
+      const effectivePercent =
+        overridePercent !== undefined && Number.isFinite(overridePercent) && overridePercent >= 0
+          ? overridePercent
+          : options.percent
+      const refPrice = options.capOptions?.refPrices?.[row.model] ?? null
+
+      const res = applyProfitPricingToRow(row, effectivePercent, options.mode, refPrice, options.capOptions)
+      if (!res.updated) {
+        skippedModels += 1
+        continue
+      }
+
+      platformUpdated += 1
+      updatedModels += 1
+      if (res.capped) cappedModels += 1
+
       const margin = computeMargin(row.sell_input, row.sell_output, row.cost_input, row.cost_output)
+      const exceedsCheck = checkExceedsRefPrice(row.sell_input, row.sell_output, refPrice)
+
       samples.push({
         model: row.model,
         platform,
         family: extractModelFamily(row.model),
         costIn: row.cost_input,
         costOut: row.cost_output,
-        oldSellIn: before?.oldSellIn ?? null,
-        oldSellOut: before?.oldSellOut ?? null,
+        refIn: refPrice?.input_price ?? null,
+        refOut: refPrice?.output_price ?? null,
+        oldSellIn,
+        oldSellOut,
         newSellIn: row.sell_input,
         newSellOut: row.sell_output,
+        effectivePercent,
+        capped: res.capped,
+        exceedsRef: exceedsCheck.exceeds,
+        exceedsRefRatio: exceedsCheck.ratio,
         marginPercent: margin.percent
       })
     }
+
+    if (platformUpdated === 0) continue
 
     latestRequest = buildWorkbenchUpdateRequest(
       workingChannel,
@@ -872,6 +1053,7 @@ export function buildChannelProfitRepricePlan(
     request: latestRequest,
     updatedModels,
     skippedModels,
+    cappedModels,
     samples
   }
 }

@@ -3,19 +3,25 @@ import type { AccountStatsPricingRule, Channel } from '@/api/admin/channels'
 import {
   applyDiscount,
   applyProfitMargin,
+  applyProfitMarginWithCap,
+  applyProfitPricingToRow,
   applyProfitPricingToRows,
   buildChannelProfitRepricePlan,
   buildWorkbenchUpdateRequest,
+  checkExceedsRefPrice,
   computeDiscountRatio,
   computeMargin,
+  computeProfitPercent,
   DEFAULT_COST_RULE_NAME,
   extractModelFamily,
+  extractSavedRefPrices,
   extractWorkbenchState,
   getChannelActivePlatforms,
   getChannelCostStatus,
   hasAdvancedPricingFields,
   isAccountOverrideCostRule,
-  isDefaultChannelCostRule
+  isDefaultChannelCostRule,
+  mergeSavedRefPricesIntoFeaturesConfig
 } from '../pricingWorkbenchUtils'
 
 function makeBaseChannel(overrides: Partial<Channel> = {}): Channel {
@@ -436,7 +442,7 @@ describe('pricingWorkbenchUtils', () => {
 
     const { rows } = extractWorkbenchState(channel, 'openai')
     const result = applyProfitPricingToRows(rows, 10, 'target_margin')
-    expect(result).toEqual({ updated: 1, skipped: 1 })
+    expect(result).toEqual({ updated: 1, skipped: 1, capped: 0 })
 
     const noCostRow = rows.find(r => r.model === 'deepseek-v3.2')!
     expect(noCostRow.sell_input).toBe(2)
@@ -541,5 +547,149 @@ describe('pricingWorkbenchUtils', () => {
     expect(rules[0].account_ids).toEqual([101])
     expect(rules[0].group_ids).toEqual([])
     expect(rules.every(r => r.pricing.every(p => p.time_pricing === null))).toBe(true)
+  })
+
+  it('caps selling prices to reference price and floors at cost when cost exceeds cap', () => {
+    // 0.85 cost, 30% markup -> 1.105, capped at 100% of ref ($1) -> $1.00
+    expect(
+      applyProfitMarginWithCap(0.85, 30, 'cost_markup', 1.0, { enabled: true, maxRefPercent: 100 })
+    ).toEqual({ price: 1, capped: true, costExceedsCap: false })
+
+    // Capped at 95% of ref ($1) -> $0.95
+    expect(
+      applyProfitMarginWithCap(0.85, 30, 'cost_markup', 1.0, { enabled: true, maxRefPercent: 95 })
+    ).toEqual({ price: 0.95, capped: true, costExceedsCap: false })
+
+    // Extreme case: cost $1.05 > cap $1.00 -> never sell below cost
+    expect(
+      applyProfitMarginWithCap(1.05, 10, 'cost_markup', 1.0, { enabled: true, maxRefPercent: 100 })
+    ).toEqual({ price: 1.05, capped: true, costExceedsCap: true })
+
+    // Disabled cap allows exceeding ref
+    expect(
+      applyProfitMarginWithCap(0.85, 30, 'cost_markup', 1.0, { enabled: false, maxRefPercent: 100 })
+    ).toEqual({ price: 1.105, capped: false, costExceedsCap: false })
+  })
+
+  it('computes profit percents, exceedsRef checks, and per-model overrides in bulk plan', () => {
+    expect(computeProfitPercent(1.2, 4.8, 1, 4, 'cost_markup')).toBe(20)
+    expect(computeProfitPercent(1.25, 5, 1, 4, 'target_margin')).toBe(20)
+
+    expect(
+      checkExceedsRefPrice(1.15, 4.0, { input_price: 1.0, output_price: 4.0, cache_read_price: null })
+    ).toEqual({ exceeds: true, ratio: 1.15 })
+    expect(
+      checkExceedsRefPrice(0.95, 3.8, { input_price: 1.0, output_price: 4.0, cache_read_price: null })
+    ).toEqual({ exceeds: false, ratio: 0.95 })
+
+    const channel = makeBaseChannel({
+      model_pricing: [],
+      account_stats_pricing_rules: [
+        {
+          name: DEFAULT_COST_RULE_NAME,
+          group_ids: [10, 20],
+          account_ids: [],
+          pricing: [
+            {
+              platform: 'openai',
+              models: ['deepseek-v3.2'],
+              billing_mode: 'token',
+              input_price: 0.5e-6,
+              output_price: 2e-6,
+              cache_write_price: null,
+              cache_read_price: null,
+              image_input_price: null,
+              image_output_price: null,
+              per_request_price: null,
+              intervals: [],
+              time_pricing: null
+            },
+            {
+              platform: 'openai',
+              models: ['glm-5.3'],
+              billing_mode: 'token',
+              input_price: 0.85e-6,
+              output_price: 3.4e-6,
+              cache_write_price: null,
+              cache_read_price: null,
+              image_input_price: null,
+              image_output_price: null,
+              per_request_price: null,
+              intervals: [],
+              time_pricing: null
+            }
+          ]
+        }
+      ]
+    })
+
+    const plan = buildChannelProfitRepricePlan(channel, {
+      percent: 10,
+      mode: 'cost_markup',
+      platformOrder: ['openai'],
+      perModelPercents: { 'openai:glm-5.3': 30 },
+      capOptions: {
+        enabled: true,
+        maxRefPercent: 100,
+        refPrices: {
+          'deepseek-v3.2': { input_price: 1, output_price: 4, cache_read_price: null },
+          'glm-5.3': { input_price: 1, output_price: 4, cache_read_price: null }
+        }
+      }
+    })
+
+    expect(plan.updatedModels).toBe(2)
+    expect(plan.cappedModels).toBe(1)
+
+    const ds = plan.samples.find(s => s.model === 'deepseek-v3.2')!
+    expect(ds.effectivePercent).toBe(10)
+    expect(ds.newSellIn).toBe(0.55)
+    expect(ds.capped).toBe(false)
+
+    const glm = plan.samples.find(s => s.model === 'glm-5.3')!
+    expect(glm.effectivePercent).toBe(30)
+    expect(glm.newSellIn).toBe(1)
+    expect(glm.newSellOut).toBe(4)
+    expect(glm.capped).toBe(true)
+    expect(glm.exceedsRef).toBe(false)
+
+    // Verify applyProfitPricingToRow updates a single row independently
+    const { rows } = extractWorkbenchState(channel, 'openai')
+    const singleRes = applyProfitPricingToRow(
+      rows[0],
+      25,
+      'cost_markup',
+      { input_price: 1, output_price: 4, cache_read_price: null },
+      { enabled: true, maxRefPercent: 100 }
+    )
+    expect(singleRes).toEqual({ updated: true, capped: false, costExceedsCap: false })
+    expect(rows[0].sell_input).toBe(0.625)
+  })
+
+  it('persists and extracts saved reference prices without clobbering features_config', () => {
+    const channel = makeBaseChannel({
+      features_config: {
+        expose_response_model: true,
+        workbench_ref_prices: {
+          'glm-5.3': { input_price: 1.5, output_price: 6, cache_read_price: 0.2 }
+        }
+      }
+    })
+    const extracted = extractSavedRefPrices(channel)
+    expect(extracted['glm-5.3']).toEqual({
+      input_price: 1.5,
+      output_price: 6,
+      cache_read_price: 0.2,
+      found: true
+    })
+
+    const merged = mergeSavedRefPricesIntoFeaturesConfig(channel.features_config, {
+      'glm-5.3': { input_price: 1.6, output_price: 6.4, cache_read_price: null },
+      'empty-model': { input_price: null, output_price: null, cache_read_price: null }
+    })
+    expect(merged.expose_response_model).toBe(true)
+    expect(merged.workbench_ref_prices).toEqual({
+      'glm-5.3': { input_price: 1.6, output_price: 6.4, cache_read_price: null }
+    })
   })
 })
